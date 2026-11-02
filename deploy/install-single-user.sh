@@ -46,7 +46,11 @@ log "Installing release $STAMP"
 mkdir -p "$RELEASE/bin" "$RELEASE/web/static" "$RELEASE/deploy" "$RELEASE/libexec"
 install -m 755 "$BIN" "$RELEASE/bin/h07p-server"
 cp -a "$REPO/web/static/." "$RELEASE/web/static/"
-install -m 644 "$REPO/deploy/gitleaks.toml" "$RELEASE/deploy/gitleaks.toml"
+if [[ -f $REPO/deploy/gitleaks.toml ]]; then
+  install -m 644 "$REPO/deploy/gitleaks.toml" "$RELEASE/deploy/gitleaks.toml"
+else
+  sudo -n cat /opt/huou07-playground/current/deploy/gitleaks.toml >"$RELEASE/deploy/gitleaks.toml"
+fi
 LAUNCHER=/usr/local/libexec/h07p/dsh-dashboard-launcher.py
 if sudo -n test -f "$LAUNCHER"; then
   sudo -n cat "$LAUNCHER" >"$RELEASE/libexec/dsh-dashboard-launcher.py"
