@@ -186,6 +186,9 @@ done
 log "Giving the owner account every file under $HOME_DIR (worker-owned state and caches)"
 sudo -n chown -R "$(id -u):$(id -g)" "$HOME_DIR"
 
+log "Removing worker ACLs (this takes a minute)"
+sudo -n setfacl -Rb "$HOME_DIR"
+
 log "Starting the single-user stack"
 systemctl --user disable --now dsh.service opencode-web.service >/dev/null 2>&1 || true
 systemctl --user daemon-reload
@@ -205,7 +208,7 @@ printf 'dashboard: %s\n' "$health"
 for port in 3080 4097; do
   ok=""
   for i in $(seq 1 45); do
-    if curl -fsS -m 2 -o /dev/null "http://127.0.0.1:$port/" 2>/dev/null; then ok=1; break; fi
+    if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then ok=1; break; fi
     sleep 1
   done
   [[ -n $ok ]] || { echo "port $port did not come up" >&2; journalctl --user -n 40 --no-pager || true; rollback; }
@@ -215,9 +218,6 @@ done
 log "Checking that every service runs as $(id -un)"
 ps -o user=,pid=,cmd= -C h07p-server | sed 's/^/  /'
 ps -u "$(id -un)" -o pid=,cmd= | grep -E 'h07p-server|dsh.web|opencode' | sed 's/^/  /' || true
-
-log "Removing worker ACLs (this can take a minute)"
-sudo -n setfacl -Rb "$HOME_DIR"
 
 log "Removing worker accounts and groups"
 for user in huou07-playground h07p-lab dsh-worker codex-worker opencode-worker; do
