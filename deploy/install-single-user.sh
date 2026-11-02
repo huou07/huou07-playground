@@ -183,8 +183,10 @@ for unit in $OLD_USER_UNITS; do
   rm -f "$UNITS/$unit"
 done
 
-log "Giving the owner account every file under $HOME_DIR (worker-owned state and caches)"
-sudo -n chown -R "$(id -u):$(id -g)" "$HOME_DIR"
+log "Giving the owner account worker-owned files under $HOME_DIR (container storage keeps its idmapped ownership)"
+sudo -n find "$HOME_DIR" -xdev \
+  \( -path "$HOME_DIR/.local/share/containers" -o -path "$HOME_DIR/.local/share/docker" \) -prune -o \
+  -not -user "$(id -u)" -exec chown -h "$(id -u):$(id -g)" {} +
 
 log "Removing worker ACLs (this takes a minute)"
 sudo -n setfacl -Rb "$HOME_DIR"
