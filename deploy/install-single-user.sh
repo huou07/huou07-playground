@@ -33,13 +33,13 @@ sudo -n tar -C / -czf "$STATE/root-backup.tar.gz" \
   var/lib/h07p-private opt/huou07-playground usr/lib/huou07-playground \
   usr/local/libexec/h07p etc/h07p-workers var/backups/h07p-harness-workers \
   2>/dev/null || true
-chown "$(id -u):$(id -g)" "$STATE/root-backup.tar.gz"
+sudo -n chown "$(id -u):$(id -g)" "$STATE/root-backup.tar.gz"
 sudo -n tar -C / -czf "$BACKUP/system-units.tar.gz" \
   ${OLD_UNITS//\// } 2>/dev/null || true
-chown "$(id -u):$(id -g)" "$BACKUP/system-units.tar.gz"
+sudo -n chown "$(id -u):$(id -g)" "$BACKUP/system-units.tar.gz"
 getent passwd >"$BACKUP/passwd.txt"; getent group >"$BACKUP/group.txt"
 sudo -n getfacl -p "$HOME_DIR" >"$BACKUP/acl.before" 2>/dev/null || true
-chown "$(id -u):$(id -g)" "$BACKUP/acl.before" 2>/dev/null || true
+sudo -n chown "$(id -u):$(id -g)" "$BACKUP/acl.before" 2>/dev/null || true
 
 log "Installing release $STAMP"
 mkdir -p "$RELEASE/bin" "$RELEASE/web/static" "$RELEASE/deploy" "$RELEASE/libexec"
@@ -93,7 +93,7 @@ fi
 if [[ -d /var/lib/h07p-private/nas ]]; then
   sudo -n cp -a /var/lib/h07p-private/nas/. "$STATE/nas/"
 fi
-chown -R "$(id -u):$(id -g)" "$STATE" "$CONFIG"
+sudo -n chown -R "$(id -u):$(id -g)" "$STATE" "$CONFIG"
 
 log "Writing user units"
 mkdir -p "$UNITS"
