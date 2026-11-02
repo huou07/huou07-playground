@@ -76,9 +76,9 @@ H07P_PRIVATE_SERVICES=$CONFIG/private-services.json
 H07P_DSH_LAUNCHER=$INSTALL/current/libexec/dsh-dashboard-launcher.py
 DSH_URL_FILE=$STATE/run/dsh-url
 H07P_SCANNER_CONFIG=$INSTALL/current/deploy/gitleaks.toml
-POWER_FILE=$STATE/power/sample.json
-GPU_FILE=$STATE/gpu/sample.json
-WG_STATUS_FILE=$STATE/wg-status.json
+POWER_FILE=/var/lib/huou07-playground-power/sample.json
+GPU_FILE=/var/lib/huou07-playground-gpu/sample.json
+WG_STATUS_FILE=/var/lib/huou07-wg-easy-status/status.json
 EOF
 chmod 600 "$CONFIG/dashboard.env"
 if sudo -n test -f /etc/huou07-playground/private-services.json; then
@@ -177,7 +177,8 @@ rollback() {
 }
 
 log "Stopping packaged services"
-sudo -n systemctl disable --now h07p-dsh.service h07p-opencode.service huou07-playground.service h07p-helper.service || true
+sudo -n systemctl disable --now h07p-dsh.service h07p-opencode.service huou07-playground.service h07p-helper.service \
+  huou07-playground-power.timer huou07-playground-gpu.timer huou07-playground-wg-status.timer || true
 for unit in $OLD_USER_UNITS; do
   systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
   rm -f "$UNITS/$unit"
@@ -242,6 +243,22 @@ sudo -n rm -f $OLD_UNITS
 sudo -n systemctl daemon-reload
 systemctl --user daemon-reload
 systemctl --user start h07p-helper.service huou07-playground.service >/dev/null 2>&1 || true
+
+log "Installing hardware samplers (CPU power, Intel GPU, WireGuard status)"
+sudo -n install -d -o root -g root -m 0755 /usr/local/libexec/h07p
+sudo -n install -o root -g root -m 0755 "$REPO/deploy/power.py" /usr/local/libexec/h07p/power.py
+sudo -n install -o root -g root -m 0755 "$REPO/deploy/gpu.py" /usr/local/libexec/h07p/gpu.py
+for sampler in power gpu; do
+  sed "s|/opt/huou07-playground/current/deploy/|/usr/local/libexec/h07p/|" \
+    "$REPO/deploy/systemd/huou07-playground-$sampler.service" \
+    | sudo -n tee /etc/systemd/system/huou07-playground-$sampler.service >/dev/null
+  sudo -n install -m 0644 "$REPO/deploy/systemd/huou07-playground-$sampler.timer" \
+    /etc/systemd/system/huou07-playground-$sampler.timer
+done
+sudo -n install -m 0644 "$REPO/deploy/systemd/huou07-playground-wg-status.service" /etc/systemd/system/huou07-playground-wg-status.service
+sudo -n install -m 0644 "$REPO/deploy/systemd/huou07-playground-wg-status.timer" /etc/systemd/system/huou07-playground-wg-status.timer
+sudo -n systemctl daemon-reload
+sudo -n systemctl enable --now huou07-playground-power.timer huou07-playground-gpu.timer huou07-playground-wg-status.timer >/dev/null
 
 log "Done"
 echo "State:   $STATE"
