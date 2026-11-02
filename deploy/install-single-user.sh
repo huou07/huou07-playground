@@ -34,8 +34,9 @@ sudo -n tar -C / -czf "$STATE/root-backup.tar.gz" \
   usr/local/libexec/h07p etc/h07p-workers var/backups/h07p-harness-workers \
   2>/dev/null || true
 sudo -n chown "$(id -u):$(id -g)" "$STATE/root-backup.tar.gz"
-sudo -n tar -C / -czf "$BACKUP/system-units.tar.gz" \
-  ${OLD_UNITS//\// } 2>/dev/null || true
+UNIT_PATHS=()
+for u in $OLD_UNITS; do UNIT_PATHS+=("${u#/}"); done
+sudo -n tar -C / -czf "$BACKUP/system-units.tar.gz" "${UNIT_PATHS[@]}" 2>/dev/null || true
 sudo -n chown "$(id -u):$(id -g)" "$BACKUP/system-units.tar.gz"
 getent passwd >"$BACKUP/passwd.txt"; getent group >"$BACKUP/group.txt"
 sudo -n getfacl -p "$HOME_DIR" >"$BACKUP/acl.before" 2>/dev/null || true
