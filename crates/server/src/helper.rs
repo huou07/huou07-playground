@@ -34,7 +34,10 @@ fn err(e: impl std::fmt::Display) -> String {
 pub(crate) fn dir() -> PathBuf {
     std::env::var_os("H07P_CONTROL_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| "/var/lib/h07p-control".into())
+        .unwrap_or_else(|| crate::paths::state().join("control"))
+}
+pub(crate) fn single_user() -> bool {
+    crate::paths::single_user()
 }
 pub(crate) fn db() -> Result<Connection> {
     let c = Connection::open(dir().join("policy.db")).map_err(err)?;
@@ -471,7 +474,11 @@ fn command(mut command: Command) -> Result<()> {
     }
 }
 fn unit_state(name: &str) -> String {
-    Command::new("systemctl")
+    let mut command = Command::new("systemctl");
+    if single_user() {
+        command.arg("--user");
+    }
+    command
         .args(["is-active", name])
         .output()
         .ok()
@@ -492,7 +499,11 @@ fn managed_units() -> Vec<String> {
             .map(str::to_owned)
             .collect();
     }
-    if let Ok(o) = Command::new("systemctl")
+    let mut list = Command::new("systemctl");
+    if single_user() {
+        list.arg("--user");
+    }
+    if let Ok(o) = list
         .args([
             "list-units",
             "--all",
@@ -519,6 +530,9 @@ fn stop() -> Result<Vec<String>> {
         .collect();
     for u in &active {
         let mut c = Command::new("systemctl");
+        if single_user() {
+            c.arg("--user");
+        }
         c.args(["stop", u]);
         command(c)?;
     }
@@ -532,10 +546,13 @@ fn start(units: &[String]) -> Result<()> {
             } else {
                 "opencode-worker"
             };
-            if worker_setting(&load()?, worker)["enabled"] == false {
+            if !single_user() && worker_setting(&load()?, worker)["enabled"] == false {
                 continue;
             }
             let mut c = Command::new("systemctl");
+            if single_user() {
+                c.arg("--user");
+            }
             c.args(["start", u]);
             command(c)?;
         }
@@ -889,6 +906,10 @@ fn apply_scope(
     Ok(())
 }
 fn enforce(policy: &Value) -> Result<()> {
+    // A single-user install has no worker identities and nothing to separate.
+    if single_user() {
+        return Ok(());
+    }
     let rules = policy["rules"].as_array().ok_or("Invalid stored rules")?;
     let active = |rule: &&Value| rule["expires_at"].as_u64().is_none_or(|t| t > crate::now());
     // Grants skip known credential/private targets; default and explicit blocks
@@ -1063,7 +1084,7 @@ fn status() -> Result<Value> {
             setting
         })
         .collect::<Vec<_>>());
-    p["capabilities"] = json!({"acl":true,"independent_write_create_delete":false,"worker_owned_block_boundaries":false,"owner_auth":"Linux PAM","nas_private":true,"approval_operations":["list","read","write","create","delete"],"managed_only":true});
+    p["capabilities"] = json!({"acl":!single_user(),"single_user":single_user(),"independent_write_create_delete":false,"worker_owned_block_boundaries":false,"owner_auth":"Linux PAM","nas_private":!single_user(),"approval_operations":["list","read","write","create","delete"],"managed_only":true});
     Ok(p)
 }
 fn control(op: &str, v: &Value) -> Result<Value> {
@@ -1139,20 +1160,31 @@ fn control(op: &str, v: &Value) -> Result<Value> {
             // Publish the pending state before touching the OS. A crash or failed
             // rollback must never leave a stale "Enforced" revision visible.
             save(&next)?;
-            let active = match stop() {
-                Ok(units) => units,
-                Err(error) => {
-                    let _ = save(&current);
-                    return Err(error);
+            let single = single_user();
+            let active = if single {
+                Vec::new()
+            } else {
+                match stop() {
+                    Ok(units) => units,
+                    Err(error) => {
+                        let _ = save(&current);
+                        return Err(error);
+                    }
                 }
             };
-            if let Err(error) = restore().and_then(|_| {
-                for rule in next["rules"].as_array().unwrap() {
-                    snapshot(rule["target"].as_str().unwrap(), rule["recursive"] == true)?;
-                }
-                enforce(&next)
-            }) {
-                if current["enforced_revision"].as_u64() == current["revision"].as_u64()
+            let enforced = if single {
+                Ok(())
+            } else {
+                restore().and_then(|_| {
+                    for rule in next["rules"].as_array().unwrap() {
+                        snapshot(rule["target"].as_str().unwrap(), rule["recursive"] == true)?;
+                    }
+                    enforce(&next)
+                })
+            };
+            if let Err(error) = enforced {
+                if !single
+                    && current["enforced_revision"].as_u64() == current["revision"].as_u64()
                     && restore().and_then(|_| enforce(&current)).is_ok()
                 {
                     let _ = save(&current);
@@ -1162,7 +1194,9 @@ fn control(op: &str, v: &Value) -> Result<Value> {
             }
             next["enforced_revision"] = next["revision"].clone();
             save(&next)?;
-            start(&active)?;
+            if !single {
+                start(&active)?;
+            }
             audit(
                 &c,
                 "Policy revision enforced; managed worker processes recreated",
@@ -1295,7 +1329,7 @@ fn authenticate(v: &Value) -> Result<Value> {
 }
 pub(crate) fn actor(v: &Value) -> Result<std::process::Child> {
     let area = v["area"].as_str().unwrap_or("storage");
-    let user = if area == "nas" {
+    let user = if area == "nas" && !single_user() {
         "huou07-playground"
     } else {
         "huou07"
@@ -1328,16 +1362,18 @@ pub(crate) fn actor(v: &Value) -> Result<std::process::Child> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    unsafe {
-        c.pre_exec(move || {
-            if libc::setgroups(groups.len(), groups.as_ptr()) != 0
-                || libc::setgid(gid) != 0
-                || libc::setuid(uid) != 0
-            {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
+    if !single_user() {
+        unsafe {
+            c.pre_exec(move || {
+                if libc::setgroups(groups.len(), groups.as_ptr()) != 0
+                    || libc::setgid(gid) != 0
+                    || libc::setuid(uid) != 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
     }
     c.spawn().map_err(err)
 }
@@ -1392,7 +1428,8 @@ fn client(stream: UnixStream, broker: bool, lock: &Arc<Mutex<()>>) {
     let allowed = crate::user_ids("huou07-playground")
         .map(|u| u.0)
         .unwrap_or(u32::MAX);
-    if !broker && uid != 0 && uid != allowed {
+    let owner = unsafe { libc::geteuid() };
+    if !broker && uid != 0 && uid != allowed && !(single_user() && uid == owner) {
         return;
     }
     let mut input = BufReader::new(stream);
@@ -1466,33 +1503,35 @@ fn listen(path: &Path, mode: u32) -> Result<UnixListener> {
 }
 pub fn run() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    if unsafe { libc::geteuid() } != 0 {
-        return Err("Control helper requires root".into());
-    }
+    let single = single_user();
     fs::create_dir_all(dir()).map_err(err)?;
     fs::set_permissions(dir(), fs::Permissions::from_mode(0o700)).map_err(err)?;
     let _ = db()?;
-    let admin = std::env::var_os("H07P_HELPER_SOCKET")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| "/run/h07p/admin.sock".into());
+    let admin = crate::paths::admin_socket();
     fs::create_dir_all(admin.parent().unwrap()).map_err(err)?;
-    fs::set_permissions(admin.parent().unwrap(), fs::Permissions::from_mode(0o755)).map_err(err)?;
-    let listener = listen(&admin, 0o660)?;
-    let (_, gid) = crate::user_ids("huou07-playground")?;
-    let name = std::ffi::CString::new(admin.as_os_str().as_encoded_bytes()).map_err(err)?;
-    unsafe {
-        libc::chown(name.as_ptr(), 0, gid);
-    }
-    let broker = listen(&admin.with_file_name("broker.sock"), 0o666)?;
+    fs::set_permissions(
+        admin.parent().unwrap(),
+        fs::Permissions::from_mode(if single { 0o700 } else { 0o755 }),
+    )
+    .map_err(err)?;
+    let listener = listen(&admin, if single { 0o600 } else { 0o660 })?;
     let lock = Arc::new(Mutex::new(()));
-    let bl = lock.clone();
-    std::thread::spawn(move || {
-        for s in broker.incoming().flatten() {
-            let l = bl.clone();
-            crate::bounded_spawn(move || client(s, true, &l));
+    if !single {
+        let (_, gid) = crate::user_ids("huou07-playground")?;
+        let name = std::ffi::CString::new(admin.as_os_str().as_encoded_bytes()).map_err(err)?;
+        unsafe {
+            libc::chown(name.as_ptr(), 0, gid);
         }
-    });
-    std::thread::spawn(crate::guard::watch_loop);
+        let broker = listen(&admin.with_file_name("broker.sock"), 0o666)?;
+        let bl = lock.clone();
+        std::thread::spawn(move || {
+            for s in broker.incoming().flatten() {
+                let l = bl.clone();
+                crate::bounded_spawn(move || client(s, true, &l));
+            }
+        });
+        std::thread::spawn(crate::guard::watch_loop);
+    }
     if std::env::var("H07P_RELAYS").as_deref() != Ok("false") {
         std::thread::spawn(crate::relays::run);
     }
@@ -1539,7 +1578,7 @@ pub(crate) fn maintain_workers(v: &Value) -> Result<Value> {
         let mut units = Vec::new();
         for worker in selected {
             let name = worker.as_str().ok_or("Invalid worker")?;
-            if worker_setting(&policy, name)["enabled"] == false {
+            if !single_user() && worker_setting(&policy, name)["enabled"] == false {
                 return Err("Enable the selected worker in Permissions first".into());
             }
             let unit = match name {
@@ -1557,6 +1596,9 @@ pub(crate) fn maintain_workers(v: &Value) -> Result<Value> {
         return Ok(json!({"started":units}));
     }
     if action == "reset-acl" {
+        if single_user() {
+            return Ok(json!({"acl_reset":true,"workers_stopped":[],"data_retained":true}));
+        }
         let selected_names: std::collections::BTreeSet<_> =
             selected.iter().filter_map(Value::as_str).collect();
         let expected: std::collections::BTreeSet<_> = workers().into_iter().collect();

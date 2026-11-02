@@ -403,7 +403,7 @@ fn serve_inner(
         return;
     }
     if handoff && request.landing {
-        let token = std::fs::read_to_string("/run/huou07-dsh-link/url").unwrap_or_default();
+        let token = std::fs::read_to_string(crate::paths::dsh_url_file()).unwrap_or_default();
         let token = token.trim();
         if token.strip_prefix("/?token=").is_some_and(|s| {
             (32..=128).contains(&s.len())

@@ -98,8 +98,12 @@ fn scanner_binary() -> String {
 }
 
 fn scanner_config() -> String {
-    std::env::var("H07P_SCANNER_CONFIG")
-        .unwrap_or_else(|_| "/opt/huou07-playground/current/deploy/gitleaks.toml".into())
+    std::env::var("H07P_SCANNER_CONFIG").unwrap_or_else(|_| {
+        crate::paths::install_dir()
+            .join("current/deploy/gitleaks.toml")
+            .to_string_lossy()
+            .into_owned()
+    })
 }
 
 /// Prove the configured scanner actually still finds a known fake credential
@@ -154,16 +158,18 @@ fn run_scanner(mut bytes: Vec<u8>) -> Result<bool, String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    unsafe {
-        command.pre_exec(move || {
-            if libc::setgroups(0, std::ptr::null()) != 0
-                || libc::setgid(gid) != 0
-                || libc::setuid(uid) != 0
-            {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
+    if unsafe { libc::geteuid() } != uid {
+        unsafe {
+            command.pre_exec(move || {
+                if libc::setgroups(0, std::ptr::null()) != 0
+                    || libc::setgid(gid) != 0
+                    || libc::setuid(uid) != 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
     }
     let mut child = command.spawn().map_err(|_| "scanner_unavailable")?;
     let mut input = child.stdin.take().ok_or("scanner_stdin")?;

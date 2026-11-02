@@ -188,7 +188,7 @@ async fn gate(State(app): State<App>, mut request: Request, next: Next) -> Respo
 }
 pub async fn rpc(value: &Value) -> Result<Value, String> {
     let socket =
-        std::env::var("H07P_HELPER_SOCKET").unwrap_or_else(|_| "/run/h07p/admin.sock".into());
+        crate::paths::admin_socket();
     let mut stream = UnixStream::connect(socket)
         .await
         .map_err(|_| "Protected control helper is unavailable")?;
@@ -417,7 +417,7 @@ async fn file_search(Json(mut v): Json<Value>) -> Response {
 }
 async fn file_stream(v: &Value) -> Result<(Value, BufReader<UnixStream>), String> {
     let socket =
-        std::env::var("H07P_HELPER_SOCKET").unwrap_or_else(|_| "/run/h07p/admin.sock".into());
+        crate::paths::admin_socket();
     let mut s = UnixStream::connect(socket)
         .await
         .map_err(|_| "File adapter unavailable")?;
@@ -574,7 +574,7 @@ async fn upload(
         return fail(StatusCode::PAYLOAD_TOO_LARGE, "Upload limit is 512 MiB");
     }
     let socket =
-        std::env::var("H07P_HELPER_SOCKET").unwrap_or_else(|_| "/run/h07p/admin.sock".into());
+        crate::paths::admin_socket();
     let mut s = match UnixStream::connect(socket).await {
         Ok(s) => s,
         Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "File adapter unavailable"),
@@ -613,9 +613,7 @@ async fn upload(
     }
 }
 pub fn app(static_root: PathBuf) -> Result<Router, String> {
-    let state = std::env::var_os("H07P_STATE_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| "/var/lib/huou07-playground".into());
+    let state = crate::paths::state();
     std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
     {
         use std::os::unix::fs::PermissionsExt;

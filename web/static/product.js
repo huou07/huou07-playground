@@ -588,7 +588,7 @@
     });
   }
   $('policy-refresh').addEventListener('click',()=>loadPolicy());
-  $('workers-setup').addEventListener('click',async()=>{
+  $('workers-setup')?.addEventListener('click',async()=>{
     const d=dialog('Harness workers'),list=el('div'),controller=new AbortController();let timer=null;
     d.add(el('p','Reuse installed DSH, Codex and OpenCode with separate worker accounts and the owner’s shared home, apps, tools, project AGENTS.md and skills. Workers get no root or administrator groups. Peer credentials and owner private stores stay protected. Reset ACL restores the saved pre-worker ownership/ACL metadata without deleting project files, then leaves workers stopped until Repair reapplies protection.','panel-note'),list);
     d.node.addEventListener('close',()=>{controller.abort();clearTimeout(timer);});

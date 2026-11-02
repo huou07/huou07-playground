@@ -12,6 +12,7 @@ mod guard;
 mod helper;
 #[cfg(target_os = "linux")]
 mod native_proxy;
+mod paths;
 mod redact;
 #[cfg(target_os = "linux")]
 mod relays;
@@ -133,7 +134,7 @@ fn run() -> Result<(), String> {
                 serde_json::json!({"op":"redeem","id":args.get(1).ok_or("Select an approval id")?})
             };
             let socket = std::env::var("H07P_BROKER_SOCKET")
-                .unwrap_or_else(|_| "/run/h07p/broker.sock".into());
+                .unwrap_or_else(|_| crate::paths::run_dir().join("broker.sock").to_string_lossy().into_owned());
             let mut s = std::os::unix::net::UnixStream::connect(socket)
                 .map_err(|_| "Worker broker unavailable")?;
             s.set_read_timeout(Some(std::time::Duration::from_secs(40)))

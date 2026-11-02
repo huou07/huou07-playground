@@ -90,10 +90,10 @@ fn read_limited(path: impl AsRef<Path>, cap: u64) -> std::io::Result<String> {
 fn read_json(path: impl AsRef<Path>) -> Value {
     serde_json::from_str(&read(path)).unwrap_or(Value::Null)
 }
-fn env_path(key: &str, fallback: &str) -> PathBuf {
+fn env_path_or(key: &str, fallback: impl FnOnce() -> PathBuf) -> PathBuf {
     std::env::var_os(key)
         .map(PathBuf::from)
-        .unwrap_or_else(|| fallback.into())
+        .unwrap_or_else(fallback)
 }
 fn entries(path: impl AsRef<Path>) -> Vec<PathBuf> {
     let mut v: Vec<_> = fs::read_dir(path)
@@ -746,10 +746,9 @@ fn reason(sample: &Value, fallback: &str) -> Value {
     )
 }
 fn power() -> Value {
-    let sample = read_json(env_path(
-        "POWER_FILE",
-        "/var/lib/huou07-playground-power/sample.json",
-    ));
+    let sample = read_json(env_path_or("POWER_FILE", || {
+        crate::paths::app_cache().join("power.json")
+    }));
     if !fresh(&sample, 60.) {
         return unavailable("No current CPU package-power sample is available.");
     }
@@ -789,10 +788,9 @@ fn gpu() -> Value {
         };
         return json!({"available":true,"model":fields[0].trim().chars().take(120).collect::<String>(),"usage_percent":number(1,100.),"memory_used":number(2,10_000_000.).map(|n|rounded(n*1048576.,0)),"memory_total":number(3,10_000_000.).map(|n|rounded(n*1048576.,0)),"temperature_c":number(4,150.)});
     }
-    let sample = read_json(env_path(
-        "GPU_FILE",
-        "/var/lib/huou07-playground-gpu/sample.json",
-    ));
+    let sample = read_json(env_path_or("GPU_FILE", || {
+        crate::paths::app_cache().join("gpu.json")
+    }));
     if !fresh(&sample, 75.) {
         return unavailable("No current Intel GPU sample is available.");
     }
@@ -1022,10 +1020,9 @@ fn http_client(milliseconds: u64) -> Option<reqwest::blocking::Client> {
         .ok()
 }
 fn wg_sample() -> Option<Value> {
-    let s = read_json(env_path(
-        "WG_STATUS_FILE",
-        "/var/lib/huou07-wg-easy-status/status.json",
-    ));
+    let s = read_json(env_path_or("WG_STATUS_FILE", || {
+        crate::paths::app_cache().join("wg-status.json")
+    }));
     if s["available"] != true
         || !fresh(&s, 90.)
         || s["peer_count"].as_u64().filter(|n| *n <= 65535).is_none()
@@ -1238,7 +1235,7 @@ fn validate_apps(config: &Value) -> Result<Vec<Value>, ()> {
     Ok(out)
 }
 fn registry_path() -> PathBuf {
-    env_path("APPS_FILE", "/var/lib/huou07-playground/apps.json")
+    env_path_or("APPS_FILE", || crate::paths::state().join("apps.json"))
 }
 fn health(url: &str, method: &str) -> String {
     let Some(client) = http_client(1000) else {
@@ -1744,7 +1741,7 @@ async fn launch(
     };
     let location = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let path = env_path("DSH_URL_FILE", "/run/huou07-dsh-link/url");
+        let path = crate::paths::dsh_url_file();
         if fs::symlink_metadata(&path)
             .map(|m| m.file_type().is_symlink())
             .unwrap_or(true)

@@ -7,8 +7,12 @@ use std::{
 };
 pub fn run() {
     crate::vpn_apps::restore();
-    let config = std::env::var("H07P_PRIVATE_SERVICES")
-        .unwrap_or_else(|_| "/etc/huou07-playground/private-services.json".into());
+    let config = std::env::var("H07P_PRIVATE_SERVICES").unwrap_or_else(|_| {
+        crate::paths::app_config()
+            .join("private-services.json")
+            .to_string_lossy()
+            .into_owned()
+    });
     let bytes = std::fs::read(config)
         .unwrap_or_else(|_| include_bytes!("../../../deploy/private-services.json").to_vec());
     let value: serde_json::Value = match serde_json::from_slice(&bytes) {
