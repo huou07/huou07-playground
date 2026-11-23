@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -364,6 +365,47 @@ class CleanInstallTests(unittest.TestCase):
         for text in (litellm_pod, omni_pod):
             self.assertIn("127.0.0.1:", text)
             self.assertNotIn("0.0.0.0", text)
+
+    def test_no_shipped_unit_orders_after_a_target_it_installs_into(self):
+        # systemd drops such start jobs at boot ("Found ordering cycle"), which is
+        # how the dashboard stayed dead after every reboot until 2026-11-23.
+        units = sorted(ROOT.glob("deploy/package/*.service")) + \
+            sorted(ROOT.glob("deploy/systemd/*.service"))
+        self.assertTrue(units)
+        for path in units:
+            wanted, after = set(), set()
+            for line in path.read_text().splitlines():
+                if line.startswith("WantedBy="):
+                    wanted.update(line.partition("=")[2].split())
+                elif line.startswith("After="):
+                    after.update(line.partition("=")[2].split())
+            self.assertFalse(
+                wanted & after,
+                f"{path.name} both installs into and orders after {sorted(wanted & after)}")
+
+    def test_single_user_units_do_not_order_after_their_own_install_target(self):
+        # h07p-helper.service was WantedBy=default.target *and* After=default.target.
+        # systemd then reports "Found ordering cycle" at boot and deletes the start
+        # jobs of the helper, the dashboard and the OpenCode worker.
+        installer = (ROOT / "deploy/install-single-user.sh").read_text()
+        blocks = re.findall(
+            r'cat >"\$UNITS/(?P<name>[^"]+\.service)" <<EOF\n(?P<body>.*?)\nEOF',
+            installer, re.S)
+        self.assertTrue(blocks, "no user unit heredocs found in the single-user installer")
+        for name, body in blocks:
+            wanted = {
+                item.strip()
+                for line in body.splitlines() if line.startswith("WantedBy=")
+                for item in line.partition("=")[2].split()
+            }
+            after = {
+                item.strip()
+                for line in body.splitlines() if line.startswith("After=")
+                for item in line.partition("=")[2].split()
+            }
+            self.assertFalse(
+                wanted & after,
+                f"{name} both installs into and orders after {sorted(wanted & after)}")
 
     def test_installer_is_user_scoped_and_model_free(self):
         installer = (ROOT / "deploy/install-user-apps.sh").read_text()

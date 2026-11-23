@@ -102,10 +102,14 @@ sudo -n chown -R "$(id -u):$(id -g)" "$STATE" "$CONFIG"
 
 log "Writing user units"
 mkdir -p "$UNITS"
+# h07p-helper.service is WantedBy=default.target. Ordering it After=
+# default.target closes a cycle and makes systemd delete the start jobs of the
+# helper, the dashboard and the OpenCode worker at every boot ("Found ordering
+# cycle on huou07-playground.service/start"). Order after the network instead.
 cat >"$UNITS/h07p-helper.service" <<EOF
 [Unit]
 Description=Huou07 Playground control helper (single user)
-After=default.target
+After=network-online.target
 
 [Service]
 Type=simple
@@ -168,6 +172,21 @@ UMask=0077
 [Install]
 WantedBy=default.target
 EOF
+
+# Refuse to install a unit that is started by a target it also orders after:
+# systemd reports "Found ordering cycle" at boot and silently drops the job.
+for written in "$UNITS"/h07p-helper.service "$UNITS"/huou07-playground.service \
+    "$UNITS"/h07p-dsh.service "$UNITS"/h07p-opencode.service; do
+  wanted=$(sed -n 's/^WantedBy=//p' "$written" | tr ' ' '\n' | sort -u)
+  after=$(sed -n 's/^After=//p' "$written" | tr ' ' '\n' | sort -u)
+  cycle=$(comm -12 <(printf '%s\n' "$wanted") <(printf '%s\n' "$after") | tr -d ' ')
+  if [[ -n $cycle ]]; then
+    # Nothing was enabled or started yet, so drop the bad units and stop here.
+    rm -f "$UNITS"/h07p-helper.service "$UNITS"/huou07-playground.service \
+      "$UNITS"/h07p-dsh.service "$UNITS"/h07p-opencode.service
+    die "$(basename "$written") both installs into and orders after '$cycle' (ordering cycle)"
+  fi
+done
 
 rollback() {
   log "Rolling back to the packaged services"
