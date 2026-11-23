@@ -238,6 +238,8 @@ def apply(groups, extra):
         # No supplementary groups: in particular no sudo, docker, disk or owner group.
         run('usermod', '-G', '', user)
         run('usermod', '--lock', user)
+    # Owner *user* units (systemctl --user), retired so the packaged system units
+    # below -- same base names, different manager -- are the only web servers.
     owner_systemctl('disable', '--now', 'dsh.service', 'opencode-web.service')
     for paths in groups.values():
         # Inventory may include existing native roots but not their contents.
@@ -273,8 +275,8 @@ def apply(groups, extra):
     launcher = Path('/usr/local/libexec/h07p/dsh-dashboard-launcher.py')
     install_file(launcher, (Path(__file__).resolve().parents[1] / 'dsh-dashboard-launcher.py').read_text())
     units = {
-        'h07p-dsh.service': service('dsh', f'/usr/bin/python3 {launcher}'),
-        'h07p-opencode.service': service('opencode', '/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097'),
+        'dsh.service': service('dsh', f'/usr/bin/python3 {launcher}'),
+        'opencode-web.service': service('opencode', '/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097'),
     }
     for name, content in units.items():
         install_file(Path('/etc/systemd/system') / name, content)

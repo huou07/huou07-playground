@@ -395,7 +395,7 @@ The shared working branch is `codex/debian-harness-acl`.
 Implemented and deployed on Debian: `dsh-worker` (UID 995), `codex-worker`
 (994), `opencode-worker` (993), each with `/home/huou07` as HOME. Existing CLI
 installations are reused. The DSH/OpenCode owner user services are disabled;
-`h07p-dsh.service` and `h07p-opencode.service` run under their respective UIDs.
+`dsh.service` and `opencode-web.service` run under their respective UIDs.
 Codex has an owner entry point without starting a daemon or signing in.
 See [the account/ACL implementation](../deploy/harness-workers/README.md) for
 the exact direct-access guarantee, private inventory, native store ownership,

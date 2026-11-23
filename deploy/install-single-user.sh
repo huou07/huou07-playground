@@ -15,8 +15,10 @@ UNITS=$HOME_DIR/.config/systemd/user
 STAMP=$(date +%Y%m%d-%H%M%S)
 BACKUP=$STATE/backups/$STAMP
 RELEASE=$INSTALL/releases/$STAMP
-OLD_UNITS="/usr/lib/systemd/system/h07p-helper.service /usr/lib/systemd/system/h07p-dsh.service /usr/lib/systemd/system/h07p-opencode.service /usr/lib/systemd/system/huou07-playground.service"
-OLD_USER_UNITS="dsh.service opencode-web.service"
+# Packaged (system) units: current names plus the pre-rename h07p-* names that an
+# existing host still carries, plus the even older per-owner user units.
+OLD_UNITS="/usr/lib/systemd/system/huou07-playground-helper.service /usr/lib/systemd/system/dsh.service /usr/lib/systemd/system/opencode-web.service /usr/lib/systemd/system/huou07-playground.service /usr/lib/systemd/system/h07p-helper.service /usr/lib/systemd/system/h07p-dsh.service /usr/lib/systemd/system/h07p-opencode.service"
+OLD_USER_UNITS="dsh.service opencode-web.service h07p-helper.service h07p-dsh.service h07p-opencode.service"
 
 log() { printf '\n== %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -100,13 +102,21 @@ if [[ -d /var/lib/h07p-private/nas ]]; then
 fi
 sudo -n chown -R "$(id -u):$(id -g)" "$STATE" "$CONFIG"
 
-log "Writing user units"
 mkdir -p "$UNITS"
-# h07p-helper.service is WantedBy=default.target. Ordering it After=
+# Retire the pre-rename units first: the new dsh.service and opencode-web.service
+# reuse those exact filenames, so removing them afterwards would delete our own units.
+log "Retiring pre-rename user units"
+for unit in $OLD_USER_UNITS; do
+  systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
+  rm -f "$UNITS/$unit"
+done
+
+log "Writing user units"
+# huou07-playground-helper.service is WantedBy=default.target. Ordering it After=
 # default.target closes a cycle and makes systemd delete the start jobs of the
 # helper, the dashboard and the OpenCode worker at every boot ("Found ordering
 # cycle on huou07-playground.service/start"). Order after the network instead.
-cat >"$UNITS/h07p-helper.service" <<EOF
+cat >"$UNITS/huou07-playground-helper.service" <<EOF
 [Unit]
 Description=Huou07 Playground control helper (single user)
 After=network-online.target
@@ -125,8 +135,8 @@ EOF
 cat >"$UNITS/huou07-playground.service" <<EOF
 [Unit]
 Description=Huou07 Playground dashboard (single user)
-After=h07p-helper.service
-Wants=h07p-helper.service
+After=huou07-playground-helper.service
+Wants=huou07-playground-helper.service
 
 [Service]
 Type=simple
@@ -139,10 +149,10 @@ UMask=0077
 [Install]
 WantedBy=default.target
 EOF
-cat >"$UNITS/h07p-dsh.service" <<EOF
+cat >"$UNITS/dsh.service" <<EOF
 [Unit]
 Description=DeepSeek Harness web (single user)
-After=h07p-helper.service
+After=huou07-playground-helper.service
 
 [Service]
 Type=simple
@@ -155,10 +165,10 @@ UMask=0077
 [Install]
 WantedBy=default.target
 EOF
-cat >"$UNITS/h07p-opencode.service" <<EOF
+cat >"$UNITS/opencode-web.service" <<EOF
 [Unit]
 Description=OpenCode web (single user)
-After=h07p-helper.service
+After=huou07-playground-helper.service
 
 [Service]
 Type=simple
@@ -175,34 +185,30 @@ EOF
 
 # Refuse to install a unit that is started by a target it also orders after:
 # systemd reports "Found ordering cycle" at boot and silently drops the job.
-for written in "$UNITS"/h07p-helper.service "$UNITS"/huou07-playground.service \
-    "$UNITS"/h07p-dsh.service "$UNITS"/h07p-opencode.service; do
+for written in "$UNITS"/huou07-playground-helper.service "$UNITS"/huou07-playground.service \
+    "$UNITS"/dsh.service "$UNITS"/opencode-web.service; do
   wanted=$(sed -n 's/^WantedBy=//p' "$written" | tr ' ' '\n' | sort -u)
   after=$(sed -n 's/^After=//p' "$written" | tr ' ' '\n' | sort -u)
   cycle=$(comm -12 <(printf '%s\n' "$wanted") <(printf '%s\n' "$after") | tr -d ' ')
   if [[ -n $cycle ]]; then
     # Nothing was enabled or started yet, so drop the bad units and stop here.
-    rm -f "$UNITS"/h07p-helper.service "$UNITS"/huou07-playground.service \
-      "$UNITS"/h07p-dsh.service "$UNITS"/h07p-opencode.service
+    rm -f "$UNITS"/huou07-playground-helper.service "$UNITS"/huou07-playground.service \
+      "$UNITS"/dsh.service "$UNITS"/opencode-web.service
     die "$(basename "$written") both installs into and orders after '$cycle' (ordering cycle)"
   fi
 done
 
 rollback() {
   log "Rolling back to the packaged services"
-  systemctl --user disable --now huou07-playground.service h07p-dsh.service h07p-opencode.service h07p-helper.service >/dev/null 2>&1 || true
-  sudo -n systemctl enable --now huou07-playground.service h07p-dsh.service h07p-opencode.service h07p-helper.service >/dev/null 2>&1 || true
+  systemctl --user disable --now huou07-playground.service dsh.service opencode-web.service huou07-playground-helper.service >/dev/null 2>&1 || true
+  sudo -n systemctl enable --now huou07-playground.service dsh.service opencode-web.service huou07-playground-helper.service >/dev/null 2>&1 || true
   exit 1
 }
 
 log "Stopping packaged services"
-sudo -n systemctl disable --now h07p-dsh.service h07p-opencode.service huou07-playground.service h07p-helper.service \
+sudo -n systemctl disable --now dsh.service opencode-web.service huou07-playground.service huou07-playground-helper.service \
+  h07p-dsh.service h07p-opencode.service h07p-helper.service \
   huou07-playground-power.timer huou07-playground-gpu.timer huou07-playground-wg-status.timer || true
-for unit in $OLD_USER_UNITS; do
-  systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
-  rm -f "$UNITS/$unit"
-done
-
 log "Giving the owner account worker-owned files under $HOME_DIR (container storage keeps its idmapped ownership)"
 sudo -n find "$HOME_DIR" -xdev \
   \( -path "$HOME_DIR/.local/share/containers" -o -path "$HOME_DIR/.local/share/docker" \) -prune -o \
@@ -212,12 +218,11 @@ log "Removing worker ACLs (this takes a minute)"
 sudo -n setfacl -Rb "$HOME_DIR"
 
 log "Starting the single-user stack"
-systemctl --user disable --now dsh.service opencode-web.service >/dev/null 2>&1 || true
 systemctl --user daemon-reload
-systemctl --user enable h07p-helper.service huou07-playground.service h07p-dsh.service h07p-opencode.service
-systemctl --user start h07p-helper.service
+systemctl --user enable huou07-playground-helper.service huou07-playground.service dsh.service opencode-web.service
+systemctl --user start huou07-playground-helper.service
 sleep 1
-systemctl --user start huou07-playground.service h07p-dsh.service h07p-opencode.service
+systemctl --user start huou07-playground.service dsh.service opencode-web.service
 
 log "Verifying health"
 for i in $(seq 1 30); do
@@ -251,6 +256,7 @@ done
 
 log "Removing packaged paths"
 sudo -n rm -rf /etc/huou07-playground /etc/systemd/system/h07p-dsh.service.d \
+  /etc/systemd/system/dsh.service.d /etc/systemd/system/opencode-web.service.d \
   /var/lib/huou07-playground /var/lib/h07p-control /var/lib/h07p-private \
   /var/lib/h07p-lab-home /var/lib/huou07-playground-power \
   /var/lib/huou07-playground-gpu /var/lib/huou07-wg-easy-status \
@@ -261,7 +267,7 @@ sudo -n rm -rf /etc/huou07-playground /etc/systemd/system/h07p-dsh.service.d \
 sudo -n rm -f $OLD_UNITS
 sudo -n systemctl daemon-reload
 systemctl --user daemon-reload
-systemctl --user start h07p-helper.service huou07-playground.service >/dev/null 2>&1 || true
+systemctl --user start huou07-playground-helper.service huou07-playground.service >/dev/null 2>&1 || true
 
 log "Installing hardware samplers (CPU power, Intel GPU, WireGuard status)"
 sudo -n install -d -o root -g root -m 0755 /usr/local/libexec/h07p

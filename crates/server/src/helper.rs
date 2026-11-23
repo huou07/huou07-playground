@@ -486,7 +486,7 @@ fn unit_state(name: &str) -> String {
         .unwrap_or_else(|| "unavailable".into())
 }
 fn managed_units() -> Vec<String> {
-    let mut result = vec!["h07p-dsh.service".into(), "h07p-opencode.service".into()];
+    let mut result = vec!["dsh.service".into(), "opencode-web.service".into()];
     if let Ok(units) = std::env::var("H07P_MANAGED_UNITS") {
         return units
             .split_whitespace()
@@ -540,8 +540,8 @@ fn stop() -> Result<Vec<String>> {
 }
 fn start(units: &[String]) -> Result<()> {
     for u in units {
-        if u == "h07p-dsh.service" || u == "h07p-opencode.service" {
-            let worker = if u == "h07p-dsh.service" {
+        if u == "dsh.service" || u == "opencode-web.service" {
+            let worker = if u == "dsh.service" {
                 "dsh-worker"
             } else {
                 "opencode-worker"
@@ -1077,8 +1077,8 @@ fn status() -> Result<Value> {
             let mut setting = worker_setting(&p, name);
             setting["name"] = json!(name);
             setting["state"] = json!(match *name {
-                "dsh-worker" => unit_state("h07p-dsh.service"),
-                "opencode-worker" => unit_state("h07p-opencode.service"),
+                "dsh-worker" => unit_state("dsh.service"),
+                "opencode-worker" => unit_state("opencode-web.service"),
                 _ => "owner CLI via managed launcher".into(),
             });
             setting
@@ -1582,8 +1582,8 @@ pub(crate) fn maintain_workers(v: &Value) -> Result<Value> {
                 return Err("Enable the selected worker in Permissions first".into());
             }
             let unit = match name {
-                "dsh-worker" => "h07p-dsh.service",
-                "opencode-worker" => "h07p-opencode.service",
+                "dsh-worker" => "dsh.service",
+                "opencode-worker" => "opencode-web.service",
                 _ => {
                     return Err(
                         "This harness has no managed web service; use its installed CLI".into(),

@@ -30,7 +30,7 @@ STORES = {
     'shared': [HOME/'Projects/H07P', HOME/'Projects/H07P/AGENTS.md',
                HOME/'Projects/H07P/.agents/skills', HOME/'.local/bin', HOME/'.cargo/bin'],
 }
-UNITS = ['huou07-playground.service', 'h07p-helper.service', 'h07p-dsh.service', 'h07p-opencode.service']
+UNITS = ['huou07-playground.service', 'huou07-playground-helper.service', 'dsh.service', 'opencode-web.service']
 PROPERTIES = ['User','Group','SupplementaryGroups','MainPID','ActiveState','SubState',
               'NoNewPrivileges','CapabilityBoundingSet','LimitCORE','ProtectHome','ProtectSystem']
 

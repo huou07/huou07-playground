@@ -25,7 +25,7 @@ these authorized operations. No model/API call or native CLI login is required.
 | Installed CLI packages and launchers | Existing `~/.local/bin` and `~/.local/lib` reused; worker read/execute, owner maintains installation |
 | Owner secrets | Known private directories, credential filenames and non-example `.env` files denied to every worker |
 | Future owner secrets | Put in `~/.secrets` or another registered private directory; create individual secrets as mode 0600 |
-| DSH / OpenCode web | System units `h07p-dsh.service`, `h07p-opencode.service` run as their respective workers, using existing ports 3080 / 4097 |
+| DSH / OpenCode web | System units `dsh.service`, `opencode-web.service` run as their respective workers, using existing ports 3080 / 4097 |
 | Codex | Prepared account and owner entry point; no new daemon or login |
 | LiteLLM / OmniRoute | Existing owner services remain owner-managed; credentials/configuration and container stores private |
 
@@ -119,7 +119,7 @@ To revert the first migration, stop the worker services, restore that ACL file
 with `sudo setfacl --restore=<snapshot>/acl.restore`, restore the saved
 `huou07-dsh-link.conf` into `/etc/tmpfiles.d/`, run `systemd-tmpfiles --create`
 for that file, and enable/start the two original owner user units. Remove or
-disable `h07p-dsh.service` and `h07p-opencode.service`, the installed
+disable `dsh.service` and `opencode-web.service`, the installed
 `h07p-harness` entry point and the worker-specific PolicyKit rule after rollback.
 Leave accounts locked while retaining any worker-created files for review;
 do not delete users or their files as part of an automatic recovery.

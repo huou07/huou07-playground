@@ -114,7 +114,7 @@ def main():
                   f'{user}: no root Docker socket')
             check(not as_user(user, 'from pathlib import Path; import sys; assert Path(sys.argv[1]).stat().st_mode & 0o222 and __import__("os").access(sys.argv[1],__import__("os").W_OK)',
                               HOME / '.config/systemd/user'), f'{user}: cannot edit owner service units')
-        for name, user in (('h07p-dsh.service', 'dsh-worker'), ('h07p-opencode.service', 'opencode-worker')):
+        for name, user in (('dsh.service', 'dsh-worker'), ('opencode-web.service', 'opencode-worker')):
             raw = subprocess.check_output(['systemctl', 'show', name, '-p', 'User', '-p', 'MainPID', '-p', 'NoNewPrivileges'], text=True)
             properties = dict(line.split('=', 1) for line in raw.splitlines())
             check(properties['User'] == user and properties['NoNewPrivileges'] == 'yes' and int(properties['MainPID']) > 0,

@@ -384,7 +384,7 @@ class CleanInstallTests(unittest.TestCase):
                 f"{path.name} both installs into and orders after {sorted(wanted & after)}")
 
     def test_single_user_units_do_not_order_after_their_own_install_target(self):
-        # h07p-helper.service was WantedBy=default.target *and* After=default.target.
+        # huou07-playground-helper.service was WantedBy=default.target *and* After=default.target.
         # systemd then reports "Found ordering cycle" at boot and deletes the start
         # jobs of the helper, the dashboard and the OpenCode worker.
         installer = (ROOT / "deploy/install-single-user.sh").read_text()
@@ -406,6 +406,35 @@ class CleanInstallTests(unittest.TestCase):
             self.assertFalse(
                 wanted & after,
                 f"{name} both installs into and orders after {sorted(wanted & after)}")
+
+    def test_units_keep_the_upstream_application_names(self):
+        # The service names are a debugging/documentation surface: `systemctl --user
+        # status dsh` and `opencode-web` are searchable, `h07p-dsh` was not. The
+        # legacy h07p-* names survive only where an older host is being retired.
+        shipped = sorted(path.name for path in ROOT.glob("deploy/package/*.service"))
+        self.assertEqual(
+            shipped,
+            ["dsh.service", "huou07-playground-helper.service",
+             "huou07-playground.service", "opencode-web.service"])
+        installer = (ROOT / "deploy/install-single-user.sh").read_text()
+        written = sorted(re.findall(
+            r'cat >"\$UNITS/(?P<name>[^"]+\.service)" <<EOF', installer))
+        self.assertEqual(
+            written,
+            ["dsh.service", "huou07-playground-helper.service",
+             "huou07-playground.service", "opencode-web.service"])
+        # Any other shipped reference must name a file that actually exists, so a
+        # rename cannot leave a lifecycle script looking for a vanished unit.
+        references = set(re.findall(r'"((?:h07p-|huou07-)[a-z-]+\.service)"',
+                                    installer))
+        self.assertTrue(references <= {
+            "h07p-helper.service", "h07p-dsh.service", "h07p-opencode.service",
+            "huou07-playground-helper.service", "huou07-playground.service",
+            "dsh.service", "opencode-web.service"})
+        for suffix in ("", ".d"):
+            for stale in ("h07p-dsh.service" + suffix, "h07p-opencode.service" + suffix,
+                          "h07p-helper.service" + suffix):
+                self.assertNotIn(stale, (ROOT / "deploy/package/lifecycle.py").read_text())
 
     def test_installer_is_user_scoped_and_model_free(self):
         installer = (ROOT / "deploy/install-user-apps.sh").read_text()
