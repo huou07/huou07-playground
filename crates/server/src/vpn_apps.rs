@@ -212,7 +212,13 @@ fn start(config: Config, address: SocketAddr, interface: Option<&str>) -> Result
 }
 fn firewall(port: u16, add: bool) -> Result<(), String> {
     let Some(status) = crate::telemetry::command("ufw", &["status"], 3) else {
-        return Ok(());
+        // `ufw` is not runnable for this account. Without a reachable firewall
+        // CLI we cannot open the relay port, and pretending the change took
+        // effect would leave a dashboard that lists a relay its peers can never
+        // reach. Refuse the change and say why instead.
+        return Err(
+            "The firewall is not manageable from the dashboard account. Add the WireGuard rule for this port as the owner, then add the relay again.".into(),
+        );
     };
     if !status.lines().any(|line| line.trim() == "Status: active") {
         return Ok(());

@@ -73,6 +73,9 @@ pub fn run() {
         let Some(backend) = service["backend_port"].as_u64() else {
             continue;
         };
+        if !relayed(service) {
+            continue;
+        }
         if service["id"] == "opencode-web" {
             native_listener(
                 "10.8.0.1".into(),
@@ -131,6 +134,15 @@ pub fn run() {
     }
 }
 
+/// `relay: false` means the owner does not want a plain-text listener on
+/// `10.8.0.1` for this service, so it must not be bound here either. The
+/// dashboard uses this: its VPN entry point is the TLS terminator in front of
+/// `127.0.0.1`, not a relay that would speak HTTP on the tunnel. A service that
+/// omits the flag keeps the historical behaviour and is relayed.
+fn relayed(service: &serde_json::Value) -> bool {
+    service["relay"].as_bool() != Some(false)
+}
+
 fn native_listener(
     address: String,
     port: u16,
@@ -166,4 +178,18 @@ fn native_listener(
         }
         std::thread::sleep(Duration::from_secs(2));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_explicit_false_disables_a_relay() {
+        let service = |value: serde_json::Value| serde_json::json!({ "relay": value });
+        assert!(!relayed(&service(serde_json::json!(false))));
+        assert!(relayed(&service(serde_json::json!(true))));
+        assert!(relayed(&service(serde_json::Value::Null)));
+        assert!(relayed(&serde_json::json!({ "id": "legacy" })));
+    }
 }
