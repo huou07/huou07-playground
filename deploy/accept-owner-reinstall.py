@@ -7,8 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 from urllib.error import HTTPError
-import ssl
-from urllib.request import Request, HTTPCookieProcessor, HTTPSHandler, ProxyHandler, build_opener
+from urllib.request import Request, HTTPCookieProcessor, ProxyHandler, build_opener
 
 HOME = Path('/home/huou07')
 STAGE = HOME / 'clean-reinstall-20261015'
@@ -53,27 +52,12 @@ def main():
     interfaces = json.loads(subprocess.check_output(['/usr/sbin/ip', '-j', '-4', 'addr', 'show', 'dev', 'wg0']))
     addresses = [a['local'] for item in interfaces for a in item.get('addr_info', []) if a.get('family') == 'inet']
     assert addresses, 'WireGuard interface address missing'
-    # Every address on the tunnel is published by the TLS terminator, so the VPN
-    # checks must speak https. Plain HTTP there returns 400 by design.
-    tls = ssl.create_default_context()
-    cafile = Path('/usr/local/share/ca-certificates/h07p-caddy-root.crt')
-    if cafile.is_file():
-        tls.load_verify_locations(cafile)
-    def vpn_request(url, authenticated=False):
-        req = Request(url, headers={'Authorization': auth} if authenticated else {})
-        try:
-            with build_opener(ProxyHandler({}), HTTPSHandler(context=tls)).open(req, timeout=10) as response:
-                return response.status, response.read(65536)
-        except HTTPError as error:
-            return error.code, b''
     for address in addresses:
-        base = 'https://' + address
-        assert vpn_request(base + ':8765/api/health')[0] == 200, 'the tunnel answered on plain HTTP only'
-        assert request('http://' + address + ':8765/api/health')[0] == 400, 'plain HTTP on the tunnel is not refused'
+        base = 'http://' + address
         checks['VPN DSH browser'] = browser(base + ':3080')
         for port, path, authenticated in [(8765, '/api/health', False), (14096, '/global/health', True),
                                          (4000, '/health/readiness', False), (20128, '/healthz', False)]:
-            checks[f'VPN port {port}'] = vpn_request(base + f':{port}' + path, authenticated)[0] == 200
+            checks[f'VPN port {port}'] = request(base + f':{port}' + path, authenticated)[0] == 200
     lan = json.loads(subprocess.check_output(['/usr/sbin/ip', '-j', '-4', 'addr', 'show', 'dev', 'wlp0s20f3']))
     for item in lan:
         for address in item.get('addr_info', []):

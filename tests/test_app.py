@@ -126,9 +126,10 @@ class DashboardApiTests(unittest.TestCase):
             server.socket = fake_socket
             app.PrivateProxyServer.server_bind(server)
         fake_socket.setsockopt.assert_called_once_with(app.socket.SOL_SOCKET, 25, b"wg0\0")
-        # Every tunnel port is published by the TLS terminator, so the reference
-        # server keeps no plain-text proxy for any configured service.
-        self.assertEqual(app.PRIVATE_WG_PORTS, ())
+        self.assertEqual(app.PRIVATE_WG_PORTS, (
+            (8765, 8765), (9090, 9090), (4000, 4000), (51821, 51821), (14096, 4096),
+            (3080, 3080), (20128, 20128), (20129, 20129), (20132, 20132),
+        ))
 
     def test_health_endpoint(self):
         with urlopen(f"{self.base}/api/health") as response:

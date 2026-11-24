@@ -5,7 +5,7 @@ ARCHITECTURE, source coverage in IMPLEMENTATION and dated evidence below.
 Vocabulary: planned, in progress, implemented, CI-verified, owner-accepted, blocked.
 A check or source artifact never implies owner acceptance.
 
-## Security audit and remediation, 2026-11-24 — implemented (two items open)
+## Security audit and remediation, 2026-11-24 — implemented
 
 Owner-authorized scope (this is the active task): an evidence-based security audit
 of Playground and the Debian host, then a remediation phase. The audit report was
@@ -65,99 +65,29 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
    - Kiri binds a per-bridge DNS listener on each network gateway; with AdGuard on
      `*:53` any extra bridge network fails with
      `dns bind: Address in use (os error 98)`.
-5. **TLS in front of VPN-facing services — implemented.** Caddy 2.6.2 (Debian
-   main, `caddy.service`) terminates TLS on **all nine** tunnel ports, each site
-   bound to the tunnel address (`bind 10.8.0.1`), `tls internal`, proxying to the
-   loopback service: 8765 dashboard, 9090 Cockpit, 51821 wg-easy, 4000 LiteLLM,
-   14096 OpenCode web, 3080 DSH, and 20128/20129/20132 OmniRoute.
-   `deploy/private-services.json` now ships `"relay": false` for every record, so
-   the helper binds no plain-text listener on the tunnel — after a restart it holds
-   only `127.0.0.1:4096` (the native-proxy hop that injects the app login).
-   Plain HTTP on `10.8.0.1` now answers 400 on every port.
-   Config in the repository: `deploy/caddy/Caddyfile`, the boot drop-in
-   `deploy/caddy/10-h07p-tunnel.conf`, the five Kiri units in `deploy/kiri/`, and
-   `deploy/wg-relay-guard.py`.
-   Facts that were not obvious and cost the most time:
-   - `bind 10.8.0.1` per site is mandatory. Without it Caddy's HTTPS listener
-     binds the wildcard and dies with `listening on :8765: bind: address already
-     in use` while the helper still owns the address.
-   - `auto_https disable_redirects` is mandatory: Kiri itself holds
-     `127.0.0.1:80`/`443` and `[::1]:80`/`443`, so the HTTP->HTTPS redirect
-     listener cannot bind.
-   - Never add `header_up Host {host}` toward the dashboard. Caddy's `{host}` has
-     no port, `origin_ok()` (`crates/server/src/api.rs:58`) compares `Origin`
-     against `https://<Host>`, and every browser sign-in returned 403 until the
-     rewrite was removed.
-   - Caddy must start after wg0 exists. `deploy/caddy/10-h07p-tunnel.conf` adds
-     `After=`/`Wants=kiri-wg-easy.service` plus `Restart=on-failure`; without it
-     the first boot after a reboot fails with
-     `bind: cannot assign requested address` and, being `Type=notify` with no
-     `Restart=`, stays failed.
-   - Address-bound listeners survive wg0 recreation, unlike the helper's
-     `SO_BINDTODEVICE` relays: `systemctl restart kiri-wg-easy.service` moved
-     wg0's ifindex 135 -> 136 and Caddy kept all nine ports.
-   - Cockpit's own cert is `CN=debian` with SAN `127.0.0.1`/`localhost` only, so
-     the 9090 site proxies to `https://127.0.0.1:9090` with
-     `tls_insecure_skip_verify` and `tls_server_name debian`.
-   `H07P_HTTPS=true` is now in `deploy/install-single-user.sh` and
-   `deploy/package/dashboard.env` as well as the live `dashboard.env`, so the
-   session cookie carries `Secure`. The Caddy local CA root is installed at
-   `/usr/local/share/ca-certificates/h07p-caddy-root.crt`; the guard verifies
-   certificates deliberately, so an expired or swapped certificate counts as
-   unreachable rather than healthy.
-   wg-easy no longer runs `INSECURE=true`: with TLS in front, its session cookie
-   is marked `Secure` and OAuth redirect URIs are built as `https://`.
-   `deploy/kiri/kiri-omniroute.service` and the live unit now pass
-   `LIVE_WS_ALLOWED_ORIGINS=https://10.8.0.1:20128`.
-   Still deferred: HSTS, because HSTS on `10.8.0.1` covers every port on that
-   address and a stale entry is hard to undo on a tunnel-only entry point.
+5. **TLS in front of VPN-facing services — implemented, then reverted.** A
+   Caddy terminator with an internal CA published all nine tunnel ports on
+   `10.8.0.1` with `tls internal`; `H07P_HTTPS=true` gave the session cookie
+   `Secure`, and wg-easy dropped `INSECURE=true`. It worked, and it locked the
+   owner out: the CA root was trusted on the host only, so every other device
+   showed a certificate warning while plain HTTP returned 400 on all nine
+   ports. Removed the same day — Caddy purged, its CA deleted from the trust
+   store, `H07P_HTTPS` unset, `INSECURE=true` restored, all nine relays bound as
+   plain HTTP again. Rationale and residual risk are in `docs/SECURITY.md`
+   ("Transport"): WireGuard already encrypts the tunnel, and a terminator only
+   moves the trust problem onto every client device.
 
-6. **`docker` group membership — open, owner decision.** `huou07` is still in
-   `docker(987)` and `docker.service` is still active on
-   `/var/run/docker.sock`, so `docker run --entrypoint id` returns `uid=0(root)`
-   without a password. That path was in fact used to restore the sudoers stanza,
-   which proves it is live. Options: remove `huou07` from `docker` after the
-   Kiri rollback window (Kiri's socket is `root:kiri`, so membership there is
-   the same class of risk), or accept it as the known cost of unattended
-   administration. Nothing in the Playground runtime depends on the docker group.
-
-7. **Cockpit's own encryption setting — no-op here, recorded.** The audit planned
-   `AllowUnencrypted=false` in `/etc/cockpit/cockpit.conf` (the file does not
-   exist on this host). Reading `man cockpit.conf` showed the setting already
-   defaults to false and that localhost connections are an unconditional
-   exception. Because the relay and the Caddy site both connect from
-   `127.0.0.1`, every VPN request looks local, so Cockpit answered plain HTTP
-   with or without the setting. Writing the file would have changed nothing;
-   the terminator in item 5 is the only control that helps. Left unchanged.
-   Its `CN=debian` certificate still does not cover `10.8.0.1`, which is why the
-   9090 site uses `tls_insecure_skip_verify` on the loopback hop; replacing that
-   certificate with a Caddy-issued one is optional follow-up, not a finding.
-
-8. **Installer and package reconciliation — partly implemented, one decision
-   left.** The running host is correct; the scripts that would rebuild it needed
-   to catch up.
-   Done: `deploy/install-wg-easy.sh` now installs `deploy/kiri/kiri-wg-easy.service`
-   through the Kiri socket, pins the image by digest, disables the old rootful
-   Podman unit, and no longer writes `INSECURE=true`;
-   `deploy/systemd/huou07-wg-easy.service` is deleted;
-   `deploy/systemd/huou07-playground.service` and
-   `deploy/systemd/huou07-playground-wg-status.service` order themselves after
-   `kiri-wg-easy.service`; `deploy/admin/clean-playground-apps.py` accepts either
-   WireGuard unit name through `WIREGUARD_UNITS`/`wireguard_unit_active()`;
-   `tools/build-deb.sh` ships `deploy/wg-relay-guard.py` plus the Caddy and Kiri
-   templates under `/usr/share/huou07-playground/`; `deploy/install-single-user.sh`
-   installs the relay guard and its unit; `deploy/accept-owner-reinstall.py`
-   probes the tunnel over https and asserts plain HTTP is refused.
-   **Open decision:** `deploy/install-user-apps.sh`,
-   `deploy/check-user-app-runtime.py` and `deploy/user/*` still build rootless
-   Podman Quadlets, and `tests/test_clean_install.py:337-400` asserts that shape.
-   Converting them to Kiri is not a mechanical edit: Kiri units are **system**
-   units started as root, while that installer is deliberately user-scoped
-   (`test_installer_is_user_scoped_and_model_free` asserts it contains no `sudo`).
-   So either the installer becomes a root installer (matching every other Kiri
-   unit on this host) or the app containers keep a rootless runtime. The owner
-   has to choose before this is rewritten, because it changes who can reinstall
-   the applications. Nothing on the running host depends on the outcome.
+6. **`docker` group membership — closed 2026-11-25.** `huou07` is no longer
+   in `docker(987)`; `getent group docker` now lists no members. `docker.service`
+   and `docker.socket` are stopped and disabled, and the rootless per-user
+   `docker.service` is disabled too. The four workloads that used Docker
+   (`lan-arcade-dashboard`, `lan-arcade-adguardhome`, the two
+   `an3-rust-shadow-staging-*` containers) all run under Kiri with
+   `restart=unless-stopped`, and only Kiri's own `kiri.service` starts
+   containers. The owner keeps `sudo` authority from `/etc/sudoers:50
+   %sudo ALL=(ALL:ALL) ALL` plus the intentional NOPASSWD stanza, so removing the
+   docker group took away a second, unlogged root path without reducing
+   capability.
 
 ## Quality-system reconciliation and documentation gate — implemented, 2026-10-17
 

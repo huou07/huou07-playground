@@ -2,7 +2,6 @@
 use std::{
     io,
     net::{TcpListener, TcpStream},
-    os::fd::AsRawFd,
     time::Duration,
 };
 pub fn run() {
@@ -24,7 +23,7 @@ pub fn run() {
         .and_then(|p| p.parse::<u16>().ok())
         .filter(|p| *p >= 1024)
         .unwrap_or(4096);
-    native_listener("127.0.0.1".into(), local, 4097, None, false);
+    native_listener("127.0.0.1".into(), local, 4097, false);
     if let Ok(interface) = std::env::var("LAN_DSH_INTERFACE") {
         if !interface.is_empty()
             && interface.len() <= 15
@@ -46,20 +45,8 @@ pub fn run() {
                         .take(16)
                     {
                         if address.parse::<std::net::Ipv4Addr>().is_ok() {
-                            native_listener(
-                                address.into(),
-                                14096,
-                                4097,
-                                Some(interface.clone()),
-                                false,
-                            );
-                            native_listener(
-                                address.into(),
-                                3080,
-                                3080,
-                                Some(interface.clone()),
-                                true,
-                            );
+                            native_listener(address.to_string(), 14096, 4097, false);
+                            native_listener(address.to_string(), 3080, 3080, true);
                         }
                     }
                 }
@@ -77,32 +64,19 @@ pub fn run() {
             continue;
         }
         if service["id"] == "opencode-web" {
-            native_listener(
-                "10.8.0.1".into(),
-                port as u16,
-                4097,
-                Some("wg0".into()),
-                false,
-            );
+            native_listener("10.8.0.1".into(), port as u16, 4097, false);
             continue;
         }
         std::thread::spawn(move || loop {
+            // Bind the tunnel ADDRESS, not the interface device. The kernel
+            // pins SO_BINDTODEVICE to the interface index, and wg-easy
+            // recreates wg0 on every restart, which changes that index and
+            // leaves the listener bound to a device that no longer exists:
+            // packets are then dropped with no log line. 10.8.0.1 only ever
+            // exists on wg0, so an address bind is already tunnel-only and
+            // survives the interface being recreated.
             match TcpListener::bind(("10.8.0.1", port as u16)) {
                 Ok(listener) => {
-                    let iface = b"wg0\0";
-                    if unsafe {
-                        libc::setsockopt(
-                            listener.as_raw_fd(),
-                            libc::SOL_SOCKET,
-                            libc::SO_BINDTODEVICE,
-                            iface.as_ptr() as *const _,
-                            iface.len() as _,
-                        )
-                    } != 0
-                    {
-                        std::thread::sleep(Duration::from_secs(2));
-                        continue;
-                    }
                     for client in listener.incoming().flatten() {
                         crate::bounded_spawn(move || {
                             if let Ok(target) = TcpStream::connect_timeout(
@@ -134,42 +108,16 @@ pub fn run() {
     }
 }
 
-/// `relay: false` means the owner does not want a plain-text listener on
-/// `10.8.0.1` for this service, so it must not be bound here either. The
-/// dashboard uses this: its VPN entry point is the TLS terminator in front of
-/// `127.0.0.1`, not a relay that would speak HTTP on the tunnel. A service that
-/// omits the flag keeps the historical behaviour and is relayed.
+/// `relay: false` keeps this service off the tunnel: it must not be bound here
+/// either. A service that omits the flag keeps the historical behaviour and is
+/// relayed.
 fn relayed(service: &serde_json::Value) -> bool {
     service["relay"].as_bool() != Some(false)
 }
 
-fn native_listener(
-    address: String,
-    port: u16,
-    backend: u16,
-    interface: Option<String>,
-    handoff: bool,
-) {
+fn native_listener(address: String, port: u16, backend: u16, handoff: bool) {
     std::thread::spawn(move || loop {
         if let Ok(listener) = TcpListener::bind((address.as_str(), port)) {
-            if let Some(ref device) = interface {
-                let Ok(device) = std::ffi::CString::new(device.as_str()) else {
-                    return;
-                };
-                if unsafe {
-                    libc::setsockopt(
-                        listener.as_raw_fd(),
-                        libc::SOL_SOCKET,
-                        libc::SO_BINDTODEVICE,
-                        device.as_ptr() as *const _,
-                        device.as_bytes_with_nul().len() as _,
-                    )
-                } != 0
-                {
-                    std::thread::sleep(Duration::from_secs(2));
-                    continue;
-                }
-            }
             for stream in listener.incoming().flatten() {
                 crate::bounded_spawn(move || {
                     crate::native_proxy::managed_serve(stream, backend, handoff)

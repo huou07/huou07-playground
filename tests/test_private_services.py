@@ -7,14 +7,11 @@ from web import private_services
 
 
 class PrivateServiceConfigTests(unittest.TestCase):
-    def test_shared_ports_serve_firewall_and_tunnels_without_helper_relays(self):
+    def test_shared_ports_include_dsh_for_relays_firewall_and_tunnels(self):
         services = private_services.load_services()
         dsh = next(item for item in services if item["id"] == "dsh")
-        self.assertEqual((dsh["backend_port"], dsh["wireguard_port"]), (3080, 3080))
-        # The TLS terminator publishes every tunnel port, so no record asks the
-        # helper to bind a plain-text listener on 10.8.0.1.
-        self.assertEqual([item["relay"] for item in services], [False] * len(services))
-        self.assertEqual(private_services.relay_pairs(), ())
+        self.assertEqual((dsh["backend_port"], dsh["wireguard_port"], dsh["relay"]), (3080, 3080, True))
+        self.assertIn((3080, 3080), private_services.relay_pairs())
         self.assertIn(3080, private_services.wireguard_ports())
         self.assertIn((3080, 3080), private_services.ssh_forwards())
 

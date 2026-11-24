@@ -97,29 +97,23 @@ same-origin CSP (`crates/server/src/api.rs` `security()`).
 
 ## Transport
 
-The dashboard and the control helper speak plain HTTP on loopback. HTTPS for VPN
-peers is terminated in front of everything on `10.8.0.1` by Caddy
-(`deploy/caddy/Caddyfile`), which publishes all nine tunnel ports with
-`tls internal` and proxies each to its loopback service. Plain HTTP on that
-address is refused, so an owner password never crosses the HTTP hop inside the
-WireGuard tunnel — the tunnel protects the wire, not the HTTP layer.
+The dashboard, the control helper and every relay speak plain HTTP. WireGuard
+encrypts the tunnel, so the HTTP hop travels inside an encrypted tunnel and no
+port is published on any other interface: relays bind `10.8.0.1`, which exists
+only on `wg0`, and the dashboard binds `127.0.0.1`.
 
-Two consequences matter operationally:
+TLS in front of the tunnel ports was implemented on 2026-11-24 and removed the
+same day. Terminating TLS required every client device to trust a private CA
+before the browser would stop warning, and the alternative — plain HTTP — was
+already encrypted by WireGuard. The cost of the terminator was a trust-store
+dependency on each of the owner's devices, not a meaningful security gain
+against anyone who cannot already read the tunnel. `H07P_HTTPS` therefore stays
+unset, and the session cookie travels without `Secure`.
 
-- `H07P_HTTPS=true` must be set for the session cookie to carry `Secure`. It is
-  part of the single-user installer and the packaged `dashboard.env`, not a
-  manual step.
-- The terminator uses Caddy's local CA. Its root is installed in the host trust
-  store (`/usr/local/share/ca-certificates/h07p-caddy-root.crt`), and any client
-  of `https://10.8.0.1:<port>` must trust that root or accept a certificate
-  warning; leaf certificates are IP-SAN only and short-lived. The relay guard
-  verifies certificates deliberately, so a stale or replaced certificate counts
-  as unreachable rather than healthy.
-
-Services still authenticate themselves. TLS in front adds no authorization: the
-terminator forwards to the app, and the app decides. HSTS is deliberately not
-sent, because HSTS on `10.8.0.1` would cover every port on that address and a
-stale entry is hard to undo on a tunnel-only entry point.
+The residual risk is explicit: a party that can read decrypted traffic inside
+the tunnel (a compromised VPN peer, or code running as the owner on the host)
+sees the owner password in clear text. That party is already inside the trust
+boundary described above, so this is not a separate privilege escalation.
 
 ## Verification
 

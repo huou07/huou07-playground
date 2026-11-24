@@ -1714,15 +1714,9 @@ fn launch_url(token: &str, host: &str, addresses: &[String]) -> Option<String> {
     } else {
         hostname.into()
     };
-    // The VPN addresses are terminated by the TLS proxy, so a link handed to a
-    // tunnel client must use https; loopback stays http because the dashboard
-    // is served there without a terminator.
-    let scheme = if addresses.iter().any(|a| a == hostname) {
-        "https"
-    } else {
-        "http"
-    };
-    Some(format!("{scheme}://{host}:{}{token}", port("dsh", 3080)))
+    // WireGuard already encrypts the tunnel, so the link uses plain HTTP on
+    // both loopback and the VPN addresses.
+    Some(format!("http://{host}:{}{token}", port("dsh", 3080)))
 }
 fn launch_format(query: &[(String, String)]) -> Option<bool> {
     let json_format = query.len() == 2
@@ -2133,7 +2127,7 @@ mod tests {
         assert!(launch_url("/?token=short", "127.0.0.1:8765", &[]).is_none());
         assert_eq!(
             launch_url(&token, "10.20.0.1:8765", &["10.20.0.1".into()]),
-            Some(format!("https://10.20.0.1:3080{token}"))
+            Some(format!("http://10.20.0.1:3080{token}"))
         );
     }
     #[test]
