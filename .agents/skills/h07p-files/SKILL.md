@@ -24,12 +24,12 @@ Read [product](../../../docs/PRODUCT.md), [UX](../../../docs/UX.md) and
    Do not enable autoplay/transcode workers by default.
 6. Exercise on hosted fixtures: folder/create/rename, upload/download hash match,
    cut/copy/paste collisions, full disk/quota/disconnect, vanished targets and
-   unauthorized worker filesystem/API/cache access. Reuse meaningful Playwright
+   unauthenticated filesystem/API/cache access. Reuse meaningful Playwright
    flows and capture dark/light desktop/mobile views.
 
 ## Completion and output
 
-Owner completes the chosen file journey without data loss; private bytes remain
-unavailable to workers. Report hashes, exact CI/run identity, recovery limitations,
+Owner completes the chosen file journey without data loss; private bytes stay
+behind owner authentication (they are not isolated from a same-UID process). Report hashes, exact CI/run identity, recovery limitations,
 source-only versus browser observations and any unverified human UX acceptance.
 Do not use the owner's NAS or disk as a development test target.

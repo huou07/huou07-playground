@@ -1,8 +1,17 @@
 # Security hardening — N2 (core dump) and N3 (same-UID memory access)
 
-Patch set for the two worker-owned systemd units on the H07P host, plus the
-host-wide ptrace scope. Prepared by an agent session for owner review; **not
-applied** — the agent principal cannot and must not edit service units.
+> **Historical, 2026-10-15.** This is a dated measurement record for the
+> `agent-workbench-dsh@3080.service` / `agent-workbench-opencode-web.service`
+> units and the `agents-worker` UID, both of which were removed before the
+> 2026-11-24 security audit. The findings, syscall-filter lesson and the
+> "same UID implies memory access" conclusion are still accurate as engineering
+> notes; the units, paths and Phase 1 broker design they target no longer exist
+> on this host, and installing these drop-ins is pointless. See
+> [docs/SECURITY.md](../../docs/SECURITY.md) for the current single-user model.
+
+Patch set for the two (now removed) worker-owned systemd units on the H07P host,
+plus the host-wide ptrace scope. Prepared by an agent session for owner review;
+**not applied** — the agent principal cannot and must not edit service units.
 
 Measured on: `agent-workbench-dsh@3080.service` + `agent-workbench-opencode-web.service`,
 Debian 13, kernel 7.2.6, systemd 257. Findings were re-measured in-session rather

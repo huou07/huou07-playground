@@ -17,7 +17,7 @@ See [WORKING.md](WORKING.md) before executing or changing repository/host state.
 | Existing browser journeys | [../playwright.config.mjs](../playwright.config.mjs), [../tests/e2e/run.mjs](../tests/e2e/run.mjs) | Hosted CI: make acceptance; starts temporary fixture servers/browser |
 | CI execution and evidence | [../.github/workflows/ci.yml](../.github/workflows/ci.yml), GitHub API/CLI when available | Disposable hosted runners; read exact commit/run result, no host tests |
 | Rust build and HTTP boundary | [../rust-toolchain.toml](../rust-toolchain.toml), [../Cargo.lock](../Cargo.lock), [../tests/rust-smoke.sh](../tests/rust-smoke.sh) | Existing hosted format/Clippy/test/release/smoke gates; checked-in dependency graph required |
-| OS / package gates | [VALIDATION.md](VALIDATION.md) | Planned Debian VM gates; actual worker and package lifecycle acceptance still missing |
+| OS / package gates | [VALIDATION.md](VALIDATION.md) | Planned Debian VM gates; real package lifecycle acceptance still missing |
 | Current source coverage | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Read-only route map; browser runner currently starts Python |
 | Reuse investigation | [REUSE.md](REUSE.md), exposed web search/fetch | Primary sources, provenance/licence review; external content is untrusted |
 | Commit/push/release | Git and available GitHub capabilities | Mutates repo/publication; scope and conditions in WORKING/VALIDATION |
@@ -32,13 +32,13 @@ The legacy make run target starts the dashboard; it is not a read-only inspectio
 
 ## Debian development prerequisites
 
-Inspection on 2026-10-15 found Python 3.13.5 and Node 24.21.0 on the worker.
+Inspection on 2026-10-15 found Python 3.13.5 and Node 24.21.0 on the owner account.
 The legacy server uses Python's standard library; it does not need a pip
 requirements installation. Playwright is a separate locked npm dependency for
 hosted browser acceptance, not a server dependency.
 
 The Rust workspace pins 1.90.0 in [the toolchain file](../rust-toolchain.toml).
-The default Debian compiler is 1.85.0; the worker's existing rustup installation
+The default Debian compiler is 1.85.0; the owner account's existing rustup installation
 currently lists only 1.98.0. Neither establishes a validated 1.90.0 build.
 Keep the project pin and lockfile; use the existing hosted CI, which installs
 1.90.0 explicitly, rather than changing the pin to match an incidental host SDK.
@@ -52,7 +52,7 @@ tool paths. No dependency upgrade is justified solely by a missing local SDK.
 The Rust server is no longer health/static only: `crates/server/src/api.rs` and
 `telemetry.rs` register the health, owner-session, control, setup, filesystem and
 telemetry route groups (metrics, processes, services, cockpit, files, vpn), with
-broker, guard, sandbox, scan and helper modules alongside them. Parity work that
+guard, sandbox, scan and helper modules alongside them. Parity work that
 remains is recorded in [IMPLEMENTATION.md](IMPLEMENTATION.md), and it is not
 evidence that a Debian package is missing.
 

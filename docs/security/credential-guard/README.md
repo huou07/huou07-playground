@@ -11,7 +11,7 @@ entries per inventory, 512 pending paths). Credential root watches inspect
 metadata only. Closed registered exports may be scanned with the maintained
 Gitleaks subprocess running as the owner. No matching contents enter incidents.
 Unknown/unreadable files are not declared safe. New-file detection is reactive;
-it cannot prevent a worker reading a new secret copy in an already shared folder.
+it cannot prevent a same-UID harness reading a new secret copy in a shared folder.
 
 For cleanup, enter a closed `.log`, `.jsonl`, `.out`, `.err` or `.txt` export,
 choose **Preview log cleanup**, review the counts, check confirmation and apply.
@@ -43,8 +43,8 @@ remain unchanged. Managed service core dumps are disabled with `LimitCORE=0`.
 Watcher gaps/overflow produce a degraded incident requiring an explicit scope
 review/Auto Detect scan and acknowledgment. Acknowledging records an owner
 decision, not proof of a complete scan. Missing protected roots or directory
-budgets keep the watcher degraded. Turning detection off does not alter ACLs,
-Landlock, root-private backups or native authentication.
+budgets keep the watcher degraded. Turning detection off does not alter DAC,
+root-private backups or native authentication.
 
 `tests/native/guard.py` exercises real helper/inotify/UID behavior with synthetic
 exports. `tests/package-sandbox.sh` also exercises web source redaction after

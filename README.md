@@ -1,9 +1,10 @@
 # huou07 playground
 
-Current Debian harness deployment: [separate worker UIDs with shared home and
-applications](deploy/harness-workers/README.md). Use this migration for the
-owner-selected account/ACL model; earlier owner-user install instructions are
-historical deployment paths.
+Current Debian deployment: **single-user**. The dashboard, the control helper and
+every harness run as the owner account (`huou07`); there are no worker UIDs, no ACL
+policy layer and no broker approvals. The worker-isolation code and its install
+paths were deliberately removed — see [security](docs/SECURITY.md) for what that
+does and does not guarantee.
 
 An open source, compact Linux control panel evolving from a private Debian
 dashboard. The legacy reference uses Python; the Rust health/static baseline is
@@ -12,8 +13,8 @@ and [product](docs/PRODUCT.md) for the intended customizable, extensible product
 
 ## Product direction (2026-10-15)
 
-H07P is being organized for Rust backend/OS integration, owner-controlled worker
-isolation, private NAS and an integrated Storage browser. Health/static serving
+H07P is being organized for Rust backend/OS integration, owner authentication and
+detection (not isolation), private NAS and an integrated Storage browser. Health/static serving
 exists in Rust; remaining migration and new features are incomplete. Preserve the existing design. Start at [docs/README.md](docs/README.md)
 and [AGENTS.md](AGENTS.md); implementation handoff is
 [docs/prompts/IMPLEMENT-H07P.md](docs/prompts/IMPLEMENT-H07P.md).
@@ -49,8 +50,8 @@ The installer pins DSH `0.2.0-rc.2`, DSH ACP adapter `0.2.0-rc.2.9`, Codex ACP `
 
 ## Owner setup
 
-- DSH: open its dashboard card and use **Plugins → ACP adapter**. Add Codex from the adapter's agent catalog (`codex-acp`) and add OpenCode as a custom ACP command: `/home/huou07/.opencode/bin/opencode` with argument `acp`. The native Codex and OpenCode commands own their authentication and approvals. ACP initialization is not proof of authenticated inference.
-- DSH dashboard launches require the existing owner Web login (`OPENCODE_PUBLIC_USERNAME` and `OPENCODE_PUBLIC_PASSWORD` in the root-protected `/etc/huou07-playground/opencode-proxy.env`). The worker backend password must differ. Missing owner credentials deny launch; configuring or changing those secrets is an owner action. This login gate alone does not isolate credentials from agent tools; see [the boundary repair status](docs/security/DSH-BOUNDARY-REPAIR.md).
+- DSH: open its dashboard card and use **Plugins → ACP adapter**. Add Codex from the adapter's agent catalog (`codex-acp`) and add OpenCode as a custom ACP command: `/home/huou07/.opencode/bin/opencode` with argument `acp`. The native Codex and OpenCode commands own their authentication. ACP initialization is not proof of authenticated inference.
+- DSH dashboard launches require the existing owner Web login (`OPENCODE_PUBLIC_USERNAME` and `OPENCODE_PUBLIC_PASSWORD` in the root-protected `/etc/huou07-playground/opencode-proxy.env`). The backend password must differ from the owner login. Missing owner credentials deny launch; configuring or changing those secrets is an owner action. This login gate alone does not isolate credentials from agent tools; see [the boundary repair status](docs/security/DSH-BOUNDARY-REPAIR.md).
 - OpenCode Web: sign in with username `opencode`; the generated password is in `~/.config/huou07-playground/opencode-web.env`. The web service runs the existing CLI wrapper without `--pure`, so it uses the same OpenCode configuration and provider state as the owner CLI. The wrapper's existing state under `~/.opencode` is preserved.
 - LiteLLM: open its card and sign in as `admin` with `LITELLM_MASTER_KEY` in `~/.config/litellm/litellm.env`. Add provider credentials and models yourself. The database and encryption salt are fresh; keep the salt with the database.
 - OmniRoute: complete its dashboard login/setup through its card. The generated initial password is in `~/.config/omniroute/omniroute.env`. Configure providers yourself. Its API requires a key and the service stays loopback-only.

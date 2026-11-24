@@ -3,11 +3,12 @@
 ## Allowed environment
 
 For the current product delivery, the owner explicitly authorized build, test,
-deployment and application on the real Debian host. On 2026-10-16 they further
-authorized using the Playground GUI to restore baseline ACLs and configure workers,
-scanning the actual GitHub credential through the redacted detector, and allowing
-that exact file to one selected worker for a push check. No other credential is
-authorized. Preserve all project data; do not create a VM or synthetic credential.
+deployment and application on the real Debian host, and on 2026-11-24 a security
+audit plus a remediation phase (ufw rate limits, deletion of the abandoned
+worker/agent-isolation code, narrowed password-required sudo, container runtime
+migration, TLS in front of the VPN-facing services). No credential value may be
+printed; permit reading secret-bearing paths only for a redacted, owner-authorized
+check. Preserve all project data; do not create a VM.
 This user scope supersedes the historical hosted-only restrictions below. See the
 current live task section in [ROADMAP](ROADMAP.md) for exact evidence and limits.
 
@@ -44,9 +45,9 @@ full Debian systemd VM installation test.
 | `checks` | `make check`, Rust format, Clippy, workspace tests, release build, HTTP smoke | none known |
 | `browser` | `make acceptance` for the python and rust backends | intercepted APIs; not real-backend parity. The rust lane runs `ux`, `product` and `rust-static` only: **Rust dashboard journeys are UNVERIFIED** because `dashboard.spec.mjs` fails against the Rust backend (measured 2026-10-17 with `HUOU07_E2E_BACKEND=rust`: 34 passed, 1 failed at `#sidebar [data-route="system"]`) |
 | `package-lifecycle` | cargo-audit via `tools/release-audit.py`, `tests/package` unit tests, `tests/package-lifecycle.sh` (install, upgrade, corrupt-upgrade rollback, rollback, remove, purge in a disposable dpkg root), two identical `tools/build-deb.sh` builds compared by hash, Lintian | synthetic dpkg root, not a booted Debian systemd host |
-| `native-isolation` | `tests/native/product.py`, `broker.py`, `guard.py`, `files.py` as root with synthetic owner/service/worker identities | `tests/native/workers.py` is excluded because it cannot pass as written; see QUALITY.md gap 2 |
+| `native-isolation` | `tests/native/product.py`, `guard.py`, `files.py` as root with synthetic owner/service identities | single-user only: no worker identities, no ACL policy and no broker lane exist any more; `tests/native/workers.py` and `broker.py` were deleted with the worker arrangement |
 | `secret-scan` | pinned Gitleaks 8.30.1 with the shipped ruleset, redacted, over the commit range under review | the range, not the whole tree: a whole-tree scan reports the repository's synthetic test fixtures and any local lab cache, so whole-tree enforcement needs an owner decision |
-| `security-audit` | `sudo python3 tools/security-audit.py` against the synthetic owner/service/worker identities created in the job, then uploads its metadata-only reports | the identities are synthetic: it proves the audit tool executes and emits evidence, not the real Debian finding |
+| `security-audit` | `sudo python3 tools/security-audit.py` against the synthetic owner/service identities created in the job, then uploads its metadata-only reports | the identities are synthetic: it proves the audit tool executes and emits evidence, not the real Debian finding |
 
 Hosted execution, checked 2026-10-18:
 
@@ -100,8 +101,8 @@ is tested as navigation, not advertised as an implemented permission dialog.
 | Framework | Hosted python3 tools/check-framework.py: links/anchors, navigation/router inventory, skill metadata and declared route-case schema; model selection/loading remains unverified |
 | Rust baseline | Pinned toolchain: cargo fmt --all -- --check; cargo clippy --workspace --all-targets --locked -- -D warnings; cargo test --workspace --locked; cargo build --workspace --release --locked |
 | API parity | Fixture comparisons with Python reference; errors/timeouts and limits included |
-| Owner control | Auth/CSRF, replay, worker-to-owner API denial, policy revision conflicts |
-| Isolation | Actual managed DSH/Codex/OpenCode worker subprocesses and descendants on the owner-authorized Debian host; no mocked syscall results |
+| Owner control | Auth/CSRF, replay, unauthenticated-API denial, absent-control-endpoint 404s |
+| Launch | Actual DSH/Codex/OpenCode harness subprocesses on the owner-authorized Debian host: cleared environment, owner identity, redacted `--web` output; no mocked syscall results and no isolation claim |
 | NAS/Storage | File integrity, quota/full disk, path races, cut/copy/paste, partial failures and unauthorized filesystem/API retrieval |
 | UX | Existing plus new Playwright journeys, keyboard, 360px/desktop and dark/light screenshot review |
 | Dependencies | Locked versions, reviewed origin/license, redacted secret scan, cargo audit/deny with documented exceptions |
@@ -111,8 +112,8 @@ is tested as navigation, not advertised as an implemented permission dialog.
 The current owner accepts a successful real Debian architecture/feature journey
 for this task. Record kernel/runtime limitations alongside the evidence; do not
 claim unmeasured energy or broader cross-platform acceptance. For other release
-claims, CI and disposable systemd/DAC/namespace/Landlock package acceptance remain
-separate evidence classes. Unsupported capabilities are an explicit incomplete
+claims, CI and disposable systemd/DAC/namespace package acceptance remain separate
+evidence classes. Unsupported capabilities are an explicit incomplete
 gate, never a skip presented as a pass.
 Start with Linux amd64 .deb; other Linux architectures need their own evidence.
 Non-Linux platforms remain Coming soon.
@@ -142,18 +143,17 @@ synthetic paths/data; no real credential, NAS or owner host inventories.
 ## Adversarial fixture matrix
 
 Create fake secrets and private directories inside the CI guest, never copy host
-data. Test worker direct list/read/write/create/delete/execute plus forged API,
-socket and helper requests. Include escaped paths, symlink/hardlink aliases,
-rename/mount races, inherited descriptors, /proc access, open handles during revoke,
-forked descendants, approval expiry/replay, stale cache, unsupported operation
-combinations, failed policy activation and worker editing policy/launcher parents.
-Test all templates and Custom, immutable NAS/admin protection under none, strict
-runtime dependencies and balance direct denial plus broker approval.
-Run real positive allow cases so a deny-all bug cannot pass.
+data. Test unauthenticated access to every private route (401), the removed control
+endpoints (`/api/setup/workers*`, `/api/control/apply|rollback|approve` → 404),
+forged API/socket/helper requests, missing or replayed CSRF and ticket values,
+cross-origin Origin headers, escaped paths, symlink/hardlink aliases, `..`
+traversal, inherited descriptors and /proc access, stale cache, and launcher
+environment clearing (no inherited secret, owner identity preserved).
+Run real positive owner journeys so a deny-all bug cannot pass.
 
-Private NAS acceptance includes owner login, GUI Block selection of NAS subtree,
-actual worker denial, owner upload/preview/download hash match, cut/copy/paste and
-continued owner access. No secret values in screenshots, logs or uploaded artifacts.
+Private NAS acceptance includes owner login, ticket-bound upload/preview/download
+with hash match, cut/copy/paste, continued owner access, and rejection of
+ticket-less retrieval. No secret values in screenshots, logs or uploaded artifacts.
 
 ## Performance and energy
 
@@ -183,17 +183,18 @@ intervals on actual hardware. Distinguish CPU package from whole-machine energy.
 
 ## Package lifecycle and data protection
 
-In the disposable Debian guest, create synthetic owner configuration, policy
+In the disposable Debian guest, create synthetic owner configuration, session
 state and NAS data with known hashes before testing upgrade/removal. Install
-protected binaries/units outside worker-writable trees; package scripts must not
-execute a checkout or worker-controlled configuration with privilege. Check
+protected binaries/units outside anything the owner's own harness tree can write;
+package scripts must not execute a checkout or checkout-controlled configuration
+with privilege. Check
 fresh install, interrupted/failed upgrade, schema backup/restore, rollback,
 remove and purge. Remove must preserve user data; purge may remove package-owned
 configuration but must not silently delete NAS/workspaces, owner credentials or
 unrelated services. Destructive user-data deletion is a separate explicit owner
-operation, not an uninstall side effect. Verify retained hashes and service/
-worker identity after each lifecycle transition. Legacy deploy scripts are not
-the future .deb lifecycle proof.
+operation, not an uninstall side effect. Verify retained hashes and the owning
+account after each lifecycle transition. Legacy deploy scripts are not the future
+.deb lifecycle proof.
 
 ## Disposable local OS security lab
 
@@ -217,7 +218,7 @@ Reviewed design (QEMU CLI and cloud-init; no new orchestration service):
   manifest, with its resolved version/URL/hash recorded and mode 0444. Inspect
   image metadata; reject backing chains, external data files and host devices.
 - One disposable qcow2 overlay and read-only NoCloud seed ISO. Synthetic
-  lab-owner and lab-worker accounts; locked passwords; fake private files,
+  lab-owner account; locked password; fake private files,
   NAS tree and services created only inside the guest. Boot cloud-init/systemd
   to run the fixture and power off. Never inject real keys/tokens.
 - Hard budget: one guest, 2 vCPUs, 2048 MiB guest RAM, 180s runtime, 8 GiB
@@ -239,14 +240,14 @@ Reviewed design (QEMU CLI and cloud-init; no new orchestration service):
 Owner-only provisioning, if local feedback is still desired: use a dedicated
 unprivileged lab account with KVM access and an empty private home. Review/copy
 the guest fixture into an owner-controlled read-only location, provision the
-verified base, and execute QEMU under that account. Do not grant agents-worker
+verified base, and execute QEMU under that account. Do not grant the owner account
 new KVM/owner access merely for acceptance. No agent may invoke an elevated
-worker-writable fixture or bypass the current /dev/kvm denial.
+owner-writable fixture or bypass the current /dev/kvm denial.
 
 Reviewed owner-only host preparation (not executed by this task): first confirm
 that `h07p-lab` and the paths below are unused. If they exist, inspect ownership
 and contents; do not reuse or overwrite them blindly. These commands create no
-VM, runner, live policy or permission grant for agents-worker.
+VM, runner or live permission grant for the owner account.
 
 ```sh
 sudo useradd --system --user-group --create-home --home-dir /var/lib/h07p-lab-home --shell /usr/sbin/nologin h07p-lab
@@ -262,7 +263,7 @@ sudo -u h07p-lab test -w /dev/kvm
 Stop after this capability check until the signed base identity, synthetic seed
 and bounded launcher are reviewed. Install the reviewed base/fixture as root-owned
 read-only files under the protected directories; run only QEMU as h07p-lab, never
-a worker-writable script with sudo. Recheck current headroom immediately before
+an owner-writable script with sudo. Recheck current headroom immediately before
 image creation. No base download or VM launch is implied by this example.
 
 After those prerequisites are reviewed, the native command shape is:
@@ -279,10 +280,10 @@ timeout --kill-after=5s 180s qemu-system-x86_64 \
 
 This is a reviewed command shape, not an executed acceptance result or a complete
 launcher: resource monitoring, approved base/seed and safe cleanup are required.
-Start with real positive worker-workspace access plus negative private-file,
-alias, forged API and descendant cases from the matrix above. Revoke/open-FD,
-same-UID, package lifecycle and P2/P3 policy journeys need their actual implemented
-H07P boundaries. Keep GitHub-hosted Debian VM execution as independent acceptance;
+Start with real positive owner-workspace access plus negative private-file, alias
+and forged-API cases from the matrix above. Same-UID limits, package lifecycle and
+P2/P3 journeys need their actual implemented H07P boundaries — note that revocation
+and open-FD cases only prove the absence of an isolation layer in single-user mode. Keep GitHub-hosted Debian VM execution as independent acceptance;
 an ephemeral guest runner is deferred until it provides measured value.
 
 References: [Debian cloud images](https://cloud.debian.org/images/cloud/),

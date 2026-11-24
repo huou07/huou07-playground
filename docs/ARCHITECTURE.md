@@ -8,7 +8,7 @@ The Rust workspace now serves static assets and the dashboard route groups
 preserved Python reference remains for parity checks and as the source of
 behaviour to compare against. See [IMPLEMENTATION.md](IMPLEMENTATION.md)
 for source coverage and [ROADMAP.md](ROADMAP.md) for dated CI evidence.
-The boundaries below are target architecture, not implemented isolation.
+The boundaries below are component responsibilities, not implemented isolation.
 Preserve static assets and migrate behavior in slices with parity fixtures.
 Existing third-party apps remain external integrations, not rewritten services.
 
@@ -16,8 +16,7 @@ Use Rust with Tokio, Axum, Tower/tower-http, Serde and tracing as the initial
 backend components. The initial server uses Axum/Tokio/tower-http with a checked-in
 Cargo.lock; Serde/tracing and a policy store are still candidates. Review the locked
 features/licences before adding dependencies; do not regenerate the graph implicitly.
-Use SQLite for durable policy revisions, approvals, redacted audit and file job
-metadata; choose one maintained Rust binding then. Files remain ordinary filesystem
+Use SQLite for redacted audit history, sessions and file job metadata; choose one maintained Rust binding then. Files remain ordinary filesystem
 objects. Never put NAS bytes or credentials in a database/cache. Do not introduce
 PostgreSQL, microservices or a queue without a measured requirement.
 
@@ -25,26 +24,25 @@ PostgreSQL, microservices or a queue without a measured requirement.
 
 | Component | Identity and responsibility |
 | --- | --- |
-| Static UI / dashboard API | Unprivileged dashboard account; telemetry and owner-authenticated API orchestration |
-| Policy administrator | Owner-authenticated control service; authoritative policy and approvals, outside worker-writable trees |
-| Sandbox helper | Minimal typed operations to start/stop managed worker cgroups and apply compiled policy; privileged only where unavoidable |
-| NAS / host file adapter | Owner/data service identity; no worker access to its sockets, credentials or content |
-| Worker launcher / agent | Restricted agents-worker identity; workspace access, scoped broker requests, no administrative capability |
+| Static UI / dashboard API | Owner account; telemetry and owner-authenticated API orchestration on loopback |
+| Control helper | Same owner account; peer-checked Unix socket, PAM authentication, relay/VPN-app/login/Guard/scan dispatch |
+| NAS / host file adapter | Owner account; descriptor-relative NAS and Storage access, private tickets |
+| Harness launcher | Owner account; cleared environment, redacted `--web` output |
 
-These are trust boundaries, not a requirement for one daemon per table row.
-Start with one unprivileged Rust application and a minimal separately protected
-helper where OS privilege demands it; NAS must not share the worker UID.
-Authenticate owner sessions using an established maintained implementation.
-A VPN/loopback listener and an Origin header are not owner authentication.
-Keep owner-only API state and session material out of telemetry/worker endpoints.
-Authorize every request; deny before metadata or preview reads. Helper IPC checks
-kernel peer credentials and a narrow authenticated protocol; never accept command
-strings, arbitrary systemd unit text or shell fragments from a request.
+These are components, not privilege boundaries: in single-user mode everything runs
+as `huou07`, so a harness can read anything the owner can read. That is the owner's
+deliberate 2026-10-15 choice; do not describe the host as worker-isolated.
+Authenticate owner sessions using an established maintained implementation (PAM via
+`crates/server/src/helper.rs`). A VPN/loopback listener and an Origin header are not
+owner authentication. Keep owner-only API state and session material out of
+telemetry endpoints. Authorize every request; deny before metadata or preview reads.
+Helper IPC checks kernel peer credentials and a narrow authenticated protocol; never
+accept command strings, arbitrary systemd unit text or shell fragments from a request.
 
-Worker binaries, launcher, policy DB, unit configuration, helper and all writable
-ancestor paths must be outside worker control. A worker's edited checkout must
-never be used as the privileged installed executable. Prevent connections to owner
-APIs by both authentication and namespace/socket exposure controls.
+Owner API binaries, session DB, unit configuration, helper and all writable ancestor
+paths must stay outside anything a harness can rewrite, so a harness cannot replace
+the installed executable. Prefer authentication plus namespace/socket exposure
+controls over assuming the peer is friendly.
 
 ## Rust workspace evolution
 
@@ -61,22 +59,23 @@ caller needs it. Keep the policy evaluator independent of HTTP and privileged co
 Use typed errors for denied, approval-required, unavailable and unsupported;
 API errors must not reveal a sensitive filename or value to unauthorized callers.
 
-## OS enforcement and change application
+## Launch and detection
 
-Managed worker launches compile policy into namespaces/mount exposure, DAC where
-appropriate, systemd restrictions, no_new_privs and optional Landlock.
-Runtime libraries, toolchains and designated workspace are explicitly mapped;
-system services, sockets, host homes and NAS are absent unless permitted.
-Probe actual ABI and namespace availability; fail launch if required guarantees
-cannot be enforced. Landlock adds restrictions and cannot itself relax a running
-sandbox; systemd path protection alone is not a complete read/execute policy.
+The harness launcher (`crates/server/src/sandbox.rs`) clears the environment, keeps
+owner identity, pins `HOME`/`DSH_HOME`/`CODEX_HOME`/`PATH`/`TMPDIR`, disables inherited
+Git config and pipes `--web` stdout/stderr through `crates/server/src/redact.rs`.
+It performs **no** UID drop, no Landlock ruleset and no ACL activation; the
+managed-worker enforcement half was removed with the worker arrangement.
 
-A desired revision is persisted, validated, then applied to the managed process
-tree. Never display Enforced until all affected processes use that revision.
-For revocation, stop the complete cgroup, close broker handles and recreate it.
-A restart requirement or failed application is visible and recoverable; an old
-running process is not protected merely because the new DB revision exists.
-Existing unmanaged workers require owner migration, not automatic host changes.
+Credential Guard (`crates/server/src/guard.rs`) watches owner-selected paths and
+reports recognised secret signatures; Auto Detect (`crates/server/src/scan.rs`)
+produces advisory findings with paths and reasons only. Neither is a sandbox and
+neither claims to prevent a same-UID read. Detection must stay bounded (depth, bytes,
+time), redacted before serialization, and owner-only.
+
+Relays (`crates/server/src/relays.rs`, `native_proxy.rs`) bind `10.8.0.1` + `wg0` and
+forward to loopback listeners with no authentication of their own: a relayed port is
+a service that must defend itself. Keep that property when adding a relay.
 
 ## Storage capacity semantics
 
@@ -112,8 +111,8 @@ watts. Hardware energy acceptance awaits owner-authorized measurement.
 
 ## Migration and rollback
 
-Port health/static routes and safe read APIs first, then sessions/policy, OS
-enforcement, NAS/Storage and remaining parity. Preserve old behavior fixtures;
+Port health/static routes and safe read APIs first, then sessions, NAS/Storage and
+remaining parity. Preserve old behavior fixtures;
 security-sensitive routes may intentionally change only with a documented contract.
 Keep the Python reference executable in CI until replacement parity passes.
 No dual production listener or automated switch on the owner's host.

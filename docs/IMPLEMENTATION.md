@@ -14,18 +14,17 @@ kept as a second, contradictory "current" map; its dated observations remain in
 
 | Boundary | Current source | Implemented behavior |
 | --- | --- | --- |
-| Linux entry points | [main](../crates/server/src/main.rs) | HTTP, root helper, permanent-drop worker launcher, owner/service file actor and bounded broker CLI |
+| Linux entry points | [main](../crates/server/src/main.rs) | HTTP dashboard, control helper, native harness launcher and owner file actor |
 | Owner API | [API](../crates/server/src/api.rs) | PAM login, private SQLite sessions, memory-only proof for reads/mutations, CSRF and identity-bound download/media tickets |
 | Native dashboard | [telemetry](../crates/server/src/telemetry.rs) | Metrics, processes, services, Cockpit, VPN, apps/icons, launch and registry mutation; bounded work and caches |
-| Policy control | [helper](../crates/server/src/helper.rs) | Typed peer-checked sockets, SQLite history/audit, unrestricted absolute targets/workspaces, block-last ACL activation, exact-file private exceptions, two-click impact challenge, pending/enforced revisions and expiry |
-| Managed workers | [sandbox](../crates/server/src/sandbox.rs), [broker](../crates/server/src/broker.rs) | Permanent IDs, empty groups, NNP/FD closure, optional Landlock and single-use list/read/write/create/delete approvals |
-| Detection | [scan](../crates/server/src/scan.rs), [registry](../crates/server/src/sensitive.rs) | Versioned sensitive-location registry, bounded metadata/content suggestions for any canonical absolute file/directory including hidden paths, fail-closed scanner self-test, explicit confidence/reason, redacted results |
+| Control helper | [helper](../crates/server/src/helper.rs) | Peer-checked owner control socket, SQLite history/audit, PAM authentication, relay/VPN-app/login/Guard/scan dispatch and read-only status |
+| Harness launcher | [sandbox](../crates/server/src/sandbox.rs) | Single-user launcher: cleared environment, owner identity, redacted `--web` output; no UID drop or Landlock |
+| Detection | [scan](../crates/server/src/scan.rs), [registry](../crates/server/src/sensitive.rs) | Versioned sensitive-location registry, bounded metadata/content suggestions for any canonical absolute file/directory including hidden paths, fail-closed scanner self-test, explicit confidence/reason, redacted results; advisory only, never applied |
 | Integrated files | [files](../crates/server/src/files.rs) | Private NAS and owner Storage, descriptor-relative operations, previews/ranges, streamed uploads, explicit recovery and atomic replacement; bounded filename-only search |
-| GUI worker setup | [worker setup](../crates/server/src/worker_setup.rs), [root adapter](../deploy/package/workers.py) | Supported harness detection, validated pre-worker ACL snapshot registry, GUI restore with rollback snapshot, stale-path filtering and restore dry-run, repair, retirement and web start; bounded streamed ACL planning and job progress |
 | App setup | [VPN apps](../crates/server/src/vpn_apps.rs), [logins](../crates/server/src/app_logins.rs) | Host-listener discovery, reviewed wg0-only relays, selected existing-login export/merge and supported public web password changes |
 | Credential Guard | [Guard](../crates/server/src/guard.rs), [redaction](../crates/server/src/redact.rs) | Opt-in bounded inotify over owner-selected canonical host paths, metadata incidents, reviewed owner-owned closed-export cleanup, root-private originals and private NAS recovery; partial protection reported honestly |
 | Private web access | [relays](../crates/server/src/relays.rs), [native bridge](../crates/server/src/native_proxy.rs) | VPN-only relays, existing native web auth substitution and LAN handoff, HTTP/chunked/SSE/WebSocket transport |
-| Owner UI | [product UI](../web/static/product.js), [Guard UI](../web/static/guard.js) | Permissions, approvals, detection, private NAS, Storage and Guard; works on VPN HTTP without secure-context randomUUID |
+| Owner UI | [product UI](../web/static/product.js), [Guard UI](../web/static/guard.js) | Read-only security status, detection, audit history, private NAS, Storage and Guard; works on VPN HTTP without secure-context randomUUID |
 | Maintenance | [lifecycle](../deploy/package/lifecycle.py), [setup](../deploy/package/setup.py) | Versioned .deb, snapshots, rollback, dependency planning, install/update/repair/data-retaining uninstall and public listener migration |
 
 Python `web/app.py` remains the preserved reference for the legacy dashboard and is
@@ -55,12 +54,12 @@ browser responses alone cannot prove that path.
 
 ## Current product integration
 
-The Linux Rust entry point dispatches unprivileged HTTP, the typed root helper,
-permanent worker drop/sandbox, descriptor-relative file actors and the worker
-broker. Source: `crates/server/src/{api,helper,files,broker,sandbox,scan,sensitive,guard,relays,native_proxy,telemetry,worker_setup}.rs`.
-`web/static/product.js` supplies owner sessions, permissions and NAS/Storage.
-The legacy dashboard uses the same memory-only proof bridge. Package lifecycle
-and protected worker entry points live in `deploy/package`; `tools/build-deb.sh`
+The Linux Rust entry point dispatches the unprivileged HTTP dashboard, the typed
+control helper, the native harness launcher and descriptor-relative file actors.
+Source: `crates/server/src/{api,helper,files,sandbox,scan,sensitive,guard,relays,native_proxy,telemetry}.rs`.
+`web/static/product.js` supplies owner sessions, read-only security status and
+NAS/Storage. The legacy dashboard uses the same memory-only proof bridge. Package
+lifecycle and the harness wrapper live in `deploy/package`; `tools/build-deb.sh`
 builds the versioned Linux amd64 artifact. Native regressions live in
 `tests/native` and `tests/package-*.sh`.
 

@@ -4,15 +4,16 @@ The pasted v1.0 specification is design advice. This delivery adopts the control
 that fit the existing H07P architecture and the owner's newer instructions.
 
 - P0 was executed against Debian before any new Guard/systemd change; see `p0/`.
-- Retain the three worker UIDs, shared home/apps/project skills and `none` default.
-- Reuse the existing root policy helper, peer identity checks, SQLite policy store,
-  owner proof/CSRF boundary and rollback. Do not build another ACL engine.
+- Single-user mode: the dashboard, helper and harnesses share the owner account (worker UIDs were deleted 2026-11-24). Shared home/apps/project skills remain.
+- Reuse the existing control helper, peer identity checks, SQLite store, owner
+  proof/CSRF boundary and audit history. Do not build another ACL engine.
 - Keep native harness authentication/provider/ACP transport unchanged. Own-store
-  access is `UNRESOLVED_SAME_UID`, not full credential isolation. Do not silently
+  access is `UNRESOLVED_SAME_UID` — same account, no isolation. Do not silently
   replace it with a credential broker or revoke keys.
 - Add bounded event-driven monitoring and metadata-only incidents. Privileged
   watching is metadata/control only; content scanning runs under an unprivileged
-  identity. Disabling detection does not remove existing DAC/Landlock boundaries.
+  identity. Disabling detection does not remove ordinary DAC boundaries — it also
+  never created an isolation boundary of its own.
 - Reuse the maintained Gitleaks scanner; never put matching bytes, raw headers,
   environments or original authentication files into reports/model context.
 - Log cleanup is explicit and limited to registered closed exports. Plan before

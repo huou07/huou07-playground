@@ -2,7 +2,7 @@
 """Real Debian UID/PAM/API tests using disposable data, never owner credentials.
 
 Run explicitly as root: product.py /absolute/path/to/h07p-server --host-fixture
-The fixture helper cannot stop production worker units or bind VPN relays.
+The fixture helper cannot stop production services or bind VPN relays.
 """
 import hashlib
 import http.cookiejar
@@ -42,9 +42,6 @@ def main():
     workspace = root / "workspace"
     workspace.mkdir(mode=0o755)
     os.chown(workspace, owner.pw_uid, owner.pw_gid)
-    # Drop any inherited extended/default entries so the pre-policy state is the
-    # plain mode bits this fixture asserts, on any host.
-    run("setfacl", "-b", "-k", "--", str(workspace))
     os.chmod(workspace, 0o755)
     processes = []
     created_account = False
@@ -72,14 +69,8 @@ def main():
             p.mkdir(mode=0o700)
             os.chown(p, service.pw_uid, service.pw_gid)
         (root / "control").mkdir(mode=0o700)
-        (root / "bin").mkdir(mode=0o755)
-        wrapper=root / "bin/setfacl"
-        wrapper.write_text('#!/bin/sh\nif [ -e "'+str(root / 'fail-enforce')+'" ]; then exit 1; fi\nexec /usr/bin/setfacl "$@"\n')
-        wrapper.chmod(0o755)
         env = dict(os.environ, H07P_OWNER=account, H07P_RELAYS="false",
-                   H07P_WORKER_SETUP=str(root / "fixture-no-live-account-provisioning.py"),
-                   PATH=str(root / "bin")+":/usr/sbin:/usr/bin:/sbin:/bin",
-                   H07P_MANAGED_UNITS=unit, H07P_CONTROL_DIR=str(root / "control"),
+                   H07P_CONTROL_DIR=str(root / "control"),
                    H07P_NAS_DIR=str(root / "nas"), H07P_STATE_DIR=str(root / "state"),
                    APPS_FILE=str(root / "state/apps.json"),
                    H07P_HELPER_SOCKET=str(root / "run/admin.sock"))
@@ -128,7 +119,7 @@ def main():
         check(request("/api/metrics", authenticated=False)[0] == 401, "telemetry requires owner")
         check(request('/api/apps/discover',{},authenticated=False)[0]==401,'web discovery requires owner authentication')
         check(request('/api/setup/vpn/apps',authenticated=False)[0]==401,'VPN app metadata requires owner authentication')
-        check(request('/api/setup/workers',authenticated=False)[0]==401,'worker setup requires owner authentication')
+        check(request('/api/setup/workers',authenticated=False)[0]==401,'unknown API paths still require owner authentication')
         check(request('/api/fs/search',dict(area='nas',path='/',query='fixture'),authenticated=False)[0]==401,'private search requires owner authentication')
         check(value("/api/owner/session")[1]["authenticated"] is False, "anonymous session")
         check(request("/api/owner/login", {"username": account, "password": "incorrect"})[0] == 401,
@@ -141,17 +132,15 @@ def main():
         code,vpn_apps=value('/api/setup/vpn/apps')
         check(code==200 and vpn_apps['relays']==[],'owner can inspect isolated VPN app configuration')
         check(request('/api/setup/vpn/apps/unknown',{})[0]==404,'VPN setup rejects arbitrary helper operations')
-        code,workers=value('/api/setup/workers')
-        check(code==200 and len(workers['workers'])==3,'owner can inspect supported harness/account metadata')
-        check(request('/api/setup/workers',dict(action='create',workers=['root'],confirmed=True,expected_revision=0))[0]==400,'worker setup cannot select an arbitrary Unix identity')
-        check(request('/api/setup/workers',dict(action='repair',workers=['dsh-worker'],confirmed=False,expected_revision=0))[0]==400,'worker changes require explicit review confirmation')
-        code,job=value('/api/setup/workers',dict(action='create',workers=['dsh-worker'],confirmed=True,expected_revision=999999))
-        check(code==200 and job['id'],'owner reviewed worker maintenance returns a bounded job handle')
-        for _ in range(100):
-            state=value('/api/setup/workers/job')[1]
-            if state['state']!='running':break
-            time.sleep(.02)
-        check(state['state']=='failed' and 'REVISION_CONFLICT' in state['result']['error'] and value('/api/control/status')[1]['revision']==0,'stale worker setup fails before account/ACL changes')
+        check(request('/api/setup/workers')[0] == 404, 'removed worker setup endpoint is not served')
+        check(request('/api/setup/workers/job')[0] == 404, 'removed worker job endpoint is not served')
+        check(request('/api/control/apply', dict(expected_revision=0))[0] == 404, 'removed policy apply endpoint is not served')
+        check(request('/api/control/rollback', dict(expected_revision=0))[0] == 404, 'removed policy rollback endpoint is not served')
+        check(request('/api/control/approve', dict(id='x'))[0] == 404, 'removed broker approval endpoint is not served')
+        code, policy = value('/api/control/status')
+        check(code == 200 and policy['capabilities']['acl'] is False, 'status reports no ACL layer')
+        check('workers' not in policy and 'approvals' not in policy, 'status no longer advertises workers or approvals')
+        check(policy['capabilities']['owner_auth'] == 'Linux PAM', 'status reports the real owner authenticator')
         code,logins=value('/api/setup/logins')
         check(code==200 and logins['file']['version']=='absent' and logins['sources'][0]['available'],'selected login status exposes capabilities without credentials')
         export=dict(selected=['opencode-public'],entries=[],expected_version='absent',replace=False)
@@ -246,86 +235,6 @@ def main():
         check(request("/api/fs/list?area=nas&path=/../")[0] == 400, "path traversal rejected")
         os.symlink("/etc/passwd", root / "nas/alias")
         check(request("/api/fs/download?area=nas&path=/alias")[0] == 400, "symlink download rejected")
-        for name in ("dsh-worker", "codex-worker", "opencode-worker"):
-            denied = subprocess.run(["runuser", "-u", name, "--", "cat", str(root / "nas/fixture.bin")],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            check(denied.returncode != 0, name + " cannot read private NAS")
-        target = workspace / "ordinary.txt"
-        target.write_text("synthetic ordinary content")
-        os.chown(target, owner.pw_uid, owner.pw_gid)
-        run("setfacl", "-b", "--", str(target))
-        os.chmod(target, 0o644)
-        # Baseline: the plain mode must already allow every worker to read, so a
-        # later "denied" result cannot pass for the wrong reason (a host ACL or a
-        # non-traversable ancestor would deny both the block and the rollback).
-        for name in ("dsh-worker", "codex-worker", "opencode-worker"):
-            baseline = subprocess.run(["runuser", "-u", name, "--", "cat", str(target)],
-                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            check(baseline.returncode == 0 and baseline.stdout == b"synthetic ordinary content",
-                  name + " baseline read access missing: "
-                  + baseline.stderr.decode(errors="replace").strip() + " | "
-                  + run("getfacl", "-p", "--", str(target)).stdout.decode())
-        initial_revision = value("/api/control/status")[1]["revision"]
-        draft = dict(expected_revision=initial_revision, preset="none", workspace=str(workspace), rules=[dict(
-            worker="*", target=str(target), action="block", recursive=False,
-            operations=["list", "read", "write", "create", "delete", "execute"])])
-        check(request("/api/control/dry-run", draft)[0] == 200, "policy dry run")
-        check(target.read_text() == "synthetic ordinary content", "dry run preserves data")
-        run("systemd-run", "--quiet", "--unit=" + unit, "--property=User=dsh-worker",
-            "--property=NoNewPrivileges=yes", "--property=KillMode=control-group",
-            "--property=RuntimeMaxSec=90", "/bin/sh", "-c", "sleep 80 & wait")
-        cgroup = run("systemctl", "show", "--value", "-p", "ControlGroup", unit).stdout.decode().strip()
-        descendants = []
-        for _ in range(40):
-            descendants = (Path("/sys/fs/cgroup" + cgroup) / "cgroup.procs").read_text().split()
-            if len(descendants) >= 2:
-                break
-            time.sleep(.05)
-        check(len(descendants) >= 2, "real managed fixture has a descendant")
-        code, policy = value("/api/control/apply", draft)
-        check(code == 200 and policy["enforced_revision"] == initial_revision + 1, "real ACL policy applied")
-        for _ in range(40):
-            if not any(Path("/proc/" + pid).exists() for pid in descendants):
-                break
-            time.sleep(.05)
-        check(not any(Path("/proc/" + pid).exists() for pid in descendants),
-              "policy activation terminates complete managed process tree")
-        for name in ("dsh-worker", "codex-worker", "opencode-worker"):
-            denied = subprocess.run(["runuser", "-u", name, "--", "cat", str(target)],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            check(denied.returncode != 0, name + " denied by applied ACL")
-        check(request("/api/control/apply", draft)[0] == 409, "stale revision rejected")
-        check(request("/api/control/rollback", dict(expected_revision=initial_revision + 1, revision=initial_revision))[0] == 200, "rollback applied")
-        for name in ("dsh-worker", "codex-worker", "opencode-worker"):
-            restored = subprocess.run(["runuser", "-u", name, "--", "cat", str(target)],
-                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            acl = run("getfacl", "-p", "--", str(target)).stdout.decode()
-            check(restored.returncode == 0 and restored.stdout == b"synthetic ordinary content",
-                  name + " positive access not restored: "
-                  + restored.stderr.decode(errors="replace").strip() + " | " + acl)
-            check("user:" + name not in acl, name + " named ACL entry still present after rollback")
-        def broker(worker, message):
-            code = "import socket,json,sys;s=socket.socket(socket.AF_UNIX);s.connect(sys.argv[1]);s.sendall((sys.argv[2]+'\\n').encode());print(s.makefile().readline())"
-            return json.loads(run("runuser", "-u", worker, "--", "python3", "-c", code,
-                                  str(root / "run/broker.sock"), json.dumps(message)).stdout)
-
-        pending = broker("dsh-worker", dict(op="request", operation="read", path=str(target)))
-        check(pending["ok"], "real worker requests scoped approval")
-        approval = pending["data"]["id"]
-        check(not broker("dsh-worker", dict(op="redeem", id=approval))["ok"], "pending approval denies")
-        check(request("/api/control/approve", dict(id=approval, allow=True))[0] == 200, "owner approves scoped read")
-        check(not broker("codex-worker", dict(op="redeem", id=approval))["ok"], "approval cannot cross worker")
-        redeemed = broker("dsh-worker", dict(op="redeem", id=approval))
-        check(redeemed["ok"] and redeemed["data"]["data"] == "synthetic ordinary content", "approved read succeeds")
-        check(not broker("dsh-worker", dict(op="redeem", id=approval))["ok"], "single-use approval cannot replay")
-        pending = broker("dsh-worker", dict(op="request", operation="read", path=str(target)))
-        approval = pending["data"]["id"]
-        check(request("/api/control/approve", dict(id=approval, allow=True))[0] == 200, "second approval")
-        replacement = workspace / "replacement.txt"
-        replacement.write_text("replacement must never be disclosed")
-        os.chown(replacement, owner.pw_uid, owner.pw_gid)
-        replacement.replace(target)
-        check(not broker("dsh-worker", dict(op="redeem", id=approval))["ok"], "inode replacement invalidates approval")
         secret_fixture = workspace / "ordinary.conf"
         secret_fixture.write_text("github_token = ghp_" + secrets.token_hex(18))
         os.chown(secret_fixture, owner.pw_uid, owner.pw_gid)
@@ -348,25 +257,6 @@ def main():
             check(code == 200 and any(f["reason"] == "maintained_scanner_match" for f in detected["findings"]),
                   detail)
             check("ghp_" not in json.dumps(detected), "scan response contains no matching bytes")
-        current_revision = value("/api/control/status")[1]["revision"]
-        expiring = dict(draft, expected_revision=current_revision,
-                        rules=[dict(draft["rules"][0], expires_at=int(time.time())+5)])
-        check(request("/api/control/apply", expiring)[0] == 200, "expiring Block applies")
-        for _ in range(90):
-            expired = value("/api/control/status")[1]
-            if expired["revision"] == current_revision+2:
-                break
-            time.sleep(.1)
-        check(expired["revision"] == current_revision+2 and not expired["rules"],
-              "expiry creates and enforces a new policy revision")
-        check(run("runuser", "-u", "dsh-worker", "--", "cat", str(target)).stdout == b"replacement must never be disclosed",
-              "expiry restores positive ordinary access")
-        root_owned = workspace / "root-owned.txt"
-        root_owned.write_text("synthetic root fixture")
-        privileged = dict(draft, expected_revision=expired["revision"], rules=[dict(
-            worker="*",target=str(root_owned),action="allow",recursive=False,operations=["read"])])
-        check(request("/api/control/dry-run", privileged)[0] == 400,
-              "policy cannot grant worker rights to root-owned files")
         group = next(g for g in os.getgrouplist("huou07", owner.pw_gid) if g != owner.pw_gid)
         group_file = workspace / "owner-group-only.txt"
         group_file.write_text("synthetic supplementary group access")
@@ -376,19 +266,10 @@ def main():
         code, _, body = request("/api/fs/download?" + urllib.parse.urlencode(dict(area="storage",path=str(group_file))))
         check(code == 200 and body == b"synthetic supplementary group access",
               "Storage preserves actual owner supplementary-group rights")
-        (root / "fail-enforce").touch()
-        failed_draft=dict(draft,expected_revision=expired["revision"])
-        check(request("/api/control/apply",failed_draft)[0]==400,"failed OS policy activation reports failure")
-        pending=value("/api/control/status")[1]
-        check(pending["enforced_revision"] is None,"failed activation and rollback never claim Enforced")
-        (root / "fail-enforce").unlink()
-        repair=dict(draft,expected_revision=pending["revision"],rules=[])
-        code,repaired=value("/api/control/apply",repair)
-        check(code==200 and repaired["revision"]==repaired["enforced_revision"],"owner can repair a pending revision after the OS fault is removed")
         check(request("/api/owner/logout", {})[0] == 200, "logout")
         check(request("/api/fs/list")[0] == 401, "logged-out session revoked")
         check(request(ticket["url"], authenticated=False)[0] == 401, "logout revokes outstanding file links")
-        print(json.dumps({"checks": checks, "result": "passed", "runtime": "Debian real PAM/UID/ACL/HTTP",
+        print(json.dumps({"checks": checks, "result": "passed", "runtime": "Debian real PAM/UID/HTTP",
                           "production_services_changed": False}))
     finally:
         subprocess.run(["systemctl", "stop", unit], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

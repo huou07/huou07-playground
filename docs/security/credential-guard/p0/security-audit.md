@@ -21,5 +21,5 @@ AppArmor rollout, provider changes, real model calls or log deletion.
 
 The three directory-enumeration findings for `/etc/huou07-playground` are expected
 public metadata access, not authentication-value access. Both specifically
-inventoried private OpenCode environment files deny every worker. Do not lock the
+inventoried private OpenCode environment files are owner-only (`0600`). Do not lock the
 whole configuration tree to hide public configuration names.

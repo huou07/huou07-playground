@@ -344,7 +344,7 @@ pub(crate) fn control(op: &str, v: &Value) -> Result<Value> {
             let cfg = config(&c)?;
             let policy = crate::helper::load()?;
             Ok(
-                json!({"state":if policy["revision"]!=policy["enforced_revision"]{"POLICY_ERROR"}else{"PARTIAL"},"limitation":"UNRESOLVED_SAME_UID: each worker retains its own native harness credential access by owner choice. Detection does not prevent every new secret copy.","config":cfg,"watcher":health().lock().unwrap_or_else(|e|e.into_inner()).clone(),"quarantine":records(&c,"guard_quarantine")?,"source_redaction":"recognized signatures on managed web-worker stdout/stderr; interactive CLI unchanged"}),
+                json!({"state":if policy["revision"]!=policy["enforced_revision"]{"POLICY_ERROR"}else{"PARTIAL"},"limitation":"UNRESOLVED_SAME_UID: the dashboard and every harness run as the same owner account by design. Guard can detect and clean known secret signatures but cannot prevent a process running as the owner from copying credentials.","config":cfg,"watcher":health().lock().unwrap_or_else(|e|e.into_inner()).clone(),"quarantine":records(&c,"guard_quarantine")?,"source_redaction":"recognized signatures on harness web-service stdout/stderr; interactive CLI unchanged"}),
             )
         }
         "guard_configure" => {

@@ -5,6 +5,42 @@ ARCHITECTURE, source coverage in IMPLEMENTATION and dated evidence below.
 Vocabulary: planned, in progress, implemented, CI-verified, owner-accepted, blocked.
 A check or source artifact never implies owner acceptance.
 
+## Security audit and remediation, 2026-11-24 — in progress
+
+Owner-authorized scope (this is the active task): an evidence-based security audit
+of Playground and the Debian host, then a remediation phase. The audit report was
+delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
+
+1. **ufw rate limits — implemented.** `ufw limit` now guards the two
+   peer-facing admin ports and owner SSH:
+   `10.8.0.1 9090/tcp LIMIT IN 10.8.0.0/24` (cockpit),
+   `10.8.0.1 51821/tcp LIMIT IN 10.8.0.0/24` (wg-easy), plus `22/tcp` LIMIT on
+   `192.168.1.0/24`, `wg0` and `tailscale0` (v6 mirrors on wg0/tailscale0).
+   Debian's ufw enforces `limit rate 3/minute burst 5` per source — not the
+   6-per-30s the owner assumed. Not empirically exercised: traffic to `10.8.0.1`
+   from the host itself bypasses the INPUT chain, so a second peer is needed.
+2. **Worker/agent-isolation code deleted — implemented.** `crates/server/src/broker.rs`,
+   `crates/server/src/worker_setup.rs`, the `h07p-server request|redeem` CLI,
+   `/api/setup/workers*`, `/api/control/{apply,rollback,approve}`, the ACL half of
+   `crates/server/src/sandbox.rs`, the Permissions rule editor and approvals UI,
+   `deploy/harness-workers/`, `deploy/package/workers.py`, and the worker tests.
+   The `worker dsh|opencode --web` harness launcher survives with its cleared
+   environment and redacted output. Docs were rewritten to remove isolation claims.
+3. **Narrow password-required sudo — planned.** Replace
+   `/etc/sudoers.d/an3-codex-huou07` (`huou07 ALL=(ALL:ALL) NOPASSWD: ALL`) with
+   password-required rules limited to the commands the product and deploy scripts
+   actually run, and reconcile `deploy/install-single-user.sh`'s `sudo -n` calls.
+4. **Container runtime migration — planned, needs owner confirmation.** Kiri
+   (`libracoder/kiri`) is a third-party runtime shipped as a `.deb` from
+   runkiri.com; it is not packaged in Debian, so installing it adds a third-party
+   apt source — a supply-chain decision the owner must make explicitly.
+5. **TLS in front of VPN-facing services — planned.** A terminator on `10.8.0.1`
+   (Caddy with an internal CA) plus `H07P_HTTPS=true`, Cockpit restricted to its
+   native HTTPS, and wg-easy switched from `INSECURE=true` to
+   `NITRO_SSL_CERT`/`NITRO_SSL_KEY`. Blocked on the `relays.rs` collision: the
+   relay loop binds `10.8.0.1:8765` for the dashboard even though its
+   `private-services.json` record says `relay=false`.
+
 ## Quality-system reconciliation and documentation gate — implemented, 2026-10-17
 
 Source: branch `codex/h07p-product`, parent `c0ce1bf91d1f6626cc13cfefa457024c9e19c8ca` (this record is committed with
@@ -32,18 +68,18 @@ Done in this task, with evidence:
    (verified with negative controls). `docs/prompts/UPGRADE-H07P.md` is committed
    and marked Historical.
 3. **Contradictions collapsed.** `IMPLEMENTATION.md` no longer carries tables
-   claiming Permissions/Auto Detect/NAS are absent; `SECURITY.md` now names the
-   two mutually exclusive arrangements (ordinary-user vs managed worker) up front
-   and states which one it describes; `ORDINARY-USER-REINSTALL.md` is Historical
+   claiming Permissions/Auto Detect/NAS are absent; `SECURITY.md` named the
+   two arrangements (ordinary-user vs managed worker) up front — since 2026-11-24
+   only single-user exists; `ORDINARY-USER-REINSTALL.md` is Historical
    with a do-not-rerun banner.
 4. **Real gates automatic.** New CI jobs `package-lifecycle` (release audit,
    `tests/package` unit tests, `tests/package-lifecycle.sh` install/upgrade/
    rollback/remove/purge, two compared `build-deb.sh` builds, Lintian),
-   `native-isolation` (`product.py`, `broker.py`, `guard.py`, `files.py` as root
-   with synthetic identities) and `secret-scan` (pinned Gitleaks 8.30.1, checksum
-   verified, change-set scoped, redacted). `tests/native/workers.py` is excluded
-   with its two failure modes recorded; whole-tree secret scanning is not used
-   because it reports 229 findings dominated by the local lab cache.
+   `native-isolation` (`product.py`, `guard.py`, `files.py` as root with synthetic
+   identities; `broker.py` and `workers.py` were deleted on 2026-11-24) and
+   `secret-scan` (pinned Gitleaks 8.30.1, checksum verified, change-set scoped,
+   redacted). Whole-tree secret scanning is not used because it reports 229
+   findings dominated by the local lab cache.
 5. **Test reachability.** `tests/package` is importable, so `make check` now runs
    131 tests instead of 113. The Rust browser lane was measured against
    `dashboard.spec.mjs`: 34 passed, 1 failed at `#sidebar [data-route="system"]`,
@@ -68,7 +104,7 @@ Not done, with the next action named:
 - **Runtime note.** `dpkg -l huou07-playground` reports 0.3.9 on this host; the
   2026-10-17 section below still narrates the 0.3.7 hotfix era and awaits item 6.
 
-## System-wide permissions, worker tool recovery and live Debian acceptance — in progress, 2026-10-17
+## System-wide permissions, worker tool recovery and live Debian acceptance — historical, 2026-10-17 (superseded 2026-11-24)
 
 The owner authorizes this task to restore/update the missing project tools/docs,
 build and deploy H07P on the real Debian host, use H07P's own GUI to reset ACLs
@@ -151,7 +187,7 @@ and install instructions are now marked retired in AEH. Flutter 3.47.7/Dart
 cache were restored from the retained owner backup into shared owner-home paths.
 AEH, OR and VCE docs now point to those locations.
 
-## GUI setup and discovery amendment, 2026-10-16 — implemented and Dell package-verified
+## GUI setup and discovery amendment, 2026-10-16 — historical, Dell package-verified (worker parts superseded 2026-11-24)
 
 The owner requests scoped filename search in NAS/Storage; beginner onboarding;
 GUI harness detection and managed worker create/edit/disable/delete without
@@ -377,7 +413,7 @@ A failed gate gets a discriminating next check. Redis requires the architecture
 comparison gate. No production isolation/release claim until the relevant real
 P2/P3/P5 journeys and package gates pass under current owner authorization.
 
-## Owner-requested Mac intake and Debian harness account migration, 2026-10-15
+## Owner-requested Mac intake and Debian harness account migration, 2026-10-15 — historical
 
 Scope: merge the Debian source/working changes into the existing Mac project,
 preserve the Mac migration history, and deploy three permissive shared-home
@@ -392,14 +428,15 @@ preserved in `96121b7`. Mac's previous branch is retained as
 in its named pre-integration stash. Neither history was reset or replaced.
 The shared working branch is `codex/debian-harness-acl`.
 
-Implemented and deployed on Debian: `dsh-worker` (UID 995), `codex-worker`
-(994), `opencode-worker` (993), each with `/home/huou07` as HOME. Existing CLI
+Implemented and deployed on Debian at the time (all removed 2026-11-24):
+`dsh-worker` (UID 995), `codex-worker` (994), `opencode-worker` (993), each with
+`/home/huou07` as HOME. Existing CLI
 installations are reused. The DSH/OpenCode owner user services are disabled;
 `h07p-dsh.service` and `h07p-opencode.service` run under their respective UIDs.
 Codex has an owner entry point without starting a daemon or signing in.
-See [the account/ACL implementation](../deploy/harness-workers/README.md) for
-the exact direct-access guarantee, private inventory, native store ownership,
-Git shared-home trust, npm configuration, ancestor protection and rollback.
+The account/ACL implementation and its `deploy/harness-workers/` documentation
+were deleted on 2026-11-24 with the worker arrangement; this paragraph is the
+remaining dated record.
 
 Real host evidence: ACL cutover inventoried 1,259,492 shared paths, 32,103
 read-only paths, 803 private boundaries and six native store roots after

@@ -17,11 +17,12 @@ Last reviewed: 2026-10-18.
 | Debian Linux, owner host (live dashboard) | installed and healthy at version 0.3.x | MEASURED (live health) | systemd units + version check |
 | Debian package (`.deb`) | built by the release workflow | VERIFIED_NATIVE only for the artifact the workflow produced | hosted `release.yml` |
 | Browser matrix (Python and Rust lanes) | dashboard journeys on a disposable runner | VERIFIED_BEHAVIORAL | hosted `ci.yml` |
-| Disposable guest lab | isolation and packaging acceptance | MEASURED in the guest only | `.h07p-dev` guest, not CI |
+| Disposable guest lab | packaging and adversarial-API acceptance | MEASURED in the guest only | `.h07p-dev` guest, not CI |
 | Windows / macOS | not claimed | — | — |
 
-Not claimed: worker isolation of the owner's own store (same-UID own-store access
-is unresolved), a published package repository, or cross-platform support.
+Not claimed: any isolation between the owner and a harness (single-user mode has
+none by design — see [SECURITY.md](SECURITY.md)), a published package repository,
+or cross-platform support.
 
 ## Attributes
 
@@ -29,7 +30,7 @@ is unresolved), a published package repository, or cross-platform support.
 |---|---|---|---|---|
 | Correctness | admission gate passes | `bash tools/acceptance.sh` | acceptance | see recorded result |
 | Correctness (source) | Python reference, deploy scripts and tests | `make check` | verify | see recorded result |
-| Security | Landlock worker isolation, typed helper IPC, gitleaks with redaction, RustSec audit fails closed | `tools/security-audit.py`, `tools/release-audit.py`, `scan.rs` | CI jobs `security-audit`, `secret-scan` and `package-lifecycle`; owner-host audit stays manual | the audit tool now executes in CI against synthetic identities; real Debian findings remain owner-host evidence |
+| Security | PAM owner authentication, CSRF/Origin gate, peer-checked helper IPC, gitleaks with redaction, RustSec audit fails closed | `tools/security-audit.py`, `tools/release-audit.py`, `scan.rs` | CI jobs `security-audit`, `secret-scan` and `package-lifecycle`; owner-host audit stays manual | the audit tool now executes in CI against synthetic identities; real Debian findings remain owner-host evidence |
 | Performance | resource cost of the Rust server and the guest baseline | `tools/check-performance-budget.py` over `tools/measure-product.py` | acceptance (`tools/acceptance.sh` performance lane) | bounded budget enforced on the named machine class; see Performance budget |
 | Reliability | service health, restart, rollback of a package install | lifecycle scripts + systemd | lab/manual | partial |
 | Accessibility / UX | roles, focus paths and screenshots in the browser matrix | `tests/e2e/ux.spec.mjs` | CI browser lane | verified for covered journeys; no pixel assertions |
@@ -43,9 +44,8 @@ is unresolved), a published package repository, or cross-platform support.
    package version (`0.3.x`): `tools/build-deb.sh` stamps whatever version it is
    given, so the crate and the `.deb` can drift. A build-time assertion would
    close it.
-2. `tests/native/workers.py` is deliberately **not** in CI because it cannot pass
-   as written: it applies a Block naming `dsh-worker` before creating that account,
-   and provisioning first instead trips `REVISION_CONFLICT`.
+2. The browser lane's Rust dashboard journeys are still unverified (see
+   [VALIDATION.md](VALIDATION.md)); the Python lane is the one that runs.
 3. `tools/security-audit.py` now runs in the CI `security-audit` job, but only
    against the synthetic identities that job creates. Its real Debian findings
    (same-UID own-store access, live systemd properties) remain owner-host evidence
@@ -53,9 +53,7 @@ is unresolved), a published package repository, or cross-platform support.
 4. The performance budget is enforced by `tools/acceptance.sh` on the named
    Debian OptiPlex-class host only. Hosted CI is a different machine class and
    does not enforce it.
-5. Two mutually exclusive isolation models are presented as current
-   (`ORDINARY-USER-REINSTALL.md` vs `SECURITY.md`).
-6. No tracing/log crate; only `eprintln`, so a deployed failure is hard to
+5. No tracing/log crate; only `eprintln`, so a deployed failure is hard to
    diagnose from evidence.
 
 ## Performance budget

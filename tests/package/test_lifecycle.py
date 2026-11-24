@@ -50,7 +50,7 @@ class PackageBoundary(unittest.TestCase):
             lifecycle.prepare()
         self.assertEqual(unit.read_text(), 'ExecStart=/some/other/program\n')
 
-    def test_worker_dropin_cannot_bypass_policy_launcher(self):
+    def test_harness_dropin_cannot_bypass_packaged_launcher(self):
         dropin = self.root / 'etc/systemd/system/h07p-dsh.service.d/custom.conf'
         dropin.parent.mkdir(parents=True)
         dropin.write_text('[Service]\nExecStart=/unmanaged/native\n')

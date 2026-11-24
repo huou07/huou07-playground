@@ -9,37 +9,32 @@ Add one Permissions route rather than scattering security controls across pages.
 Do not introduce a frontend framework or replace branding for this work.
 Source inspection is not visual acceptance; capture desktop and 360px CI screenshots.
 
-Primary user is the machine owner using mouse, keyboard or touch. Workers can
-receive narrow denied/approval status but cannot access the administrator UI.
+Primary user is the machine owner using mouse, keyboard or touch. There is no
+second UI for another principal: single-user mode has one account.
 
-## Permissions journey
+## Security journey
 
-Page header: Security Level selector, effective preset/Custom label, managed-worker
-coverage and Desired/Enforced revision status. Toolbar: Block, Allow, Auto Detect.
-Rules list: target, Private badge, operations, inheritance/source and state.
-A rule editor supports Browse or absolute path input, file/folder identity,
-recursive scope, list/read/write/create/delete/execute toggles, expiry and impact.
-Unknown/unreadable paths have clear errors; do not create an unexpected target.
+Page header: `Revision N · single-user host`, one line stating that every harness
+runs as the owner with no worker account, ACL layer or broker approval, and a
+warning that a same-UID harness can read whatever the owner can read. A collapsed
+`Reported capabilities` block prints the backend's own capability JSON, and the
+page footer lists the audit history (`displayDate(at) · event`, newest first).
 
-Workspace and permission targets accept canonical absolute paths across the host;
-the Browse control can use typed paths when the owner session cannot enumerate a
-directory. The worker setup dialog can restore ACL/ownership metadata from the
-saved pre-worker snapshot without deleting files, and explains that workers stay
-stopped until Repair completes. Auto Detect accepts a single file or any directory,
-including hidden configuration paths. It never displays matched content.
+Toolbar: a single **Auto Detect** button. There is no Security Level selector, no
+Block/Allow rule editor, no approvals queue, no Apply/rollback control and no
+worker setup dialog — those endpoints (`/api/control/apply|rollback|approve`,
+`/api/setup/workers*`) return 404 now.
 
-The impact review distinguishes blocking structural errors from warnings. For a
-warning, the first Apply click displays the acknowledgement step and the second
-confirms enforcement. An exact-file private-path exception is visibly labeled and
-requires this two-click flow. Explicit Blocks remain removable from the rule list;
-removing a default private denial uses the corresponding exact-file exception.
+Auto Detect opens a dialog with scope (default `/`), a Browse control that can
+take typed absolute paths, and an opt-in bounded content scan. Results list each
+finding as `path` plus `reason · Confidence: …`, then skipped/unknown items, then
+the note that detection grants, revokes and enforces nothing. Nothing is applied;
+the scan is advisory and the UI must not imply otherwise.
 
-Review grants and revocations before Apply, especially broad parent directories.
-A preset change must not silently discard custom rules. Preview merge/reset choices.
-Long operations show Applying; when restart is required explain which worker
-tasks will stop and allow cancellation before applying. Success is Enforced only
-after backend confirmation. Failure preserves inputs and offers a safe retry/rollback.
-A lockout recovery method is owner-only and outside the worker UI.
+Credential Guard keeps its watch roots and log-cleanup flow unchanged: canonical
+absolute directories, bounded inotify coverage, skips protected stores and
+pseudo-filesystems, per-log preview plus explicit confirmation before replacement.
+Owner-only throughout.
 
 The Credential Guard watch roots accept canonical absolute directories anywhere
 on the host. Traversal is bounded by the inotify folder/watch limits and skips
@@ -53,16 +48,12 @@ No content previews, secret values or default Select All/auto-apply.
 Allow suggestions warn "No known sensitive marker". Show zero-results and partial
 scan states. Owner confirmation lists only selected changes and their effects.
 
-Approvals show worker/workspace, operation, target, reason, expiry and policy
-revision. Approve once / Deny are explicit. No indefinite broad allow default.
-Expired or stale approvals cannot be accepted; show how the worker can request again.
-
 ## Files and Storage
 
 Shared small file-browser component, distinct data adapters and authorization.
 Breadcrumbs, back/up, sortable paginated list, selection count and keyboard context
 menu. Path input/copy path lives in Storage and path picker; NAS uses its logical
-root without exposing host topology to workers.
+root without exposing host topology to unauthenticated callers.
 
 Primary toolbar: New folder, Upload, Download; contextual Rename, Cut, Copy, Paste.
 Paste shows destination and collision choices; default skips conflicts. Cross-device

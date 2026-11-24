@@ -1,11 +1,11 @@
 //! Versioned registry of sensitive locations and file types.
 //!
-//! Two consumers share this module so detection and enforcement cannot drift:
+//! Two consumers share this module so detection and reporting cannot drift:
 //!
 //! * Auto Detect uses [`classify`] to propose owner review items. A match is a
 //!   *proposal*; it never grants access and never substitutes for owner review.
-//! * The privileged helper uses [`is_protected_name`] for the exact protected
-//!   file names that ACL enforcement must never share with a worker.
+//! * Credential Guard uses [`is_protected_name`] for the exact file names that
+//!   are always treated as secret-bearing rather than ordinary data.
 //!
 //! Rules are matched against whole path components, file extensions and word
 //! boundaries instead of substrings, and never against a hardcoded user name, so
