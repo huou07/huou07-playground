@@ -14,7 +14,7 @@ ExecStart=/usr/bin/docker run -d --name huou07-omniroute \
   --network host --user 1000:1000 \
   --env-file /home/huou07/.config/omniroute/omniroute.env \
   --env OMNIROUTE_HOSTNAME=127.0.0.1 \
-  --env LIVE_WS_ALLOWED_ORIGINS=https://10.8.0.1:20128 \
+  --env LIVE_WS_ALLOWED_ORIGINS=http://10.8.0.1:20128 \
   --volume /var/lib/kiri-apps/omniroute:/app/data \
   --log-driver journald \
   --security-opt no-new-privileges --cap-drop ALL \
