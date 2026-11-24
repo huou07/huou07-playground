@@ -30,13 +30,13 @@ and historical owner operations; they do not establish current host state.
 
 ## What runs where
 
-| App | User service | Data/config | Private loopback port |
+| App | Service | Data/config | Private loopback port |
 | --- | --- | --- | ---: |
 | Dashboard | Existing system unit, unchanged | `/var/lib/huou07-playground` | 8765 |
 | DeepSeek Harness | `dsh.service` | `~/.dsh` | 3080 |
 | OpenCode Web and CLI | `opencode-web.service` plus existing CLI | Existing `~/.opencode`; Web password in `~/.config/huou07-playground` | 4096 |
-| LiteLLM and PostgreSQL | Rootless Podman Quadlets | `~/.config/litellm`, Podman volume | 4000 |
-| OmniRoute and Redis | Rootless Podman Quadlets | `~/.config/omniroute`, rootless Podman volumes | 20128, 20129, 20132 |
+| LiteLLM and PostgreSQL | `kiri-litellm-proxy.service`, `kiri-litellm-db.service` | `~/.config/litellm`, `/var/lib/kiri-apps/litellm-postgres` | 4000 |
+| OmniRoute and Redis | `kiri-omniroute.service`, `kiri-omniroute-redis.service` | `~/.config/omniroute`, `/var/lib/kiri-apps/omniroute` | 20128, 20129, 20132 |
 
 The dashboard already has application cards for these private endpoints and relays them through its WireGuard listener. The app services stay on loopback. Port definitions are in [`deploy/private-services.json`](deploy/private-services.json).
 
@@ -46,7 +46,7 @@ Prepare the pinned applications while legacy services are still running, then st
 
 Readiness installs pinned software, validates ACP initialization and Quadlet generation, and pre-pulls images while existing services are still active. It also verifies fresh PostgreSQL/LiteLLM and Redis/OmniRoute instances on temporary ports with temporary volumes. Activation checks final ports after the owner stops the old units and then verifies the application health endpoints. A failed activation leaves all old data and unit files intact; the documented `deactivate` action stops and holds the new definitions before the owner restores the old units.
 
-The installer pins DSH `0.2.0-rc.2`, DSH ACP adapter `0.2.0-rc.2.9`, Codex ACP `2.2.2`, LiteLLM `v1.104.2`, PostgreSQL `16`, OmniRoute `3.8.51`, and Redis `8.6.5-alpine`. It uses the existing Node 24, OpenCode CLI, Codex CLI, and rootless Podman. It does not perform model inference or add provider credentials.
+The installer pins DSH `0.2.0-rc.2`, DSH ACP adapter `0.2.0-rc.2.9`, Codex ACP `2.2.2`, LiteLLM `v1.104.2`, PostgreSQL `16`, OmniRoute `3.8.51`, and Redis `8.6.5-alpine`. It uses the existing Node 24, OpenCode CLI and Codex CLI. Application containers run under Kiri; the installer scripts still describe the previous rootless-Podman Quadlets and have not been converted yet. It does not perform model inference or add provider credentials.
 
 ## Owner setup
 

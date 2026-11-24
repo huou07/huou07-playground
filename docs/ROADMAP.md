@@ -34,18 +34,56 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
    2026-11-24 and restored from backup the same day at the owner's request.
    `deploy/install-single-user.sh` keeps the `sudo -v` change, so the installer
    works under either policy. Treat the standing `NOPASSWD: ALL` as accepted
-   residual risk, not an open finding; the real privilege boundary to fix is the
-   `docker` group membership (item 4).
-4. **Container runtime migration — planned, needs owner confirmation.** Kiri
-   (`libracoder/kiri`) is a third-party runtime shipped as a `.deb` from
-   runkiri.com; it is not packaged in Debian, so installing it adds a third-party
-   apt source — a supply-chain decision the owner must make explicitly.
+   residual risk, not an open finding. The remaining unprivileged root path is
+   the `docker` group on a `docker.service` socket — see item 6.
+4. **Container runtime migration — implemented, Kiri only.** The owner confirmed
+   Kiri (`libracoder/kiri`, v0.2.2, full `kiri_0.2.2_amd64.deb`, SHA-256 checked
+   against the published `SHA256SUMS`) and asked for BOTH runtimes to be replaced
+   (`m01932`). Every workload now runs under `kiri.service`
+   (socket `/run/kiri/docker.sock`, group `kiri`):
+   `huou07-litellm-db`, `huou07-litellm-proxy`, `huou07-omniroute`,
+   `huou07-omniroute-redis`, `huou07-wg-easy`, `lan-arcade-dashboard`,
+   `lan-arcade-adguardhome`, `an3-rust-shadow-staging-gateway-1`,
+   `an3-rust-shadow-staging-redis-1`. The rootless podman quadlets moved to
+   `~/.config/containers/systemd.disabled-by-kiri-migration-20261124/` and the
+   podman volumes under `~/.local/share/containers/storage/volumes/` are kept as
+   rollback data. `docker.service` is still active and enabled for rollback; the
+   four `lan-arcade`/`an3` Docker containers are stopped.
+   Kiri operational notes that cost the most time:
+   - `docker run` must be `-d` inside `Type=oneshot`, otherwise the unit blocks
+     until `start operation timed out`.
+   - Kiri has no user-namespace mode (`--userns=private|auto|keep-id` →
+     `docker: --userns: invalid USER mode`), so a container with no `--user` runs
+     as host uid 0. Every migrated unit therefore passes `--user 1000:1000`.
+   - Kiri installs NO iptables rules and no MASQUERADE. With ufw
+     `-P FORWARD DROP`, bridge containers have no egress. Every workload uses
+     `--network host` to avoid this; host networking also means the app must bind
+     loopback, because `h07p-server` owns `10.8.0.1:<port>` for each relay.
+   - `diegosouzapw/omniroute` ignores `API_HOST` and binds `HOSTNAME`; the bind
+     address is `OMNIROUTE_HOSTNAME` (`build/runtime-env.mjs` sets
+     `HOSTNAME: env.OMNIROUTE_HOSTNAME || "0.0.0.0"`).
+   - Kiri binds a per-bridge DNS listener on each network gateway; with AdGuard on
+     `*:53` any extra bridge network fails with
+     `dns bind: Address in use (os error 98)`.
 5. **TLS in front of VPN-facing services — planned.** A terminator on `10.8.0.1`
    (Caddy with an internal CA) plus `H07P_HTTPS=true`, Cockpit restricted to its
    native HTTPS, and wg-easy switched from `INSECURE=true` to
-   `NITRO_SSL_CERT`/`NITRO_SSL_KEY`. Blocked on the `relays.rs` collision: the
-   relay loop binds `10.8.0.1:8765` for the dashboard even though its
-   `private-services.json` record says `relay=false`.
+   `NITRO_SSL_CERT`/`NITRO_SSL_KEY`. The `relays.rs` collision is already fixed:
+   `5d70d708` made the relay loop skip any service whose record is
+   `"relay": false`, so the dashboard's `10.8.0.1:8765` is free for a terminator.
+   Still to do: point `~/.local/bin/huou07-wg-relay-guard.py` at the new scheme
+   (it probes `http://10.8.0.1:8765/api/health`), and hold HSTS until the Caddy
+   terminator, Cockpit and wg-easy all speak TLS, because HSTS on `10.8.0.1`
+   covers every port on that address.
+
+6. **`docker` group membership — open, owner decision.** `huou07` is still in
+   `docker(987)` and `docker.service` is still active on
+   `/var/run/docker.sock`, so `docker run --entrypoint id` returns `uid=0(root)`
+   without a password. That path was in fact used to restore the sudoers stanza,
+   which proves it is live. Options: remove `huou07` from `docker` after the
+   Kiri rollback window (Kiri's socket is `root:kiri`, so membership there is
+   the same class of risk), or accept it as the known cost of unattended
+   administration. Nothing in the Playground runtime depends on the docker group.
 
 ## Quality-system reconciliation and documentation gate — implemented, 2026-10-17
 

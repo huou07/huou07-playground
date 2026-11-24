@@ -50,6 +50,9 @@ Guaranteed by the control plane:
   sandbox, and it cannot stop a same-UID process from reading a secret file.
 - There is no privilege separation between the dashboard, the helper and a harness.
   All run as uid 1000, which is also in the `sudo`, `docker` and `render` groups.
+  Application containers run under Kiri as uid 1000 explicitly (`--user 1000:1000`)
+  because Kiri has no user-namespace mode; a Kiri container started without
+  `--user` would run as host root.
 
 The threat model therefore is: trust the owner and the installed control plane;
 distrust imported content, scanned results and any third-party process the owner
