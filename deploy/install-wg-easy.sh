@@ -86,5 +86,5 @@ APPS_FILE=/var/lib/huou07-playground/apps.json python3 "$SOURCE/deploy/register_
   --management-url http://127.0.0.1:51821/
 
 echo "wg-easy is running on 127.0.0.1:51821 under Kiri."
-echo "VPN peers reach it only through the TLS terminator on 10.8.0.1:51821 (deploy/caddy/Caddyfile)."
-echo "The container no longer runs INSECURE=true, so its session cookie is Secure."
+echo "The container binds 127.0.0.1:51821; VPN peers reach it through the helper relay on 10.8.0.1:51821."
+echo "INSECURE=true is required: the tunnel is plain HTTP, so the cookie must not be Secure-only."
