@@ -3,6 +3,9 @@
 # Everything (dashboard, helper, DSH, OpenCode) runs as the login user; paths are
 # standard XDG locations; worker accounts, ACLs, the root helper and the
 # system-services are removed.
+#
+# Privilege: asks for the owner's sudo password once up front, then relies on
+# sudo's credential cache. It never requires NOPASSWD.
 set -euo pipefail
 
 REPO=${REPO:-$HOME/Projects/H07P}
@@ -24,23 +27,23 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 [[ $(id -u) -ne 0 ]] || die "run as the owner account (huou07), not root"
 [[ -x $BIN ]] || die "missing release binary: $BIN"
 command -v systemctl >/dev/null || die "systemctl missing"
-sudo -n true 2>/dev/null || die "passwordless sudo is required for the cutover"
+sudo -v || die "this cutover needs sudo; enter the owner's password to continue"
 
 log "Backing up the packaged layout to $BACKUP"
 mkdir -p "$BACKUP" "$STATE"
-sudo -n tar -C / -czf "$STATE/root-backup.tar.gz" \
+sudo tar -C / -czf "$STATE/root-backup.tar.gz" \
   etc/huou07-playground var/lib/huou07-playground var/lib/h07p-control \
   var/lib/h07p-private opt/huou07-playground usr/lib/huou07-playground \
   usr/local/libexec/h07p etc/h07p-workers var/backups/h07p-harness-workers \
   2>/dev/null || true
-sudo -n chown "$(id -u):$(id -g)" "$STATE/root-backup.tar.gz"
+sudo chown "$(id -u):$(id -g)" "$STATE/root-backup.tar.gz"
 UNIT_PATHS=()
 for u in $OLD_UNITS; do UNIT_PATHS+=("${u#/}"); done
-sudo -n tar -C / -czf "$BACKUP/system-units.tar.gz" "${UNIT_PATHS[@]}" 2>/dev/null || true
-sudo -n chown "$(id -u):$(id -g)" "$BACKUP/system-units.tar.gz"
+sudo tar -C / -czf "$BACKUP/system-units.tar.gz" "${UNIT_PATHS[@]}" 2>/dev/null || true
+sudo chown "$(id -u):$(id -g)" "$BACKUP/system-units.tar.gz"
 getent passwd >"$BACKUP/passwd.txt"; getent group >"$BACKUP/group.txt"
-sudo -n getfacl -p "$HOME_DIR" >"$BACKUP/acl.before" 2>/dev/null || true
-sudo -n chown "$(id -u):$(id -g)" "$BACKUP/acl.before" 2>/dev/null || true
+sudo getfacl -p "$HOME_DIR" >"$BACKUP/acl.before" 2>/dev/null || true
+sudo chown "$(id -u):$(id -g)" "$BACKUP/acl.before" 2>/dev/null || true
 
 log "Installing release $STAMP"
 mkdir -p "$RELEASE/bin" "$RELEASE/web/static" "$RELEASE/deploy" "$RELEASE/libexec"
@@ -49,11 +52,11 @@ cp -a "$REPO/web/static/." "$RELEASE/web/static/"
 if [[ -f $REPO/deploy/gitleaks.toml ]]; then
   install -m 644 "$REPO/deploy/gitleaks.toml" "$RELEASE/deploy/gitleaks.toml"
 else
-  sudo -n cat /opt/huou07-playground/current/deploy/gitleaks.toml >"$RELEASE/deploy/gitleaks.toml"
+  sudo cat /opt/huou07-playground/current/deploy/gitleaks.toml >"$RELEASE/deploy/gitleaks.toml"
 fi
 LAUNCHER=/usr/local/libexec/h07p/dsh-dashboard-launcher.py
-if sudo -n test -f "$LAUNCHER"; then
-  sudo -n cat "$LAUNCHER" >"$RELEASE/libexec/dsh-dashboard-launcher.py"
+if sudo test -f "$LAUNCHER"; then
+  sudo cat "$LAUNCHER" >"$RELEASE/libexec/dsh-dashboard-launcher.py"
 elif [[ -f $HOME_DIR/.local/share/huou07-playground/dsh-dashboard-launcher.py ]]; then
   cp "$HOME_DIR/.local/share/huou07-playground/dsh-dashboard-launcher.py" "$RELEASE/libexec/dsh-dashboard-launcher.py"
 else
@@ -81,24 +84,24 @@ GPU_FILE=/var/lib/huou07-playground-gpu/sample.json
 WG_STATUS_FILE=/var/lib/huou07-wg-easy-status/status.json
 EOF
 chmod 600 "$CONFIG/dashboard.env"
-if sudo -n test -f /etc/huou07-playground/private-services.json; then
-  sudo -n cat /etc/huou07-playground/private-services.json >"$CONFIG/private-services.json"
+if sudo test -f /etc/huou07-playground/private-services.json; then
+  sudo cat /etc/huou07-playground/private-services.json >"$CONFIG/private-services.json"
 fi
 chmod 600 "$CONFIG/private-services.json"
 [[ -f $CONFIG/opencode-web.env ]] || touch "$CONFIG/opencode-web.env"
 chmod 600 "$CONFIG/opencode-web.env"
 
 log "Migrating registry, owner database and NAS"
-if sudo -n test -f /var/lib/huou07-playground/apps.json; then
-  sudo -n cat /var/lib/huou07-playground/apps.json >"$STATE/apps.json"
+if sudo test -f /var/lib/huou07-playground/apps.json; then
+  sudo cat /var/lib/huou07-playground/apps.json >"$STATE/apps.json"
 fi
-if sudo -n test -f /var/lib/huou07-playground/owner.db; then
-  sudo -n cat /var/lib/huou07-playground/owner.db >"$STATE/owner.db"
+if sudo test -f /var/lib/huou07-playground/owner.db; then
+  sudo cat /var/lib/huou07-playground/owner.db >"$STATE/owner.db"
 fi
 if [[ -d /var/lib/h07p-private/nas ]]; then
-  sudo -n cp -a /var/lib/h07p-private/nas/. "$STATE/nas/"
+  sudo cp -a /var/lib/h07p-private/nas/. "$STATE/nas/"
 fi
-sudo -n chown -R "$(id -u):$(id -g)" "$STATE" "$CONFIG"
+sudo chown -R "$(id -u):$(id -g)" "$STATE" "$CONFIG"
 
 log "Writing user units"
 mkdir -p "$UNITS"
@@ -172,12 +175,12 @@ EOF
 rollback() {
   log "Rolling back to the packaged services"
   systemctl --user disable --now huou07-playground.service h07p-dsh.service h07p-opencode.service h07p-helper.service >/dev/null 2>&1 || true
-  sudo -n systemctl enable --now huou07-playground.service h07p-dsh.service h07p-opencode.service h07p-helper.service >/dev/null 2>&1 || true
+  sudo systemctl enable --now huou07-playground.service h07p-dsh.service h07p-opencode.service h07p-helper.service >/dev/null 2>&1 || true
   exit 1
 }
 
 log "Stopping packaged services"
-sudo -n systemctl disable --now h07p-dsh.service h07p-opencode.service huou07-playground.service h07p-helper.service \
+sudo systemctl disable --now h07p-dsh.service h07p-opencode.service huou07-playground.service h07p-helper.service \
   huou07-playground-power.timer huou07-playground-gpu.timer huou07-playground-wg-status.timer || true
 for unit in $OLD_USER_UNITS; do
   systemctl --user disable --now "$unit" >/dev/null 2>&1 || true
@@ -185,12 +188,12 @@ for unit in $OLD_USER_UNITS; do
 done
 
 log "Giving the owner account worker-owned files under $HOME_DIR (container storage keeps its idmapped ownership)"
-sudo -n find "$HOME_DIR" -xdev \
+sudo find "$HOME_DIR" -xdev \
   \( -path "$HOME_DIR/.local/share/containers" -o -path "$HOME_DIR/.local/share/docker" \) -prune -o \
   -not -user "$(id -u)" -exec chown -h "$(id -u):$(id -g)" {} +
 
 log "Removing worker ACLs (this takes a minute)"
-sudo -n setfacl -Rb "$HOME_DIR"
+sudo setfacl -Rb "$HOME_DIR"
 
 log "Starting the single-user stack"
 systemctl --user disable --now dsh.service opencode-web.service >/dev/null 2>&1 || true
@@ -224,14 +227,14 @@ ps -u "$(id -un)" -o pid=,cmd= | grep -E 'h07p-server|dsh.web|opencode' | sed 's
 
 log "Removing worker accounts and groups"
 for user in huou07-playground h07p-lab dsh-worker codex-worker opencode-worker; do
-  sudo -n userdel "$user" 2>/dev/null || true
+  sudo userdel "$user" 2>/dev/null || true
 done
 for group in huou07-playground huou07-dsh-link dsh-worker codex-worker opencode-worker; do
-  sudo -n groupdel "$group" 2>/dev/null || true
+  sudo groupdel "$group" 2>/dev/null || true
 done
 
 log "Removing packaged paths"
-sudo -n rm -rf /etc/huou07-playground /etc/systemd/system/h07p-dsh.service.d \
+sudo rm -rf /etc/huou07-playground /etc/systemd/system/h07p-dsh.service.d \
   /var/lib/huou07-playground /var/lib/h07p-control /var/lib/h07p-private \
   /var/lib/h07p-lab-home /var/lib/huou07-playground-power \
   /var/lib/huou07-playground-gpu /var/lib/huou07-wg-easy-status \
@@ -239,26 +242,26 @@ sudo -n rm -rf /etc/huou07-playground /etc/systemd/system/h07p-dsh.service.d \
   /usr/lib/huou07-playground /usr/local/libexec/h07p /etc/h07p-workers \
   /var/backups/h07p-harness-workers /var/lib/huou07-playground-power \
   /var/lib/huou07-playground-gpu /var/lib/huou07-wg-easy-status
-sudo -n rm -f $OLD_UNITS
-sudo -n systemctl daemon-reload
+sudo rm -f $OLD_UNITS
+sudo systemctl daemon-reload
 systemctl --user daemon-reload
 systemctl --user start h07p-helper.service huou07-playground.service >/dev/null 2>&1 || true
 
 log "Installing hardware samplers (CPU power, Intel GPU, WireGuard status)"
-sudo -n install -d -o root -g root -m 0755 /usr/local/libexec/h07p
-sudo -n install -o root -g root -m 0755 "$REPO/deploy/power.py" /usr/local/libexec/h07p/power.py
-sudo -n install -o root -g root -m 0755 "$REPO/deploy/gpu.py" /usr/local/libexec/h07p/gpu.py
+sudo install -d -o root -g root -m 0755 /usr/local/libexec/h07p
+sudo install -o root -g root -m 0755 "$REPO/deploy/power.py" /usr/local/libexec/h07p/power.py
+sudo install -o root -g root -m 0755 "$REPO/deploy/gpu.py" /usr/local/libexec/h07p/gpu.py
 for sampler in power gpu; do
   sed "s|/opt/huou07-playground/current/deploy/|/usr/local/libexec/h07p/|" \
     "$REPO/deploy/systemd/huou07-playground-$sampler.service" \
-    | sudo -n tee /etc/systemd/system/huou07-playground-$sampler.service >/dev/null
-  sudo -n install -m 0644 "$REPO/deploy/systemd/huou07-playground-$sampler.timer" \
+    | sudo tee /etc/systemd/system/huou07-playground-$sampler.service >/dev/null
+  sudo install -m 0644 "$REPO/deploy/systemd/huou07-playground-$sampler.timer" \
     /etc/systemd/system/huou07-playground-$sampler.timer
 done
-sudo -n install -m 0644 "$REPO/deploy/systemd/huou07-playground-wg-status.service" /etc/systemd/system/huou07-playground-wg-status.service
-sudo -n install -m 0644 "$REPO/deploy/systemd/huou07-playground-wg-status.timer" /etc/systemd/system/huou07-playground-wg-status.timer
-sudo -n systemctl daemon-reload
-sudo -n systemctl enable --now huou07-playground-power.timer huou07-playground-gpu.timer huou07-playground-wg-status.timer >/dev/null
+sudo install -m 0644 "$REPO/deploy/systemd/huou07-playground-wg-status.service" /etc/systemd/system/huou07-playground-wg-status.service
+sudo install -m 0644 "$REPO/deploy/systemd/huou07-playground-wg-status.timer" /etc/systemd/system/huou07-playground-wg-status.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now huou07-playground-power.timer huou07-playground-gpu.timer huou07-playground-wg-status.timer >/dev/null
 
 log "Done"
 echo "State:   $STATE"
