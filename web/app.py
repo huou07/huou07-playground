@@ -45,7 +45,10 @@ def configured_port(service_id: str, field: str = "backend_port", default: int =
     return next((item[field] for item in PRIVATE_SERVICES if item["id"] == service_id), default)
 
 
-WG_EASY_SERVICE = "huou07-wg-easy.service"
+# WireGuard Easy runs under Kiri since the 2026-11-24 container migration;
+# the rootful Podman unit name is kept as a fallback for older installs.
+WG_EASY_SERVICES = ("kiri-wg-easy.service", "huou07-wg-easy.service")
+WG_EASY_SERVICE = next((name for name in WG_EASY_SERVICES if (Path("/etc/systemd/system") / name).is_file()), WG_EASY_SERVICES[0])
 WG_EASY_UNIT = Path("/etc/systemd/system") / WG_EASY_SERVICE
 WG_STATUS_FILE = Path("/var/lib/huou07-wg-easy-status/status.json")
 _prev_cpu: tuple[int, int, float] | None = None

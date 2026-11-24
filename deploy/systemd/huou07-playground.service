@@ -1,6 +1,7 @@
 [Unit]
 Description=huou07 playground personal dashboard
-After=network.target huou07-wg-easy.service
+# wg0 is created by the Kiri unit since the 2026-11-24 migration.
+After=network.target kiri-wg-easy.service
 
 [Service]
 Type=simple

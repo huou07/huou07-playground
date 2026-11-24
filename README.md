@@ -38,7 +38,15 @@ and historical owner operations; they do not establish current host state.
 | LiteLLM and PostgreSQL | `kiri-litellm-proxy.service`, `kiri-litellm-db.service` | `~/.config/litellm`, `/var/lib/kiri-apps/litellm-postgres` | 4000 |
 | OmniRoute and Redis | `kiri-omniroute.service`, `kiri-omniroute-redis.service` | `~/.config/omniroute`, `/var/lib/kiri-apps/omniroute` | 20128, 20129, 20132 |
 
-The dashboard already has application cards for these private endpoints and relays them through its WireGuard listener. The app services stay on loopback. Port definitions are in [`deploy/private-services.json`](deploy/private-services.json).
+Every app above stays on loopback. VPN peers reach it through the TLS
+terminator in [`deploy/caddy/Caddyfile`](deploy/caddy/Caddyfile), which
+publishes all nine tunnel ports on `10.8.0.1` with an internal CA and proxies
+each one to its loopback service, so plain HTTP is refused on the tunnel. The
+helper therefore keeps no plain-text relay: every record in
+[`deploy/private-services.json`](deploy/private-services.json) is
+`"relay": false`. The terminator binds an address that only exists once the
+WireGuard unit is up, so it starts after `kiri-wg-easy.service`
+(`deploy/caddy/10-h07p-tunnel.conf`).
 
 ## Clean reinstall
 

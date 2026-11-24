@@ -1,0 +1,24 @@
+[Unit]
+Description=LiteLLM PostgreSQL (Kiri)
+After=kiri.service
+Requires=kiri.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=DOCKER_HOST=unix:///run/kiri/docker.sock
+EnvironmentFile=/home/huou07/.config/litellm/postgres.env
+ExecStartPre=-/usr/bin/docker rm --force huou07-litellm-db
+ExecStart=/usr/bin/docker run -d --name huou07-litellm-db \
+  --network host --user 1000:1000 \
+  --env POSTGRES_DB --env POSTGRES_USER --env POSTGRES_PASSWORD \
+  --volume /var/lib/kiri-apps/litellm-postgres:/var/lib/postgresql/data \
+  --log-driver journald \
+  --security-opt no-new-privileges \
+  postgres:16 -c listen_addresses=127.0.0.1
+ExecStop=/usr/bin/docker stop --time 45 huou07-litellm-db
+TimeoutStartSec=180
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

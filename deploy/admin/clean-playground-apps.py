@@ -22,6 +22,18 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
+# WireGuard Easy moved from a rootful Podman unit to Kiri on 2026-11-24. This
+# legacy cutover tool accepts either name so it keeps recognising a healthy host.
+WIREGUARD_UNITS = ("kiri-wg-easy.service", "huou07-wg-easy.service")
+
+
+def wireguard_unit_active() -> bool:
+    return any(
+        run(["systemctl", "is-active", unit], check=False).returncode == 0
+        for unit in WIREGUARD_UNITS
+    )
+
+
 APP_UNITS = {
     "huou07-dsh.service": ("root", "DeepSeek Harness private agent workspace"),
     "huou07-opencode-web.service": ("huou07-opencode", "huou07 OpenCode web workspace"),
@@ -168,7 +180,7 @@ def validate_old_installation(*, must_be_active: bool) -> None:
         raise RuntimeError("The dashboard's existing DSH link group is missing; refusing cutover.") from exc
     if dashboard_link_group.gr_name not in systemd_property("huou07-playground.service", "SupplementaryGroups").split():
         raise RuntimeError("The dashboard service cannot read the DSH login link; refusing cutover.")
-    if run(["systemctl", "is-active", "huou07-wg-easy.service"], check=False).returncode != 0:
+    if not wireguard_unit_active():
         raise RuntimeError("The existing wg-easy service is not active; refusing application retirement.")
     if run(["ip", "link", "show", "dev", "wg0"], check=False).returncode != 0:
         raise RuntimeError("WireGuard interface wg0 is not present; refusing application retirement.")
@@ -446,7 +458,7 @@ def verify_user_services() -> None:
             raise RuntimeError(f"Old service account still has a running process: {name}")
     if systemd_property("huou07-playground.service", "ActiveState") != "active":
         raise RuntimeError("Dashboard health changed; refusing cleanup.")
-    if run(["systemctl", "is-active", "huou07-wg-easy.service"], check=False).returncode:
+    if not wireguard_unit_active():
         raise RuntimeError("WireGuard health changed; refusing cleanup.")
     if run(["ip", "link", "show", "dev", "wg0"], check=False).returncode:
         raise RuntimeError("WireGuard interface wg0 is missing; refusing cleanup.")

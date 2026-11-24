@@ -82,6 +82,7 @@ H07P_SCANNER_CONFIG=$INSTALL/current/deploy/gitleaks.toml
 POWER_FILE=/var/lib/huou07-playground-power/sample.json
 GPU_FILE=/var/lib/huou07-playground-gpu/sample.json
 WG_STATUS_FILE=/var/lib/huou07-wg-easy-status/status.json
+H07P_HTTPS=true
 EOF
 chmod 600 "$CONFIG/dashboard.env"
 if sudo test -f /etc/huou07-playground/private-services.json; then
@@ -262,6 +263,37 @@ sudo install -m 0644 "$REPO/deploy/systemd/huou07-playground-wg-status.service" 
 sudo install -m 0644 "$REPO/deploy/systemd/huou07-playground-wg-status.timer" /etc/systemd/system/huou07-playground-wg-status.timer
 sudo systemctl daemon-reload
 sudo systemctl enable --now huou07-playground-power.timer huou07-playground-gpu.timer huou07-playground-wg-status.timer >/dev/null
+
+log "Installing the relay guard"
+# Without this the tunnel entry point is never checked: wg0 is re-created by the
+# container unit, and a stale SO_BINDTODEVICE relay silently drops every packet.
+install -m 0755 "$REPO/deploy/wg-relay-guard.py" "$HOME_DIR/.local/bin/huou07-wg-relay-guard.py"
+cat >"$UNITS/huou07-wg-relay-guard.service" <<EOF
+[Unit]
+Description=Guard the Playground relays against wg0 being re-created
+Documentation=https://github.com/huou07/huou07-playground/blob/main/docs/SECURITY.md
+# Runs in the owner's user manager because the units it restarts live there.
+After=huou07-playground.service huou07-playground-helper.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/bin/huou07-wg-relay-guard.py --apply --interval 20
+Restart=always
+RestartSec=10
+# The guard is a passive observer; it never needs to write anywhere.
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now huou07-wg-relay-guard.service >/dev/null 2>&1 || true
+
+log "Leaving the tunnel terminator and container units to their own installers"
+echo "Templates: $REPO/deploy/caddy/Caddyfile and $REPO/deploy/kiri/*.service"
+echo "They bind 10.8.0.1, so they are installed only after the WireGuard unit exists."
 
 log "Done"
 echo "State:   $STATE"

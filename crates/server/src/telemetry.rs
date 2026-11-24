@@ -1047,6 +1047,25 @@ fn wg_sample() -> Option<Value> {
     }
     Some(s)
 }
+// WireGuard Easy moved from a rootful Podman unit to Kiri during the
+// 2026-11-24 container migration. Both names are probed so an install that has
+// not been migrated still reports correctly, and the order puts the live unit
+// first so a leftover unit file cannot mask a running one.
+const WG_UNITS: [&str; 2] = ["kiri-wg-easy.service", "huou07-wg-easy.service"];
+
+fn wg_unit() -> Option<&'static str> {
+    WG_UNITS
+        .into_iter()
+        .find(|unit| Path::new(&format!("/etc/systemd/system/{unit}")).is_file())
+}
+
+fn wg_running() -> bool {
+    WG_UNITS
+        .into_iter()
+        .filter(|unit| Path::new(&format!("/etc/systemd/system/{unit}")).is_file())
+        .any(|unit| command("systemctl", &["is-active", "--quiet", unit], 2).is_some())
+}
+
 fn setup_required() -> bool {
     http_client(1000)
         .and_then(|c| c.get("http://127.0.0.1:51821/").send().ok())
@@ -1079,15 +1098,9 @@ fn collect_vpn() -> Value {
     } else {
         json!({"available":false,"connected":false,"state":"Unavailable"})
     };
-    let wg = if !Path::new("/etc/systemd/system/huou07-wg-easy.service").is_file() {
+    let wg = if wg_unit().is_none() {
         json!({"available":false,"connected":false,"state":"Not installed","peer_count":0})
-    } else if command(
-        "systemctl",
-        &["is-active", "--quiet", "huou07-wg-easy.service"],
-        2,
-    )
-    .is_none()
-    {
+    } else if !wg_running() {
         json!({"available":false,"connected":false,"state":"Stopped","peer_count":0})
     } else if let Some(s) = wg_sample() {
         let peers = s["peer_count"].as_u64().unwrap();
@@ -1701,7 +1714,15 @@ fn launch_url(token: &str, host: &str, addresses: &[String]) -> Option<String> {
     } else {
         hostname.into()
     };
-    Some(format!("http://{host}:{}{token}", port("dsh", 3080)))
+    // The VPN addresses are terminated by the TLS proxy, so a link handed to a
+    // tunnel client must use https; loopback stays http because the dashboard
+    // is served there without a terminator.
+    let scheme = if addresses.iter().any(|a| a == hostname) {
+        "https"
+    } else {
+        "http"
+    };
+    Some(format!("{scheme}://{host}:{}{token}", port("dsh", 3080)))
 }
 fn launch_format(query: &[(String, String)]) -> Option<bool> {
     let json_format = query.len() == 2
@@ -1775,6 +1796,13 @@ async fn launch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wireguard_probe_knows_the_kiri_unit_and_still_accepts_the_podman_one() {
+        // The 2026-11-24 migration renamed the unit; a stale probe made the
+        // dashboard report "Stopped" while wg0 was up.
+        assert_eq!(WG_UNITS[0], "kiri-wg-easy.service");
+        assert!(WG_UNITS.contains(&"huou07-wg-easy.service"));
+    }
     #[test]
     fn discovery_uses_only_valid_bounded_host_listeners() {
         let sample = "LISTEN 0 128 0.0.0.0:8765 0.0.0.0:*\nLISTEN 0 128 [::]:9090 [::]:*\nLISTEN 0 128 192.168.1.2:3000 0.0.0.0:*\nLISTEN 0 128 dns.invalid:80 0.0.0.0:*\nLISTEN 0 128 224.0.0.1:4000 0.0.0.0:*\nESTAB 0 0 127.0.0.1:1 127.0.0.1:2\nLISTEN 0 128 127.0.0.1:8765 0.0.0.0:*";
@@ -2103,7 +2131,10 @@ mod tests {
         assert!(launch_url(&token, "localhost:80", &[]).is_some());
         assert!(launch_url(&token, "127.0.0.1:8765@attacker.test", &[]).is_none());
         assert!(launch_url("/?token=short", "127.0.0.1:8765", &[]).is_none());
-        assert!(launch_url(&token, "10.20.0.1:8765", &["10.20.0.1".into()]).is_some());
+        assert_eq!(
+            launch_url(&token, "10.20.0.1:8765", &["10.20.0.1".into()]),
+            Some(format!("https://10.20.0.1:3080{token}"))
+        );
     }
     #[test]
     fn icon_parser_and_origin_reject_external_redirects() {

@@ -40,6 +40,14 @@ install -m 0644 "$repo/deploy/private-services.json" "$stage/etc/huou07-playgrou
 install -m 0644 "$repo/deploy/package/dashboard.env" "$stage/etc/huou07-playground/dashboard.env"
 install -m 0644 "$repo/deploy/package/"*.service "$stage/usr/lib/systemd/system/"
 install -m 0755 "$repo/deploy/package/lifecycle.py" "$stage/usr/lib/huou07-playground/lifecycle.py"
+install -m 0755 "$repo/deploy/wg-relay-guard.py" "$stage/usr/lib/huou07-playground/wg-relay-guard.py"
+# Tunnel and container assets are shipped as reviewed templates. They are not
+# dropped into /etc/caddy or /etc/systemd/system by the package, because the
+# terminator binds an address that only exists once the WireGuard unit is up.
+install -d "$stage/usr/share/huou07-playground/caddy" "$stage/usr/share/huou07-playground/kiri"
+install -m 0644 "$repo/deploy/caddy/Caddyfile" "$stage/usr/share/huou07-playground/caddy/Caddyfile"
+install -m 0644 "$repo/deploy/caddy/10-h07p-tunnel.conf" "$stage/usr/share/huou07-playground/caddy/10-h07p-tunnel.conf"
+install -m 0644 "$repo/deploy/kiri/"*.service "$stage/usr/share/huou07-playground/kiri/"
 install -d "$stage/usr/sbin" "$stage/usr/share/applications"
 install -m 0755 "$repo/deploy/package/setup.py" "$stage/usr/lib/huou07-playground/setup.py"
 install -m 0755 "$repo/deploy/package/h07p-setup" "$stage/usr/sbin/h07p-setup"
