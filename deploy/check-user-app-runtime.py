@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Exercise fresh database and gateway containers on disposable local resources."""
+"""Exercise fresh database and gateway containers on disposable Kiri resources."""
 
 from __future__ import annotations
 
 import pathlib
 import secrets
-import shutil
 import socket
 import subprocess
 import sys
@@ -15,16 +14,23 @@ import urllib.request
 
 
 HOME = pathlib.Path("/home/huou07")
+DOCKER = "/usr/libexec/kiri/docker"
 LITELLM_IMAGE = "ghcr.io/berriai/litellm:v1.104.2"
-POSTGRES_IMAGE = "docker.io/library/postgres:16"
-OMNIROUTE_IMAGE = "docker.io/diegosouzapw/omniroute:3.8.51"
-REDIS_IMAGE = "docker.io/library/redis:8.6.5-alpine"
+POSTGRES_IMAGE = "postgres:16"
+OMNIROUTE_IMAGE = "diegosouzapw/omniroute:3.8.51"
+REDIS_IMAGE = "redis:8.6.5-alpine"
+# Staging ports. Every container joins the host network because Kiri has no pod
+# mode, so each service has to be told to listen somewhere the live stack does
+# not already own.
+POSTGRES_PORT = 15432
+REDIS_PORT = 16389
+LITELLM_PORT = 14000
+OMNIROUTE_PORTS = {"DASHBOARD_PORT": 22128, "API_PORT": 22129, "LIVE_WS_PORT": 22132}
 
 
 class Stage:
     def __init__(self) -> None:
         self.tag = "h07-check-" + secrets.token_hex(5)
-        self.pods: list[str] = []
         self.volumes: list[str] = []
         self.containers: list[str] = []
         self.config_files = (
@@ -39,25 +45,20 @@ class Stage:
             raise RuntimeError(f"{label} failed (exit {result.returncode}); details are withheld to protect credentials.")
         return result
 
-    def create_pod(self, suffix: str, ports: list[tuple[int, int]]) -> str:
-        name = self.tag + "-" + suffix
-        args = ["podman", "pod", "create", "--name", name]
-        for host_port, container_port in ports:
-            args.extend(("--publish", f"127.0.0.1:{host_port}:{container_port}"))
-        self.run("temporary Podman pod creation", args)
-        self.pods.append(name)
-        return name
+    def exists(self, noun: str, name: str) -> bool:
+        result = self.run(f"temporary {noun} existence check", [DOCKER, noun, "inspect", name], check=False)
+        return result.returncode == 0
 
     def volume(self, suffix: str) -> str:
         name = self.tag + "-" + suffix
-        self.run("temporary Podman volume creation", ["podman", "volume", "create", name])
+        self.run("temporary volume creation", [DOCKER, "volume", "create", name])
         self.volumes.append(name)
         return name
 
     def container(self, suffix: str, args: list[str], label: str) -> str:
         name = self.tag + "-" + suffix
         self.containers.append(name)
-        self.run(label, ["podman", "run", "-d", "--name", name, *args])
+        self.run(label, [DOCKER, "run", "-d", "--name", name, *args])
         return name
 
     def wait_http(self, label: str, url: str, *, html: bool = False, timeout: int = 240) -> None:
@@ -74,11 +75,22 @@ class Stage:
         self.print_sanitized_logs()
         raise RuntimeError(f"{label} did not become ready on its temporary port.")
 
+    def wait_redis(self, name: str, timeout: int = 90) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.run("Redis readiness probe", [
+                DOCKER, "exec", name, "redis-cli", "-p", str(REDIS_PORT), "ping",
+            ], check=False).stdout.strip() == "PONG":
+                return
+            time.sleep(2)
+        raise RuntimeError("Temporary Redis did not become ready.")
+
     def wait_postgres(self, name: str, timeout: int = 120) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.run("PostgreSQL readiness probe", [
-                "podman", "exec", name, "pg_isready", "-U", "litellm", "-d", "litellm",
+                DOCKER, "exec", name, "pg_isready", "-h", "127.0.0.1", "-p", str(POSTGRES_PORT),
+                "-U", "litellm", "-d", "litellm",
             ], check=False).returncode == 0:
                 return
             time.sleep(2)
@@ -94,7 +106,7 @@ class Stage:
                         if len(value) >= 4:
                             secrets_to_hide.add(value)
         for name in self.containers:
-            result = self.run("container log inspection", ["podman", "logs", "--tail", "40", name], check=False)
+            result = self.run("container log inspection", [DOCKER, "logs", "--tail", "40", name], check=False)
             text = result.stdout + result.stderr
             for secret in secrets_to_hide:
                 text = text.replace(secret, "[REDACTED]")
@@ -112,80 +124,89 @@ class Stage:
                     raise RuntimeError(f"Temporary acceptance port {port} is already in use.") from exc
 
     def run_all(self) -> None:
-        self.check_ports((14000, 22128, 22129, 22132))
-        litellm_pod = self.create_pod("litellm", [(14000, 4000)])
+        self.check_ports((POSTGRES_PORT, REDIS_PORT, LITELLM_PORT, *OMNIROUTE_PORTS.values()))
         pg_volume = self.volume("pgdata")
         postgres = self.container("postgres", [
-            "--pod", litellm_pod,
+            "--network", "host",
             "--env-file", str(self.config_files[0]),
             "-v", f"{pg_volume}:/var/lib/postgresql/data",
-            POSTGRES_IMAGE,
+            POSTGRES_IMAGE, "-c", "listen_addresses=127.0.0.1", "-c", f"port={POSTGRES_PORT}",
         ], "temporary PostgreSQL start")
         self.wait_postgres(postgres)
         print("Fresh PostgreSQL passed.")
 
         litellm = self.container("litellm", [
-            "--pod", litellm_pod,
+            "--network", "host",
             "--env-file", str(self.config_files[1]),
             "-v", f"{HOME}/.config/litellm/config.yaml:/app/config.yaml:ro",
             LITELLM_IMAGE, "--config", "/app/config.yaml",
+            "--host", "127.0.0.1", "--port", str(LITELLM_PORT),
         ], "temporary LiteLLM start")
-        self.wait_http("LiteLLM readiness", "http://127.0.0.1:14000/health/readiness")
-        self.wait_http("LiteLLM admin UI", "http://127.0.0.1:14000/ui", html=True)
+        self.wait_http("LiteLLM readiness", f"http://127.0.0.1:{LITELLM_PORT}/health/readiness")
+        self.wait_http("LiteLLM admin UI", f"http://127.0.0.1:{LITELLM_PORT}/ui", html=True)
 
         self.run("PostgreSQL persistence probe", [
-            "podman", "exec", postgres, "psql", "-U", "litellm", "-d", "litellm",
+            DOCKER, "exec", postgres, "psql", "-h", "127.0.0.1", "-p", str(POSTGRES_PORT),
+            "-U", "litellm", "-d", "litellm",
             "-v", "ON_ERROR_STOP=1", "-c",
             "CREATE TABLE readiness_probe (value text); INSERT INTO readiness_probe VALUES ('persistent');",
         ])
-        self.run("temporary PostgreSQL restart", ["podman", "restart", postgres])
+        self.run("temporary PostgreSQL restart", [DOCKER, "restart", postgres])
         self.wait_postgres(postgres)
         row = self.run("PostgreSQL persistence verification", [
-            "podman", "exec", postgres, "psql", "-U", "litellm", "-d", "litellm",
-            "-At", "-c", "SELECT value FROM readiness_probe",
+            DOCKER, "exec", postgres, "psql", "-h", "127.0.0.1", "-p", str(POSTGRES_PORT),
+            "-U", "litellm", "-d", "litellm", "-At", "-c", "SELECT value FROM readiness_probe",
         ]).stdout.strip()
         if row != "persistent":
             raise RuntimeError("Temporary PostgreSQL data did not persist across restart.")
-        self.wait_http("LiteLLM recovery", "http://127.0.0.1:14000/health/readiness", timeout=60)
+        self.wait_http("LiteLLM recovery", f"http://127.0.0.1:{LITELLM_PORT}/health/readiness", timeout=60)
         print("PostgreSQL data persisted across restart.")
 
-        omni_pod = self.create_pod("omniroute", [(22128, 20128), (22129, 20129), (22132, 20132)])
         redis_volume = self.volume("redisdata")
         redis = self.container("redis", [
-            "--pod", omni_pod,
+            "--network", "host",
             "-v", f"{redis_volume}:/data",
             REDIS_IMAGE, "redis-server", "--save", "60", "1", "--loglevel", "warning",
+            "--port", str(REDIS_PORT), "--bind", "127.0.0.1",
         ], "temporary Redis start")
-        if self.run("Redis readiness", ["podman", "exec", redis, "redis-cli", "ping"]).stdout.strip() != "PONG":
-            raise RuntimeError("Temporary Redis did not become ready.")
-        self.run("Redis persistence probe", ["podman", "exec", redis, "redis-cli", "set", "readiness-probe", "persistent"])
-        self.run("Redis persistence save", ["podman", "exec", redis, "redis-cli", "save"])
-        self.run("temporary Redis restart", ["podman", "restart", redis])
-        if self.run("Redis persistence verification", ["podman", "exec", redis, "redis-cli", "get", "readiness-probe"]).stdout.strip() != "persistent":
+        self.wait_redis(redis)
+        self.run("Redis persistence probe", [
+            DOCKER, "exec", redis, "redis-cli", "-p", str(REDIS_PORT), "set", "readiness-probe", "persistent",
+        ])
+        self.run("Redis persistence save", [DOCKER, "exec", redis, "redis-cli", "-p", str(REDIS_PORT), "save"])
+        self.run("temporary Redis restart", [DOCKER, "restart", redis])
+        self.wait_redis(redis)
+        if self.run("Redis persistence verification", [
+            DOCKER, "exec", redis, "redis-cli", "-p", str(REDIS_PORT), "get", "readiness-probe",
+        ]).stdout.strip() != "persistent":
             raise RuntimeError("Temporary Redis data did not persist across restart.")
         print("Redis data persisted across restart.")
 
         app_volume = self.volume("omni-data")
         omniroute = self.container("omniroute", [
-            "--pod", omni_pod,
+            "--network", "host",
             "--env-file", str(self.config_files[2]),
+            *[item for key, port in OMNIROUTE_PORTS.items() for item in ("--env", f"{key}={port}")],
+            "--env", f"REDIS_URL=redis://127.0.0.1:{REDIS_PORT}",
+            "--env", "OMNIROUTE_HOSTNAME=127.0.0.1",
             "-v", f"{app_volume}:/app/data",
             OMNIROUTE_IMAGE,
         ], "temporary OmniRoute start")
-        self.wait_http("OmniRoute health", "http://127.0.0.1:22128/healthz")
-        self.wait_http("OmniRoute dashboard", "http://127.0.0.1:22128/", html=True)
+        dashboard = OMNIROUTE_PORTS["DASHBOARD_PORT"]
+        self.wait_http("OmniRoute health", f"http://127.0.0.1:{dashboard}/api/health")
+        self.wait_http("OmniRoute dashboard", f"http://127.0.0.1:{dashboard}/", html=True)
         probe = "require('node:fs').writeFileSync('/app/data/.playground-readiness', 'persistent')"
-        self.run("OmniRoute data write", ["podman", "exec", omniroute, "node", "-e", probe])
-        self.run("temporary OmniRoute restart", ["podman", "restart", omniroute])
-        self.wait_http("OmniRoute recovery", "http://127.0.0.1:22128/healthz", timeout=60)
+        self.run("OmniRoute data write", [DOCKER, "exec", omniroute, "node", "-e", probe])
+        self.run("temporary OmniRoute restart", [DOCKER, "restart", omniroute])
+        self.wait_http("OmniRoute recovery", f"http://127.0.0.1:{dashboard}/api/health", timeout=90)
         value = self.run("OmniRoute data verification", [
-            "podman", "exec", omniroute, "node", "-e",
+            DOCKER, "exec", omniroute, "node", "-e",
             "process.stdout.write(require('node:fs').readFileSync('/app/data/.playground-readiness', 'utf8'))",
         ]).stdout
         if value != "persistent":
             raise RuntimeError("OmniRoute data volume did not persist across restart.")
         self.run("OmniRoute probe cleanup", [
-            "podman", "exec", omniroute, "node", "-e",
+            DOCKER, "exec", omniroute, "node", "-e",
             "require('node:fs').unlinkSync('/app/data/.playground-readiness')",
         ])
         print("OmniRoute data persisted across restart.")
@@ -193,27 +214,14 @@ class Stage:
 
     def cleanup(self) -> None:
         failed = False
-        for name in reversed(self.pods):
-            exists = self.run("temporary pod existence check", ["podman", "pod", "exists", name], check=False)
-            if exists.returncode == 0:
-                result = self.run("temporary pod cleanup", ["podman", "pod", "rm", "--force", name], check=False)
-                failed |= result.returncode != 0
-            elif exists.returncode != 1:
-                failed = True
         for name in reversed(self.containers):
-            exists = self.run("temporary container existence check", ["podman", "container", "exists", name], check=False)
-            if exists.returncode == 0:
-                result = self.run("temporary container cleanup", ["podman", "rm", "--force", name], check=False)
+            if self.exists("container", name):
+                result = self.run("temporary container cleanup", [DOCKER, "rm", "--force", name], check=False)
                 failed |= result.returncode != 0
-            elif exists.returncode != 1:
-                failed = True
         for name in reversed(self.volumes):
-            exists = self.run("temporary volume existence check", ["podman", "volume", "exists", name], check=False)
-            if exists.returncode == 0:
-                result = self.run("temporary volume cleanup", ["podman", "volume", "rm", name], check=False)
+            if self.exists("volume", name):
+                result = self.run("temporary volume cleanup", [DOCKER, "volume", "rm", name], check=False)
                 failed |= result.returncode != 0
-            elif exists.returncode != 1:
-                failed = True
         if failed:
             raise RuntimeError("A named temporary staging resource could not be removed; inspect only resources prefixed " + self.tag)
 
@@ -230,7 +238,7 @@ def main() -> int:
     finally:
         try:
             stage.cleanup()
-            print("Temporary staging containers, pods, and volumes removed.")
+            print("Temporary staging containers and volumes removed.")
         except RuntimeError as exc:
             print(str(exc), file=sys.stderr)
             raise SystemExit(1) from exc

@@ -42,6 +42,11 @@ Root changes still require a concrete reviewed cutover under the original instru
 
 ## Approved production procedure (completed)
 
+> **Helper scripts removed 2026-11-25.** `deploy/reset-owner-apps.py` and
+> `deploy/install-fresh-owner-clis.py` were Podman-era one-shot helpers and have
+> been deleted with the Quadlet sources. The recorded commands below are kept as
+> history only; `deploy/install-user-apps.sh` now runs under Kiri and as root.
+
 The owner approved the complete transition and cleanup in this conversation. It was executed from the owner's normal SSH shell. `deployment` records the initial frozen checkout (`10a7178`); the root helper was subsequently repaired within the approved scope as described below. The original downtime estimate was 5–10 minutes; enumerating old ACLs took longer than expected and was changed to a native batch operation. SSH and VPN configuration were untouched.
 
 ```sh
@@ -50,10 +55,11 @@ sudo install -m 0700 deploy/retire-worker-root.py /root/retire-worker-root-20261
 sudo python3 /root/retire-worker-root-20261015.py quiesce
 python3 deploy/reset-owner-apps.py
 python3 deploy/install-fresh-owner-clis.py
-sh deploy/install-user-apps.sh prepare
+sh deploy/install-user-apps.sh prepare   # since 2026-11-25: sudo ./deploy/install-user-apps.sh prepare
 sudo python3 /root/retire-worker-root-20261015.py connect
 sh deploy/install-user-apps.sh activate
-python3 deploy/accept-owner-reinstall.py
+# python3 deploy/accept-owner-reinstall.py — script deleted 2026-11-25 (needed the removed
+# /run/huou07-dsh-link and clean-reinstall-20261015 state); use `sudo ./deploy/install-user-apps.sh status`
 sudo python3 /root/retire-worker-root-20261015.py retire
 ```
 

@@ -44,11 +44,14 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
    `huou07-litellm-db`, `huou07-litellm-proxy`, `huou07-omniroute`,
    `huou07-omniroute-redis`, `huou07-wg-easy`, `lan-arcade-dashboard`,
    `lan-arcade-adguardhome`, `an3-rust-shadow-staging-gateway-1`,
-   `an3-rust-shadow-staging-redis-1`. The rootless podman quadlets moved to
-   `~/.config/containers/systemd.disabled-by-kiri-migration-20261124/` and the
-   podman volumes under `~/.local/share/containers/storage/volumes/` are kept as
-   rollback data. `docker.service` is still active and enabled for rollback; the
-   four `lan-arcade`/`an3` Docker containers are stopped.
+   `an3-rust-shadow-staging-redis-1`. On 2026-11-25 the owner asked for Kiri to
+   be the only runtime (`m04142`), so `docker.service`, `docker.socket` and the
+   rootless per-user `docker.service` were stopped and disabled, the rootless
+   podman quadlets moved to
+   `~/.config/containers/systemd.disabled-by-kiri-migration-20261124/`, and the
+   repo's `deploy/user/` Quadlet sources were deleted. Podman volumes under
+   `~/.local/share/containers/storage/volumes/` and `/var/lib/docker` are kept
+   as rollback data only; nothing reads them.
    Kiri operational notes that cost the most time:
    - `docker run` must be `-d` inside `Type=oneshot`, otherwise the unit blocks
      until `start operation timed out`.
@@ -88,6 +91,43 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
    %sudo ALL=(ALL:ALL) ALL` plus the intentional NOPASSWD stanza, so removing the
    docker group took away a second, unlogged root path without reducing
    capability.
+
+7. **One runtime: Kiri only — implemented, 2026-11-25.** Owner scope
+   (`m04142`): stop using Docker and Podman entirely, and make the repo and the
+   install scripts match the host.
+   - Every `deploy/kiri/*.service` now calls `/usr/libexec/kiri/docker` instead of
+     `/usr/bin/docker`. This is what makes a future Docker purge safe: `/usr/bin/docker`
+     is a real file owned by `docker-ce-cli`, so removing that package would have
+     deleted the binary all five units depend on. Kiri's wrapper sets
+     `DOCKER_HOST=unix:///run/kiri/docker.sock` itself when neither `DOCKER_HOST`
+     nor `DOCKER_CONTEXT` is set.
+   - `deploy/install-user-apps.sh` was rewritten from 482 lines of rootless-Podman
+     Quadlet handling to a root installer that drives Kiri and drops to `huou07`
+     through `runuser` for owner files. It has to run as root because Kiri's socket
+     is `root:kiri` and the owner is deliberately not in that group — membership
+     grants root-equivalent container control, exactly like the retired `docker`
+     group. Actions are unchanged: `prepare`, `activate`, `status`, `deactivate`.
+   - `deploy/check-user-app-runtime.py` was rewritten for Kiri: no pod mode, so
+     every staging container uses `--network host` on a private port
+     (PostgreSQL 15432, Redis 16389, LiteLLM 14000, OmniRoute 22128/22129/22132),
+     and it verifies PostgreSQL, Redis and the OmniRoute data volume survive a
+     restart. Verified green on this host.
+   - Deleted as podman-era: `deploy/user/` (all ten Quadlet and unit sources),
+     `deploy/admin/clean-playground-apps.py` (the 2026-10-15 one-time cutover, which
+     `docs/CLEAN-REINSTALL.md` already says not to run),
+     `deploy/check-rootless-sandbox.sh`, `deploy/reset-owner-apps.py`,
+     `deploy/install-fresh-owner-clis.py`, `deploy/harness-workers/`. The two live
+     user units are now tracked at `deploy/units/{dsh,opencode-web}.service`.
+   - `tools/security-audit.py` now audits the real unit names
+     (`huou07-playground-helper.service`, `dsh.service`, `opencode-web.service`,
+     plus the six `kiri-*` units) and the Kiri socket, instead of the retired
+     `h07p-*` units and the deleted worker accounts.
+   - Not done, and deliberately so: no package purge. `docker-ce*`,
+     `containerd.io`, `podman` and `buildah` are still installed but disabled.
+     `passt`, `slirp4netns` and `libslirp0` must NOT be removed — `qemu-system-x86`
+     and `libvirt-daemon-driver-qemu` depend on them. If Docker is ever purged,
+     run `dpkg-reconfigure kiri` afterwards so `/usr/bin/docker` becomes Kiri's
+     alternatives link; until then the units no longer care either way.
 
 ## Quality-system reconciliation and documentation gate — implemented, 2026-10-17
 

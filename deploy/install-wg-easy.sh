@@ -45,7 +45,7 @@ install -o root -g root -m 0644 "$SOURCE/deploy/kiri/$SERVICE.service" "$unit"
 install -o root -g root -m 0644 "$SOURCE/deploy/systemd/$STATUS_SERVICE" "/etc/systemd/system/$STATUS_SERVICE"
 install -o root -g root -m 0644 "$SOURCE/deploy/systemd/$STATUS_TIMER" "/etc/systemd/system/$STATUS_TIMER"
 
-# The previous rootful Podman unit must go, otherwise two units fight over wg0.
+# The previous WireGuard Easy unit must go, otherwise two units fight over wg0.
 if [ -e /etc/systemd/system/huou07-wg-easy.service ]; then
   systemctl disable --now huou07-wg-easy.service >/dev/null 2>&1 || true
 fi

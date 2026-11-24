@@ -1,12 +1,25 @@
 #!/bin/sh
 set -eu
+# Install the owner's application containers under Kiri.
+#
+# Runs as root because Kiri's socket belongs to root:kiri and the owner is
+# deliberately not in that group (a member can run containers as root, exactly
+# like the old docker group). Everything that touches owner files or the owner's
+# npm prefix runs through as_owner(), so file ownership and modes stay correct.
+#
+#   prepare    pinned CLIs, owner config, images, and a staging run
+#   activate   install the units and start the applications
+#   status     verify units, listeners and local health endpoints
+#   deactivate stop the applications and hold the definitions aside
 
 ACTION=${1:-prepare}
 USER_NAME=huou07
 HOME_DIR=/home/huou07
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 USER_UNITS="$HOME_DIR/.config/systemd/user"
-QUADLETS="$HOME_DIR/.config/containers/systemd"
+SYSTEM_UNITS=/etc/systemd/system
+KIRI_SOCKET=/run/kiri/docker.sock
+KIRI_DOCKER=/usr/libexec/kiri/docker
 APP_CONFIG="$HOME_DIR/.config/huou07-playground"
 LITELLM_CONFIG="$HOME_DIR/.config/litellm"
 OMNIROUTE_CONFIG="$HOME_DIR/.config/omniroute"
@@ -20,74 +33,72 @@ ADAPTER_VERSION=0.2.0-rc.2.9
 PNPM_VERSION=11.7.0
 LITELLM_IMAGE=ghcr.io/berriai/litellm:v1.104.2
 POSTGRES_IMAGE=docker.io/library/postgres:16
-OMNIROUTE_IMAGE=docker.io/diegosouzapw/omniroute:3.8.51
+OMNIROUTE_IMAGE=diegosouzapw/omniroute:3.8.51
 REDIS_IMAGE=docker.io/library/redis:8.6.5-alpine
+KIRI_UNITS="kiri-litellm-db kiri-litellm-proxy kiri-omniroute-redis kiri-omniroute kiri-wg-easy"
+OWNER_UNITS="dsh.service opencode-web.service"
 
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+as_owner() {
+  runuser -u "$USER_NAME" -- /usr/bin/env \
+    "HOME=$HOME_DIR" "USER=$USER_NAME" "LOGNAME=$USER_NAME" \
+    "XDG_RUNTIME_DIR=/run/user/$(id -u "$USER_NAME")" \
+    "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u "$USER_NAME")/bus" \
+    "PATH=$HOME_DIR/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+    "$@"
+}
+
+owner_systemctl() {
+  systemctl --machine="$USER_NAME@.host" --user "$@"
+}
+
+kiri() {
+  DOCKER_HOST="unix://$KIRI_SOCKET" "$KIRI_DOCKER" "$@"
+}
+
 check_identity() {
-  [ "$(id -un)" = "$USER_NAME" ] || fail "Run as $USER_NAME, not $(id -un)."
-  [ "$HOME" = "$HOME_DIR" ] || fail "HOME must be $HOME_DIR (got $HOME)."
-  [ "$(id -u)" -ne 0 ] || fail 'Do not run this installer as root.'
-  command -v systemctl >/dev/null || fail 'systemd user manager is unavailable.'
-  command -v podman >/dev/null || fail 'Podman is required for the LiteLLM and OmniRoute Quadlets.'
-  command -v npm >/dev/null || fail 'npm is required to install DSH and ACP.'
-  command -v curl >/dev/null || fail 'curl is required for local health checks.'
-  command -v python3 >/dev/null || fail 'Python 3 is required for local protocol and health checks.'
+  [ "$(id -u)" -eq 0 ] || fail "Run this installer as root (for example: sudo ./deploy/install-user-apps.sh $ACTION)."
+  [ "$(id -un)" != "$USER_NAME" ] || fail 'This installer runs as root and drops to the owner for owner files.'
+  [ -S "$KIRI_SOCKET" ] || fail "Kiri is not running: $KIRI_SOCKET is missing."
+  [ -x "$KIRI_DOCKER" ] || fail "Kiri's docker CLI is missing: $KIRI_DOCKER"
+  [ -x /usr/bin/curl ] || fail 'curl is required for local health checks.'
+  [ -x /usr/bin/python3 ] || fail 'Python 3 is required for local protocol and health checks.'
+  getent passwd "$USER_NAME" >/dev/null || fail "The $USER_NAME account is missing."
+  [ "$(loginctl show-user "$USER_NAME" --property=Linger --value 2>/dev/null || true)" = yes ] \
+    || fail "Enable lingering for $USER_NAME so user services survive logout and reboot."
+  owner_systemctl show-environment >/dev/null 2>&1 \
+    || fail "The $USER_NAME systemd user manager is unavailable."
   available_kib=$(df -Pk "$HOME_DIR" | awk 'NR == 2 {print $4}')
   [ -n "$available_kib" ] && [ "$available_kib" -ge 8388608 ] || fail 'At least 8 GiB of free space is required for the fresh images and app data.'
-  [ -x "$HOME_DIR/.local/bin/opencode" ] || fail 'Install the native OpenCode CLI in ~/.local/bin first.'
-  [ -x "$HOME_DIR/.local/bin/codex" ] || fail 'Codex CLI is missing; install it through the official Codex instructions first.'
-  [ -x /usr/lib/systemd/system-generators/podman-system-generator ] || fail 'Podman Quadlet generator is unavailable.'
+  if [ "$ACTION" != prepare ]; then
+    for unit in dsh.service opencode-web.service; do
+      unit_file="$ROOT/deploy/units/$unit"
+      [ -f "$unit_file" ] || fail "Missing unit template: $unit_file"
+    done
+  fi
+}
+
+check_owner_tooling() {
+  as_owner test -x "$HOME_DIR/.local/bin/opencode" || fail 'Install the native OpenCode CLI in ~/.local/bin first.'
+  as_owner test -x "$HOME_DIR/.local/bin/codex" || fail 'Codex CLI is missing; install it through the official Codex instructions first.'
+  command -v npm >/dev/null || fail 'npm is required to install DSH and ACP.'
   node_major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null) || fail 'Node.js is unavailable.'
   [ "$node_major" = 24 ] || fail 'Use the verified Node.js 24 runtime; the DSH adapter declares support for Node 22.19+ or 24+.'
-  cgroups=$(podman info --format '{{.Host.CgroupsVersion}}' 2>/dev/null) || fail 'Rootless Podman information is unavailable.'
-  [ "$cgroups" = v2 ] || fail "Rootless Podman requires cgroup v2 (reported: $cgroups)."
-  rootless=$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null) || fail 'Rootless Podman status is unavailable.'
-  [ "$rootless" = true ] || fail 'Podman is not running rootless under huou07.'
-  runtime_dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-  [ -d "$runtime_dir" ] || fail 'The huou07 systemd runtime directory is unavailable.'
-  systemctl --user show-environment >/dev/null 2>&1 || fail 'The huou07 systemd user manager is unavailable.'
-  linger=$(loginctl show-user "$USER_NAME" --property=Linger --value 2>/dev/null || true)
-  [ "$linger" = yes ] || fail 'Enable lingering for huou07 so user services survive logout and reboot.'
 }
 
 check_clean_inputs() {
   # The existing owner OpenCode and Codex installations are deliberately reused.
-  # Refuse application-name collisions in huou07's rootless Podman store.
-  for name in huou07-litellm huou07-litellm-db huou07-litellm-proxy huou07-omniroute huou07-omniroute-redis; do
-    if podman container exists "$name" >/dev/null 2>&1; then
-      fail "A rootless Podman container already uses the new app name '$name'; inspect it before continuing."
-    else
-      result=$?
-      [ "$result" -eq 1 ] || fail 'Could not verify rootless Podman container names.'
+  # Refuse container-name collisions in Kiri before anything is installed.
+  for name in huou07-litellm-db huou07-litellm-proxy huou07-omniroute huou07-omniroute-redis; do
+    if kiri container inspect "$name" >/dev/null 2>&1; then
+      fail "A Kiri container already uses the new app name '$name'; inspect it before continuing."
     fi
   done
-  for name in huou07-litellm-postgres huou07-omniroute-redis huou07-omniroute-data; do
-    if podman volume exists "$name" >/dev/null 2>&1; then
-      fail "A rootless Podman volume already uses the new app name '$name'; inspect it before continuing."
-    else
-      result=$?
-      [ "$result" -eq 1 ] || fail 'Could not verify rootless Podman volume names.'
-    fi
-  done
-  for name in huou07-litellm huou07-omniroute; do
-    if podman pod exists "$name" >/dev/null 2>&1; then
-      fail "A rootless Podman pod already uses the new app name '$name'; inspect it before continuing."
-    else
-      result=$?
-      [ "$result" -eq 1 ] || fail 'Could not verify rootless Podman pod names.'
-    fi
-  done
-  for path in "$HOME_DIR/.config" "$HOME_DIR/.local" "$HOME_DIR/.local/lib/node_modules" "$HOME_DIR/.local/bin" \
-    "$HOME_DIR/.local/share" "$HOME_DIR/.dsh" "$HOME_DIR/.dsh/profiles" \
-    "$APP_CONFIG" "$APP_DATA" "$LITELLM_CONFIG" "$OMNIROUTE_CONFIG" "$USER_UNITS" "$QUADLETS" \
-    "$HOME_DIR/.dsh/profiles/web" "$APP_DATA/dsh-dashboard-launcher.py" "$READY_FILE"; do
+  for path in "$APP_CONFIG" "$APP_DATA" "$LITELLM_CONFIG" "$OMNIROUTE_CONFIG" "$USER_UNITS"; do
     [ ! -L "$path" ] || fail "Refusing a symlinked application path: $path"
   done
-  for file in "$USER_UNITS/dsh.service" "$USER_UNITS/opencode-web.service" \
-    "$QUADLETS/litellm.pod" "$QUADLETS/litellm-postgres.volume" "$QUADLETS/litellm-db.container" "$QUADLETS/litellm.container" \
-    "$QUADLETS/omniroute.pod" "$QUADLETS/omniroute-redis.volume" "$QUADLETS/omniroute-redis.container" "$QUADLETS/omniroute.container"; do
+  for file in "$USER_UNITS/dsh.service" "$USER_UNITS/opencode-web.service"; do
     [ ! -L "$file" ] || fail "Refusing a symlinked app unit path: $file"
   done
 }
@@ -103,17 +114,17 @@ check_package_version() {
 }
 
 install_cli_packages() {
-  mkdir -p "$HOME_DIR/.local/lib/node_modules" "$HOME_DIR/.local/bin" "$TOOLS_DIR"
+  as_owner mkdir -p "$HOME_DIR/.local/lib/node_modules" "$HOME_DIR/.local/bin" "$TOOLS_DIR"
   check_package_version "$HOME_DIR/.local/lib/node_modules/@deepseek-ai/dsh" "$DSH_VERSION" 'DeepSeek Harness'
   check_package_version "$HOME_DIR/.local/lib/node_modules/@agentclientprotocol/codex-acp" "$ACP_VERSION" 'Codex ACP'
   if [ ! -f "$HOME_DIR/.local/lib/node_modules/@deepseek-ai/dsh/package.json" ] || \
      [ ! -f "$HOME_DIR/.local/lib/node_modules/@agentclientprotocol/codex-acp/package.json" ]; then
-    npm install --global --prefix "$HOME_DIR/.local" --no-audit --no-fund \
+    as_owner npm install --global --prefix "$HOME_DIR/.local" --no-audit --no-fund \
       --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,@google/genai,protobufjs \
       "@deepseek-ai/dsh@$DSH_VERSION" "@agentclientprotocol/codex-acp@$ACP_VERSION"
   fi
   # npm 11 otherwise skips these pinned dependencies' native/helper install scripts.
-  npm rebuild --global --prefix "$HOME_DIR/.local" --no-audit --no-fund \
+  as_owner npm rebuild --global --prefix "$HOME_DIR/.local" --no-audit --no-fund \
     --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,@google/genai,protobufjs \
     @deepseek-ai/dsh-subprocess-local koffi node-pty @google/genai protobufjs
 
@@ -122,32 +133,36 @@ install_cli_packages() {
     actual=$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$pnpm_pkg")
     [ "$actual" = "$PNPM_VERSION" ] || fail "The playground's scoped pnpm runtime is $actual, expected $PNPM_VERSION."
   else
-    npm install --prefix "$TOOLS_DIR" --no-audit --no-fund "pnpm@$PNPM_VERSION"
+    as_owner npm install --prefix "$TOOLS_DIR" --no-audit --no-fund "pnpm@$PNPM_VERSION"
   fi
-  PATH="$TOOLS_DIR/node_modules/.bin:$HOME_DIR/.local/bin:$PATH"
-  export PATH
-  [ "$("$HOME_DIR/.local/bin/dsh" --version 2>/dev/null)" = "$DSH_VERSION" ] || fail 'Installed DSH version did not match the pinned release.'
-  "$HOME_DIR/.local/bin/codex-acp" --version >/dev/null
-  [ "$(pnpm --version)" = "$PNPM_VERSION" ] || fail 'The scoped pnpm runtime did not start at its pinned version.'
+  as_owner env "PATH=$TOOLS_DIR/node_modules/.bin:$HOME_DIR/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+    "$HOME_DIR/.local/bin/dsh" --version >/dev/null 2>&1 || true
+  version=$(as_owner "$HOME_DIR/.local/bin/dsh" --version 2>/dev/null || true)
+  [ "$version" = "$DSH_VERSION" ] || fail 'Installed DSH version did not match the pinned release.'
+  as_owner "$HOME_DIR/.local/bin/codex-acp" --version >/dev/null
+  pnpm_version=$(as_owner env "PATH=$TOOLS_DIR/node_modules/.bin:$HOME_DIR/.local/bin:/usr/local/bin:/usr/bin:/bin" pnpm --version 2>/dev/null || true)
+  [ "$pnpm_version" = "$PNPM_VERSION" ] || fail 'The scoped pnpm runtime did not start at its pinned version.'
 
-  export HOME="$HOME_DIR" DSH_HOME="$HOME_DIR/.dsh" CODEX_HOME="$HOME_DIR/.codex"
-  profile="$DSH_HOME/profiles/web/package.json"
+  profile="$HOME_DIR/.dsh/profiles/web/package.json"
   if [ -f "$profile" ]; then
     installed=$(node -e 'const p=require(process.argv[1]); process.stdout.write((p.dependencies||{})["@zaimokuza/dsh-acp-adapter"]||"")' "$profile")
     [ "$installed" = "$ADAPTER_VERSION" ] || fail "The existing DSH Web profile has a different ACP adapter spec ('$installed')."
   else
-    "$HOME_DIR/.local/bin/dsh" plugin --profile web add "@zaimokuza/dsh-acp-adapter@$ADAPTER_VERSION"
+    as_owner env "DSH_HOME=$HOME_DIR/.dsh" "CODEX_HOME=$HOME_DIR/.codex" \
+      "$HOME_DIR/.local/bin/dsh" plugin --profile web add "@zaimokuza/dsh-acp-adapter@$ADAPTER_VERSION"
   fi
-  node - "$DSH_HOME/profiles/web/node_modules/@zaimokuza/dsh-acp-adapter/package.json" "$ADAPTER_VERSION" <<'NODE'
+  node - "$HOME_DIR/.dsh/profiles/web/node_modules/@zaimokuza/dsh-acp-adapter/package.json" "$ADAPTER_VERSION" <<'NODE'
 const fs = require("node:fs");
 const actual = JSON.parse(fs.readFileSync(process.argv[2], "utf8")).version;
 if (actual !== process.argv[3]) process.exit(1);
 NODE
-  "$HOME_DIR/.local/bin/dsh" --profile web --dump-config >/dev/null 2>&1 || fail 'DSH Web profile could not load its pinned plugin composition.'
+  as_owner env "DSH_HOME=$HOME_DIR/.dsh" "CODEX_HOME=$HOME_DIR/.codex" \
+    "$HOME_DIR/.local/bin/dsh" --profile web --dump-config >/dev/null 2>&1 \
+    || fail 'DSH Web profile could not load its pinned plugin composition.'
 }
 
 check_acp_initialize() {
-  python3 - "$HOME_DIR/.local/bin/codex-acp" "$HOME_DIR/.local/bin/opencode" <<'PY'
+  as_owner python3 - "$HOME_DIR/.local/bin/codex-acp" "$HOME_DIR/.local/bin/opencode" <<'PY'
 import json, select, subprocess, sys, time
 request = json.dumps({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"huou07-readiness","version":"1"}}}) + "\n"
 agents = (([sys.argv[1]], "Codex ACP"), ([sys.argv[2], "acp"], "OpenCode ACP"))
@@ -199,8 +214,8 @@ PY
 }
 
 ensure_config_files() {
-  mkdir -p "$APP_CONFIG" "$LITELLM_CONFIG" "$OMNIROUTE_CONFIG" "$APP_DATA" "$HOME_DIR/Projects"
-  chmod 0700 "$APP_CONFIG" "$LITELLM_CONFIG" "$OMNIROUTE_CONFIG" "$APP_DATA"
+  as_owner mkdir -p "$APP_CONFIG" "$LITELLM_CONFIG" "$OMNIROUTE_CONFIG" "$APP_DATA"
+  as_owner chmod 0700 "$APP_CONFIG" "$LITELLM_CONFIG" "$OMNIROUTE_CONFIG" "$APP_DATA"
   if [ ! -f "$APP_CONFIG/opencode-web.env" ]; then
     pass=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
     write_secret_file "$APP_CONFIG/opencode-web.env" "OPENCODE_SERVER_USERNAME=opencode" "OPENCODE_SERVER_PASSWORD=$pass"
@@ -234,92 +249,75 @@ ensure_config_files() {
     unset password jwt api_key_secret ws_secret
   fi
   if [ ! -f "$LITELLM_CONFIG/config.yaml" ]; then
-    umask 077
-    printf 'model_list: []\n' > "$LITELLM_CONFIG/config.yaml"
-    chmod 0600 "$LITELLM_CONFIG/config.yaml"
+    as_owner sh -c "umask 077; printf 'model_list: []\n' > '$LITELLM_CONFIG/config.yaml'; chmod 0600 '$LITELLM_CONFIG/config.yaml'"
   fi
+  # Kiri containers run as 1000:1000, so the owner must own the data directories.
+  for dir in /var/lib/kiri-apps/litellm-postgres /var/lib/kiri-apps/omniroute /var/lib/kiri-apps/omniroute-redis; do
+    install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$dir"
+  done
   for file in "$APP_CONFIG/opencode-web.env" "$LITELLM_CONFIG/postgres.env" "$LITELLM_CONFIG/litellm.env" "$OMNIROUTE_CONFIG/omniroute.env"; do
     [ -f "$file" ] && [ ! -L "$file" ] || fail "Required application configuration is missing or symlinked: $file"
     [ "$(stat -c '%a' "$file")" = 600 ] || fail "Secret file must have mode 0600: $file"
+    [ "$(stat -c '%U' "$file")" = "$USER_NAME" ] || fail "Secret file must belong to $USER_NAME: $file"
   done
 }
 
 write_secret_file() {
   target=$1
   shift
-  umask 077
   tmp="$target.tmp.$$"
+  umask 077
   ( set -C; printf '%s\n' "$@" > "$tmp" )
   chmod 0600 "$tmp"
+  chown "$USER_NAME:$USER_NAME" "$tmp"
   mv "$tmp" "$target"
 }
 
-install_unit_files() {
-  mkdir -p "$USER_UNITS" "$QUADLETS"
-  install_or_verify() {
-    source=$1
-    target=$2
+install_owner_units() {
+  as_owner mkdir -p "$USER_UNITS"
+  for unit in $OWNER_UNITS; do
+    source="$ROOT/deploy/units/$unit"
+    target="$USER_UNITS/$unit"
+    [ -f "$source" ] || fail "Missing unit template: $source"
     if [ -e "$target" ]; then
       [ -f "$target" ] && [ ! -L "$target" ] || fail "Existing application file is not a regular file: $target"
       if ! cmp -s "$source" "$target"; then
-        install -m 0644 "$source" "$target"
+        as_owner install -m 0644 "$source" "$target"
       fi
     else
-      install -m 0644 "$source" "$target"
+      as_owner install -m 0644 "$source" "$target"
     fi
-  }
-  install_or_verify "$ROOT/deploy/dsh-dashboard-launcher.py" "$APP_DATA/dsh-dashboard-launcher.py"
-  for pair in \
-    "deploy/user/dsh.service:$USER_UNITS/dsh.service" \
-    "deploy/user/opencode-web.service:$USER_UNITS/opencode-web.service" \
-    "deploy/user/litellm.pod:$QUADLETS/litellm.pod" \
-    "deploy/user/litellm-postgres.volume:$QUADLETS/litellm-postgres.volume" \
-    "deploy/user/litellm-db.container:$QUADLETS/litellm-db.container" \
-    "deploy/user/litellm.container:$QUADLETS/litellm.container" \
-    "deploy/user/omniroute.pod:$QUADLETS/omniroute.pod" \
-    "deploy/user/omniroute-redis.volume:$QUADLETS/omniroute-redis.volume" \
-    "deploy/user/omniroute-redis.container:$QUADLETS/omniroute-redis.container" \
-    "deploy/user/omniroute.container:$QUADLETS/omniroute.container"; do
-    source=${pair%%:*}
-    target=${pair#*:}
-    install_or_verify "$ROOT/$source" "$target"
   done
 }
 
-validate_quadlets() {
-  temp=$(mktemp -d "$APP_DATA/quadlet-check.XXXXXX")
-  trap 'rm -rf "$temp"' EXIT HUP INT TERM
-  cp "$QUADLETS"/*.pod "$QUADLETS"/*.volume "$QUADLETS"/*.container "$temp/"
-  if ! QUADLET_UNIT_DIRS="$temp" /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun >"$temp/output" 2>&1; then
-    sed -n '/error\|failed\|Error\|Failed/p' "$temp/output" >&2
-    fail 'Podman Quadlet generation failed before cutover.'
-  fi
-  for unit in litellm-pod.service litellm-postgres-volume.service litellm-db.service litellm.service \
-    omniroute-pod.service omniroute-redis-volume.service omniroute-redis.service omniroute.service; do
-    grep -q -- "---$unit---" "$temp/output" || fail "Quadlet generator did not produce $unit."
+install_kiri_units() {
+  for unit in $KIRI_UNITS; do
+    source="$ROOT/deploy/kiri/$unit.service"
+    target="$SYSTEM_UNITS/$unit.service"
+    [ -f "$source" ] || fail "Missing Kiri unit template: $source"
+    if [ -e "$target" ]; then
+      # Refuse to adopt an unrelated unit, but accept our own from an earlier run.
+      grep -Fqx "$(sed -n '2p' "$source")" "$target" \
+        || fail "An unrelated unit already exists at $target; refusing to replace it."
+    fi
+    install -o root -g root -m 0644 "$source" "$target"
+    systemd-analyze verify "$target" 2>/dev/null || fail "Unit verification failed: $target"
   done
-  if grep -Eiq 'error loading|failed to parse|invalid quadlet|unknown key' "$temp/output"; then
-    sed -n '/error\|failed\|Error\|Failed/p' "$temp/output" >&2
-    fail 'Podman Quadlet parser reported an invalid unit.'
-  fi
-  trap - EXIT HUP INT TERM
-  rm -rf "$temp"
-  printf 'Podman 5.4 Quadlet generation passed for all eight units.\n'
 }
 
 pull_images() {
   for image in "$LITELLM_IMAGE" "$POSTGRES_IMAGE" "$OMNIROUTE_IMAGE" "$REDIS_IMAGE"; do
-    if ! podman image exists "$image"; then
-      podman pull "$image"
-    else
+    if kiri image inspect "$image" >/dev/null 2>&1; then
       printf 'Image ready: %s\n' "$image"
+    else
+      kiri pull "$image"
     fi
   done
 }
 
 write_readiness_marker() {
   commit=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || printf unknown)
-  python3 - "$READY_FILE" "$commit" "$DSH_VERSION" "$ACP_VERSION" "$ADAPTER_VERSION" "$LITELLM_IMAGE" "$OMNIROUTE_IMAGE" <<'PY'
+  as_owner python3 - "$READY_FILE" "$commit" "$DSH_VERSION" "$ACP_VERSION" "$ADAPTER_VERSION" "$LITELLM_IMAGE" "$OMNIROUTE_IMAGE" <<'PY'
 import json, os, sys, tempfile
 path, commit, dsh, codex_acp, adapter, litellm, omniroute = sys.argv[1:]
 data = {"commit": commit, "dsh": dsh, "codex_acp": codex_acp, "adapter": adapter, "litellm_image": litellm, "omniroute_image": omniroute}
@@ -339,15 +337,14 @@ PY
 
 prepare() {
   check_identity
+  check_owner_tooling
   check_clean_inputs
-  mkdir -p "$APP_DATA" "$HOME_DIR/Projects"
-  export HOME="$HOME_DIR" DSH_HOME="$HOME_DIR/.dsh" CODEX_HOME="$HOME_DIR/.codex"
-  if login_status=$("$HOME_DIR/.local/bin/codex" login status 2>&1) && printf '%s' "$login_status" | grep -qi 'logged in using chatgpt'; then
+  if login_status=$(as_owner "$HOME_DIR/.local/bin/codex" login status 2>&1) && printf '%s' "$login_status" | grep -qi 'logged in using chatgpt'; then
     printf 'Native Codex ChatGPT login detected (credentials hidden).\n'
   else
     printf 'OWNER_LOGIN_REQUIRED: native Codex CLI is not signed in.\n'
   fi
-  if "$HOME_DIR/.local/bin/opencode" auth list >/dev/null 2>&1; then
+  if as_owner "$HOME_DIR/.local/bin/opencode" auth list >/dev/null 2>&1; then
     printf 'Native OpenCode authentication state is readable by its CLI (values hidden).\n'
   else
     printf 'OWNER_LOGIN_REQUIRED: OpenCode provider sign-in may be needed.\n'
@@ -355,18 +352,16 @@ prepare() {
   install_cli_packages
   check_acp_initialize
   ensure_config_files
-  install_unit_files
-  validate_quadlets
   pull_images
   python3 "$ROOT/deploy/check-user-app-runtime.py"
   write_readiness_marker
-  printf 'READY: packages, ACP initialize, owner config, Quadlets, images, and fresh container UI/persistence checks passed. Legacy services were not stopped.\n'
+  printf 'READY: packages, ACP initialize, owner config, images, and fresh container UI/persistence checks passed. Running services were not stopped.\n'
 }
 
 check_readiness_marker() {
   [ -f "$READY_FILE" ] && [ ! -L "$READY_FILE" ] || fail 'Readiness marker missing; run prepare from this checkout before activation.'
   commit=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || printf unknown)
-  python3 - "$READY_FILE" "$commit" "$DSH_VERSION" "$ACP_VERSION" "$ADAPTER_VERSION" "$LITELLM_IMAGE" "$OMNIROUTE_IMAGE" <<'PY'
+  as_owner python3 - "$READY_FILE" "$commit" "$DSH_VERSION" "$ACP_VERSION" "$ADAPTER_VERSION" "$LITELLM_IMAGE" "$OMNIROUTE_IMAGE" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
 expected = dict(zip(("commit", "dsh", "codex_acp", "adapter", "litellm_image", "omniroute_image"), sys.argv[2:]))
@@ -376,7 +371,7 @@ if data != expected:
 PY
   [ -f "$HOME_DIR/.local/bin/dsh" ] && [ -f "$HOME_DIR/.local/bin/codex-acp" ] || fail 'Prepared CLI packages are missing.'
   for image in "$LITELLM_IMAGE" "$POSTGRES_IMAGE" "$OMNIROUTE_IMAGE" "$REDIS_IMAGE"; do
-    podman image exists "$image" || fail "Prepared container image is missing: $image"
+    kiri image inspect "$image" >/dev/null 2>&1 || fail "Prepared container image is missing: $image"
   done
   for file in "$APP_CONFIG/opencode-web.env" "$LITELLM_CONFIG/postgres.env" "$LITELLM_CONFIG/litellm.env" "$OMNIROUTE_CONFIG/omniroute.env"; do
     [ -f "$file" ] && [ ! -L "$file" ] || fail "Prepared application configuration is missing: $file"
@@ -403,74 +398,67 @@ activate() {
   check_identity
   check_readiness_marker
   ports_free
-  systemctl --user daemon-reload
-  systemctl --user enable --now dsh.service opencode-web.service
-  # Quadlet's generator applies [Install] on reload; generated units cannot be enabled directly.
-  systemctl --user start litellm.service omniroute.service
+  install_owner_units
+  install_kiri_units
+  systemctl daemon-reload
+  owner_systemctl daemon-reload
+  # Kiri's units are ordinary system units, so they start like any other.
+  systemctl enable kiri-litellm-db.service kiri-litellm-proxy.service kiri-omniroute-redis.service \
+    kiri-omniroute.service kiri-wg-easy.service
+  systemctl start kiri-litellm-db.service kiri-omniroute-redis.service
+  systemctl start kiri-litellm-proxy.service kiri-omniroute.service
+  systemctl start kiri-wg-easy.service
+  owner_systemctl enable --now dsh.service opencode-web.service
   status
 }
 
 wait_for_http() {
-  python3 "$ROOT/deploy/check-user-app-health.py" \
+  # The real OpenCode listens on 4097. Port 4096 is the helper's authenticated
+  # forward, which needs an owner session rather than the app login, so a plain
+  # readiness probe must ask 4097 directly.
+  as_owner python3 "$ROOT/deploy/check-user-app-health.py" \
     --opencode-env "$APP_CONFIG/opencode-web.env" \
-    --dsh-token-file /run/huou07-dsh-link/url
+    --opencode-url "http://127.0.0.1:4097/global/health" \
+    --dsh-token-file "$APP_DATA/run/dsh-url" \
+    --litellm-url "http://127.0.0.1:4000/health/liveliness" \
+    --omniroute-url "http://127.0.0.1:20128/api/health"
 }
 
 status() {
   check_identity
-  for unit in dsh.service opencode-web.service litellm-pod.service litellm-postgres-volume.service litellm-db.service litellm.service \
-    omniroute-pod.service omniroute-redis-volume.service omniroute-redis.service omniroute.service; do
-    systemctl --user is-active --quiet "$unit" || fail "User service is not active: $unit"
+  for unit in $KIRI_UNITS; do
+    systemctl is-active --quiet "$unit.service" || fail "System service is not active: $unit.service"
+  done
+  for unit in $OWNER_UNITS; do
+    owner_systemctl is-active --quiet "$unit" || fail "User service is not active: $unit"
   done
   wait_for_http
-  printf 'All new application units and local health checks passed.\n'
+  printf 'All application units and local health checks passed.\n'
 }
 
 deactivate() {
   check_identity
-  systemctl --user show-environment >/dev/null 2>&1 || fail 'The huou07 systemd user manager is unavailable.'
-  hold="$APP_DATA/rollback/containers-systemd"
+  hold="$APP_DATA/rollback/kiri-units"
   [ ! -e "$hold" ] && [ ! -L "$hold" ] || fail "Rollback holding path already exists: $hold"
-  for unit in dsh.service opencode-web.service litellm.service litellm-db.service litellm-postgres-volume.service \
-    litellm-pod.service omniroute.service omniroute-redis.service omniroute-redis-volume.service omniroute-pod.service; do
-    state=$(systemctl --user show --property=LoadState --property=ActiveState --value "$unit") || fail "Could not inspect user unit: $unit"
-    load_state=$(printf '%s\n' "$state" | sed -n '1p')
-    active_state=$(printf '%s\n' "$state" | sed -n '2p')
-    if [ "$load_state" = not-found ] && [ "$active_state" = inactive ]; then
-      continue
-    fi
-    [ "$load_state" = loaded ] || fail "Unexpected load state for $unit: $load_state"
-    systemctl --user stop "$unit" || fail "Could not stop fresh application unit: $unit"
-    systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
-    state=$(systemctl --user show --property=LoadState --property=ActiveState --value "$unit") || fail "Could not verify stopped unit: $unit"
-    [ "$(printf '%s\n' "$state" | sed -n '1p')" = loaded ] && \
-      [ "$(printf '%s\n' "$state" | sed -n '2p')" = inactive ] || fail "Fresh application unit is not confirmed inactive: $unit"
+  for unit in kiri-wg-easy kiri-omniroute kiri-omniroute-redis kiri-litellm-proxy kiri-litellm-db; do
+    state=$(systemctl show --property=LoadState --value "$unit.service") || fail "Could not inspect unit: $unit.service"
+    [ "$state" = not-found ] && continue
+    systemctl stop "$unit.service" || fail "Could not stop: $unit.service"
+    systemctl disable "$unit.service" >/dev/null 2>&1 || true
   done
-  for name in huou07-litellm-db huou07-litellm-proxy huou07-omniroute huou07-omniroute-redis; do
-    if podman container exists "$name"; then
-      running=$(podman inspect --format '{{.State.Running}}' "$name") || fail "Could not inspect container: $name"
-      [ "$running" = false ] || fail "Fresh application container is still running: $name"
-    else
-      result=$?
-      [ "$result" -eq 1 ] || fail "Could not verify container state: $name"
-    fi
+  for unit in $OWNER_UNITS; do
+    state=$(owner_systemctl show --property=LoadState --value "$unit") || fail "Could not inspect user unit: $unit"
+    [ "$state" = not-found ] && continue
+    owner_systemctl stop "$unit" || fail "Could not stop user unit: $unit"
+    owner_systemctl disable "$unit" >/dev/null 2>&1 || true
   done
-  for file in "$QUADLETS"/litellm.pod "$QUADLETS"/litellm-postgres.volume "$QUADLETS"/litellm-db.container \
-    "$QUADLETS"/litellm.container "$QUADLETS"/omniroute.pod "$QUADLETS"/omniroute-redis.volume \
-    "$QUADLETS"/omniroute-redis.container "$QUADLETS"/omniroute.container; do
-    [ ! -L "$file" ] || fail "Refusing to move a symlinked Quadlet: $file"
-    [ ! -e "$file" ] || [ -f "$file" ] || fail "Quadlet is not a regular file: $file"
-  done
-  systemctl --user disable dsh.service opencode-web.service >/dev/null || fail 'Could not disable fresh Web services.'
   mkdir -m 0700 -p "$hold"
-  for file in "$QUADLETS"/litellm.pod "$QUADLETS"/litellm-postgres.volume "$QUADLETS"/litellm-db.container \
-    "$QUADLETS"/litellm.container "$QUADLETS"/omniroute.pod "$QUADLETS"/omniroute-redis.volume \
-    "$QUADLETS"/omniroute-redis.container "$QUADLETS"/omniroute.container; do
-    [ ! -e "$file" ] || mv -- "$file" "$hold/"
+  for unit in $KIRI_UNITS; do
+    target="$SYSTEM_UNITS/$unit.service"
+    [ ! -e "$target" ] || mv -- "$target" "$hold/"
   done
-  systemctl --user daemon-reload
-  printf 'Fresh applications are stopped. Their Quadlets are held at %s; application data remains intact.\n' "$hold"
-  printf 'The previous system units can now be restored by the owner.\n'
+  systemctl daemon-reload
+  printf 'Applications are stopped. Their Kiri units are held at %s; application data remains intact.\n' "$hold"
 }
 
 case "$ACTION" in
