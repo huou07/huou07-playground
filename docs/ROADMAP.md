@@ -26,10 +26,16 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
    `deploy/harness-workers/`, `deploy/package/workers.py`, and the worker tests.
    The `worker dsh|opencode --web` harness launcher survives with its cleared
    environment and redacted output. Docs were rewritten to remove isolation claims.
-3. **Narrow password-required sudo — planned.** Replace
-   `/etc/sudoers.d/an3-codex-huou07` (`huou07 ALL=(ALL:ALL) NOPASSWD: ALL`) with
-   password-required rules limited to the commands the product and deploy scripts
-   actually run, and reconcile `deploy/install-single-user.sh`'s `sudo -n` calls.
+3. **Owner sudo policy — declined by the owner, reverted.** The audit had
+   planned to replace `/etc/sudoers.d/an3-codex-huou07`
+   (`huou07 ALL=(ALL:ALL) NOPASSWD: ALL`) with narrow password-required rules.
+   The owner declined: this host exists so unattended agents can administer it,
+   and a password prompt removes that ability. The stanza was removed on
+   2026-11-24 and restored from backup the same day at the owner's request.
+   `deploy/install-single-user.sh` keeps the `sudo -v` change, so the installer
+   works under either policy. Treat the standing `NOPASSWD: ALL` as accepted
+   residual risk, not an open finding; the real privilege boundary to fix is the
+   `docker` group membership (item 4).
 4. **Container runtime migration — planned, needs owner confirmation.** Kiri
    (`libracoder/kiri`) is a third-party runtime shipped as a `.deb` from
    runkiri.com; it is not packaged in Debian, so installing it adds a third-party
