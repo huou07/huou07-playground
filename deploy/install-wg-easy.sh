@@ -9,12 +9,20 @@ STATUS_TIMER=huou07-playground-wg-status.timer
 SOURCE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 IMAGE=ghcr.io/wg-easy/wg-easy@sha256:6b89677a396dc2831d3b5b74d720d6d50c38fd2cbe9071bc8419453f236a94b3
 KIRI_SOCKET=/run/kiri/docker.sock
+KIRI_DOCKER=/usr/libexec/kiri/docker
+
+# Kiri's own CLI wrapper sets DOCKER_HOST when neither DOCKER_HOST nor
+# DOCKER_CONTEXT is present; pass it explicitly so the intent is visible and the
+# script never depends on /usr/bin/docker, which belongs to docker-ce-cli.
+kiri() {
+  DOCKER_HOST="unix://$KIRI_SOCKET" "$KIRI_DOCKER" "$@"
+}
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "Run this installer as root (for example: sudo ./deploy/install-wg-easy.sh)." >&2
   exit 1
 fi
-if [ ! -S "$KIRI_SOCKET" ] || [ ! -x /usr/bin/docker ] || [ ! -x /usr/bin/wg ] || [ ! -x /usr/sbin/modprobe ] || [ ! -x /usr/bin/systemctl ] || [ ! -d /run/systemd/system ]; then
+if [ ! -S "$KIRI_SOCKET" ] || [ ! -x "$KIRI_DOCKER" ] || [ ! -x /usr/bin/wg ] || [ ! -x /usr/sbin/modprobe ] || [ ! -x /usr/bin/systemctl ] || [ ! -d /run/systemd/system ]; then
   echo "A running systemd installation with the Kiri socket (/run/kiri/docker.sock) and wireguard-tools is required." >&2
   exit 1
 fi
@@ -50,8 +58,8 @@ if [ -e /etc/systemd/system/huou07-wg-easy.service ]; then
   systemctl disable --now huou07-wg-easy.service >/dev/null 2>&1 || true
 fi
 
-if ! DOCKER_HOST="unix://$KIRI_SOCKET" /usr/bin/docker image inspect "$IMAGE" >/dev/null 2>&1; then
-  DOCKER_HOST="unix://$KIRI_SOCKET" /usr/bin/docker pull "$IMAGE"
+if ! kiri image inspect "$IMAGE" >/dev/null 2>&1; then
+  kiri pull "$IMAGE"
 fi
 
 systemctl daemon-reload

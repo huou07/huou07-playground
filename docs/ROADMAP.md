@@ -122,12 +122,44 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
      (`huou07-playground-helper.service`, `dsh.service`, `opencode-web.service`,
      plus the six `kiri-*` units) and the Kiri socket, instead of the retired
      `h07p-*` units and the deleted worker accounts.
-   - Not done, and deliberately so: no package purge. `docker-ce*`,
-     `containerd.io`, `podman` and `buildah` are still installed but disabled.
-     `passt`, `slirp4netns` and `libslirp0` must NOT be removed — `qemu-system-x86`
-     and `libvirt-daemon-driver-qemu` depend on them. If Docker is ever purged,
-     run `dpkg-reconfigure kiri` afterwards so `/usr/bin/docker` becomes Kiri's
-     alternatives link; until then the units no longer care either way.
+   - **Packages purged 2026-11-25.** Owner scope (`m04502`): remove the old
+     runtime packages, the old data and the backup. `apt-get purge` removed
+     `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`,
+     `docker-compose-plugin`, `docker-ce-rootless-extras`, `podman`, `buildah`
+     (607 MB), then `apt-get autoremove` took their leaves. `passt`,
+     `slirp4netns` and `libslirp0` were checked first: `passt` and `libslirp0`
+     stay because `qemu-system-x86` and `libvirt-daemon-driver-qemu` need them;
+     `slirp4netns` had no remaining reverse dependency and went with the rest.
+     `virsh version` still reports QEMU 10.0.13 afterwards.
+   - **`/usr/bin/docker` no longer exists, and nothing needs it.** The
+     `kiri.postinst` alternative is only created when the slot is free, and the
+     purge of `docker-ce-cli` left it empty, so `/usr/bin/docker` is simply
+     absent (`update-alternatives: error: no alternatives for docker`). All five
+     `kiri-*.service` units were restarted afterwards and came back green, which
+     is the point of having moved them to `/usr/libexec/kiri/docker` first.
+   - Removed old runtime data: `/var/lib/docker` (1.4 GB, 18 volumes, 14 of them
+     `homeserver_*` leftovers), `/var/lib/containers` (221 MB),
+     `~/.local/share/containers` (3.7 GB of rootless-Podman storage whose three
+     volumes were only rollback copies of data live in `/var/lib/kiri-apps`),
+     plus `/etc/docker`, `/etc/containers` and the archived Quadlet directory.
+     Verified first that no Kiri container, systemd unit or dpkg package
+     referenced any of those paths.
+   - **Group `docker` (gid 987) deleted.** It had no members and owned no files
+     on the whole filesystem (`find / -xdev -gid 987` → 0 hits). `kiri` (gid 985)
+     stays, because it owns the Kiri socket.
+   - **Pre-migration backups deleted** at the owner's direction:
+     `~/.local/share/huou07-playground/root-backup.tar.gz` (152 MB, 1430 entries,
+     the 2026-11-02 cutover snapshot) and the four `backups/` directories.
+     Recorded before deleting: that tarball was the only remaining copy of
+     `/etc/huou07-playground/opencode-proxy.env`, `native-network.env`,
+     `wg-private-web-access.ports` and `opencode-web.unit.sha256`. No live unit,
+     installer or test referenced any of them, and the OpenCode app-login handoff
+     on 14096 works without them (it answers 401 on app auth alone). Losing them
+     means those historical settings can no longer be recovered — a documented
+     decision, not an accident.
+   - Nine superseded release directories under
+     `~/.local/lib/huou07-playground/releases/` were removed, leaving only the
+     running `20261125-012503`.
 
 ## Quality-system reconciliation and documentation gate — implemented, 2026-10-17
 
