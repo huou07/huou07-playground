@@ -712,6 +712,10 @@ IPv6 is delegated and inbound-reachable, so the endpoint moved to it:
   WireGuard.app tunnel, because macOS recreates the data-protection keychain at
   boot and the app's tunnel definition cannot be restored over SSH. It waits for
   an IPv6 default route, brings `wg0` up, and rebuilds after 4 failed pings.
+- `huou07-wg-endpoint.service` rewrites the endpoint wg-easy stores in its own
+  database to the hostname once per boot, so a client config generated after a
+  prefix change does not dial a stale literal address. Its drop-in orders it
+  after `kiri-wg-easy.service`, the unit that actually creates `wg0`.
 
 Both machines were rebooted and the tunnel and services came back unattended:
 Debian `boot-check` reported the AAAA, all units active and

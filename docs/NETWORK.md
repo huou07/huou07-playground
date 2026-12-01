@@ -46,6 +46,16 @@ Consequences that are not obvious from the configuration:
 fast enough to follow a prefix change after a power cut, slow enough not to
 hammer two echo providers and the Cloudflare API.
 
+`deploy/network/install-wg-endpoint.sh` covers the other half: wg-easy bakes the
+endpoint into every client config it generates and keeps that value in its own
+SQLite state, so a config downloaded later would dial whatever address was
+current at install time. `huou07-wg-endpoint.service` rewrites the stored value
+to the hostname once per boot. Its drop-in
+(`10-after-kiri-wg-easy.conf`) orders it after the unit that actually creates
+`wg0`, because rewriting before the interface exists races the container. The
+report mode is read-only; only `--apply` writes, and every write is backed up
+and read back.
+
 ## Client side
 
 The Mac runs a root LaunchDaemon with `wireguard-go` rather than the
