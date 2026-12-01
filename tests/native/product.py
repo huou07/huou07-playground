@@ -52,13 +52,6 @@ def main():
         assert condition, description
         checks += 1
 
-    def demote(user):
-        def apply():
-            os.setgroups([])
-            os.setgid(user.pw_gid)
-            os.setuid(user.pw_uid)
-        return apply
-
     try:
         run("useradd", "--no-create-home", "--shell", "/bin/sh", account)
         created_account = True
@@ -84,8 +77,11 @@ def main():
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         env.update(PORT=str(port), HOST="127.0.0.1", STATIC_DIR=str(Path.cwd() / "web/static"))
-        processes.append(subprocess.Popen([binary], env=env, preexec_fn=demote(service),
-                                          stdout=log, stderr=log))
+        # The dashboard keeps the helper's euid. The control socket answers only uid 0
+        # or the helper's own euid (helper.rs::peer), so a dashboard demoted to the
+        # service account has every control call dropped without a reply and the first
+        # sign-in surfaces as "Invalid owner credentials".
+        processes.append(subprocess.Popen([binary], env=env, stdout=log, stderr=log))
         base = f"http://127.0.0.1:{port}"
         jar = http.cookiejar.CookieJar()
         client = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))

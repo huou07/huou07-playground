@@ -232,18 +232,28 @@ test('failed login retains username, clears password and permits safe retry', as
   await expect(page.locator('#connection-label')).toHaveText('Connected');
 });
 
-test('VPN HTTP API availability supports sign-in and new rule dialogs', async ({ page }) => {
+test('VPN HTTP origin opens owner dialogs without randomUUID and applies nothing', async ({ page }) => {
+  // WireGuard-only access is plain HTTP, where crypto.randomUUID is unavailable.
+  // Every dialog must still open and keep its heading association there; this
+  // used to be covered only through the removed permission rule editor.
   await page.addInitScript(() => Object.defineProperty(Crypto.prototype, 'randomUUID', { value: undefined }));
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
-  await fixture(page, { authenticated: false });
+  const { calls: recorded } = await fixture(page, { authenticated: false });
   await gotoOwner(page, '/#/permissions');
   await signInOwner(page);
-  await page.getByRole('button', { name:'Block', exact:true }).click();
-  const rule=page.getByRole('dialog', { name:'New permission rule' });
-  await rule.getByLabel('Absolute target path').fill('/fixtures/closed-export.log');
-  await rule.getByRole('button', { name:'Save draft rule' }).click();
-  await expect(rule).toHaveCount(0);
-  await expect(page.locator('[aria-label="Permission rules"]')).toContainText('/fixtures/closed-export.log');
+  await page.getByRole('button', { name:'Auto Detect', exact:true }).click();
+  const scan=page.getByRole('dialog', { name:'Auto Detect · review suggestions' });
+  const labelledBy=await scan.getAttribute('aria-labelledby');
+  expect(labelledBy).toBeTruthy();
+  await expect(page.locator(`#${labelledBy}`)).toHaveText('Auto Detect · review suggestions');
+  await scan.getByLabel('Scope (absolute path)').fill('/fixtures');
+  await scan.getByRole('button', { name:'Start scan' }).click();
+  await expect(scan).toContainText('/fixtures/.env');
+  await expect(scan).toContainText('no permission layer');
+  const scanRequests=recorded.filter(call=>call.path==='/api/control/scan');
+  expect(scanRequests).toHaveLength(1);
+  expect(scanRequests[0].body.mode).toBe('block');
+  expect(scanRequests[0].headers['x-h07p-csrf']).toBe('fixture-csrf');
   expect(errors).toEqual([]);
 });
 

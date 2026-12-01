@@ -65,7 +65,7 @@ test('navigation, browser preferences, and app launch work end to end', async ({
   await expect(staticShortcut).toHaveAttribute('rel', 'noopener noreferrer');
   const routes = [
     ['home', 'Home'], ['apps', 'Applications'], ['system', 'System'],
-    ['services', 'Services & Processes'], ['permissions', 'Permissions'], ['files', 'Files'], ['ssh', 'SSH'],
+    ['services', 'Services & Processes'], ['files', 'Files'], ['ssh', 'SSH'],
     ['network', 'Network & VPN'], ['storage', 'Storage'], ['settings', 'Settings'],
   ];
   for (const [route, title] of routes) {

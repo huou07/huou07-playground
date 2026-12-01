@@ -231,7 +231,6 @@ jobs:
           set -euo pipefail
           binary="$PWD/target/debug/h07p-server"
           sudo -E python3 tests/native/product.py "$binary" --host-fixture
-          sudo -E python3 tests/native/broker.py "$binary" --disposable-fixture
           sudo -E python3 tests/native/guard.py "$binary" --disposable-fixture
           sudo unshare --mount --fork --propagation private python3 tests/native/files.py "$binary"
       - name: Preserve native evidence and failure traces

@@ -80,7 +80,8 @@ test('360px keyboard navigation enters, cycles, closes and restores focus', asyn
   await expect(menu).toBeFocused();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
-  for (let i = 0; i < 8; i++) await page.keyboard.press('Tab');
+  // Nine nav entries, Home is focused on open, so Storage is the seventh Tab.
+  for (let i = 0; i < 7; i++) await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Storage', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
