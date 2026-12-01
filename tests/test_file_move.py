@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 
-HELPER = Path(__file__).resolve().parents[1] / "deploy/cockpit/huou07-move-files/move"
+HELPER = Path(__file__).resolve().parents[1] / "deploy/cockpit/turtle-shell-move-files/move"
 
 
 class FileMoveTests(unittest.TestCase):

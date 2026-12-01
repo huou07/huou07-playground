@@ -12,6 +12,20 @@ Source inspection is not visual acceptance; capture desktop and 360px CI screens
 Primary user is the machine owner using mouse, keyboard or touch. There is no
 second UI for another principal: single-user mode has one account.
 
+## Dashboard telemetry
+
+The home dashboard samples the host once per refresh and renders one card per
+metric: CPU, RAM, Storage, GPU, Swap, CPU power and Fan. Every card follows the
+same three surfaces — headline value, a one-line note naming the source, and a
+progress bar when a percentage exists. The Fan card headlines the fastest
+tachometer reading in RPM and notes every fan with its kernel label; the Machine
+panel repeats the per-fan detail. A host with no fan sensor shows `N/A` and a
+reason, never `0 RPM`, because a stopped fan and a missing sensor are different
+claims. Metric cards are independent of each other: hiding one through Settings →
+Visible metrics must leave the rest of the sample and the refresh cadence intact.
+Fans ride the existing `/api/metrics` payload, so adding them costs no extra
+request or mobile data.
+
 ## Security journey
 
 Page header: `Revision N · single-user host`, one line stating that every harness

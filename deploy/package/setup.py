@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Beginner-facing H07P maintenance. APT plans first, no package removals.
+"""Beginner-facing TS maintenance. APT plans first, no package removals.
 
 Diagnostics never read authentication stores, environments, journal bodies or
 provider settings. Uninstall retains application/NAS data and native accounts.
@@ -15,9 +15,9 @@ import subprocess
 import sys
 import tempfile
 
-PACKAGE='huou07-playground'
-CACHE=Path('/var/cache/huou07-playground')
-UNITS=['huou07-playground-helper.service','huou07-playground.service','dsh.service','opencode-web.service']
+PACKAGE='turtle-shell'
+CACHE=Path('/var/cache/turtle-shell')
+UNITS=['turtle-shell-helper.service','turtle-shell.service','dsh.service','opencode-web.service']
 DEPENDENCIES=['python3','libc6','libgcc-s1','libpam0g','adduser','passwd','iproute2','systemd','acl','gitleaks']
 
 
@@ -32,7 +32,7 @@ def redact(value):
         begin=bool(re.search(r'(?i)-----BEGIN .*PRIVATE KEY',line))
         end=bool(re.search(r'(?i)-----END .*PRIVATE KEY',line))
         if private or begin or len(line)>8192 or re.search(r'(?i)(authorization\s*[:=]|(?:api[_-]?key|password|refresh[_-]?token|access[_-]?token|client[_-]?secret)\s*["\x27]?\s*[:=]|\bBearer\s+\S+|-----BEGIN .*PRIVATE KEY)',line):
-            line='[H07P: nội dung nhạy cảm đã được che]'
+            line='[TS: nội dung nhạy cảm đã được che]'
         if begin:private=True
         if end:private=False
         lines.append(re.sub(r'[\x00-\x08\x0b-\x1f\x7f]','',line))
@@ -65,11 +65,11 @@ def file_sha256(source):
 
 def metadata(path):
     path=Path(path).expanduser().resolve(strict=True)
-    if not path.is_file() or path.suffix!='.deb':raise SetupError('Chọn file cài đặt .deb của H07P.')
+    if not path.is_file() or path.suffix!='.deb':raise SetupError('Chọn file cài đặt .deb của TS.')
     code,out,error=command(['dpkg-deb','--field',str(path),'Package','Version','Architecture'])
     if code:raise SetupError('File cài đặt không hợp lệ. '+error)
     fields=dict(line.split(': ',1) for line in out.splitlines() if ': ' in line)
-    if fields.get('Package')!=PACKAGE or fields.get('Architecture')!='amd64':raise SetupError('File này không phải H07P cho Debian amd64.')
+    if fields.get('Package')!=PACKAGE or fields.get('Architecture')!='amd64':raise SetupError('File này không phải TS cho Debian amd64.')
     if not re.fullmatch(r'[0-9][A-Za-z0-9.+:~_-]*',fields.get('Version','')):raise SetupError('Phiên bản gói không hợp lệ.')
     with path.open('rb') as source: digest=file_sha256(source)
     checksum=Path(str(path)+'.sha256')
@@ -95,7 +95,7 @@ def diagnose():
         dependencies[package]=fields[1] if code==0 and len(fields)>1 and fields[0]=='install ok installed' else 'MISSING'
     services={unit:command(['systemctl','is-active',unit])[1].strip() or 'unknown' for unit in UNITS}
     code,audit,_=command(['dpkg','--audit'])
-    current=Path('/opt/huou07-playground/current')
+    current=Path('/opt/turtle-shell/current')
     active=current.resolve().name if current.exists() else None
     return dict(installed_version=installed_version(),active_release=active,dependencies=dependencies,
                 services=services,free_bytes=shutil.disk_usage('/var').free,
@@ -123,7 +123,7 @@ def plan(info,repair=False):
               'Chọn “Cập nhật danh sách gói” trong menu rồi thử lại. Nếu yêu cầu libc/systemd mới hơn, cần đúng bộ cài cho phiên bản Debian hiện tại.')
         raise SetupError('Chưa cài được vì dependency, kho gói hoặc khóa quản lý gói.\n'+out+'\n'+error+
                          '\n'+hint+'\nKhông gỡ gói khác hay nâng cấp hệ điều hành tự động. Dùng doctor để xem chẩn đoán.')
-    if any(line.startswith('Remv ') for line in out.splitlines()):raise SetupError('APT đề xuất gỡ gói khác. H07P từ chối kế hoạch này để giữ hệ thống đang chạy.')
+    if any(line.startswith('Remv ') for line in out.splitlines()):raise SetupError('APT đề xuất gỡ gói khác. TS từ chối kế hoạch này để giữ hệ thống đang chạy.')
     if shutil.disk_usage('/var').free<512*1024*1024:raise SetupError('Cần ít nhất 512 MiB trống để lưu bản cũ và rollback. Chưa thay đổi hệ thống.')
     return dict(package=PACKAGE,version=info['Version'],sha256=info['sha256'],checksum_present=info['checksum_present'],
                 actions=[line for line in out.splitlines() if line.startswith(('Inst ','Conf '))],
@@ -137,7 +137,7 @@ def confirm(question,yes):
 
 
 def require_root():
-    if os.geteuid()!=0:raise SetupError('Chạy lại bằng sudo h07p-setup để thực hiện; doctor và --dry-run không cần quyền root.')
+    if os.geteuid()!=0:raise SetupError('Chạy lại bằng sudo ts-setup để thực hiện; doctor và --dry-run không cần quyền root.')
 
 
 def cache(info):
@@ -173,7 +173,7 @@ def install(info,args):
     if out:print(out)
     if code:raise SetupError(error+'\nCài đặt chưa hoàn tất. Không xóa dữ liệu hoặc file credentials. Chạy doctor; dùng repair với bộ cài đã lưu sau khi xử lý lỗi dependency/mạng.')
     health()
-    print('H07P đã sẵn sàng: http://10.8.0.1:8765/ qua WireGuard. Đăng nhập bằng tài khoản Linux huou07.')
+    print('TS đã sẵn sàng: http://10.8.0.1:8765/ qua WireGuard. Đăng nhập bằng tài khoản Linux huou07.')
 
 
 def health():
@@ -187,8 +187,8 @@ def health():
 
 
 def menu():
-    if not sys.stdin.isatty():raise SetupError('Dùng: h07p-setup doctor | install FILE.deb | update FILE.deb | repair | rollback | uninstall')
-    print('\nH07P — cài đặt và bảo trì\n1. Kiểm tra / chẩn đoán\n2. Cài đặt hoặc cập nhật từ file .deb\n3. Repair — sửa chương trình, giữ dữ liệu\n4. Rollback — trở về bản trước\n5. Uninstall — gỡ H07P, giữ dữ liệu\n6. Cập nhật danh sách dependency (không nâng cấp gói)\n0. Thoát')
+    if not sys.stdin.isatty():raise SetupError('Dùng: ts-setup doctor | install FILE.deb | update FILE.deb | repair | rollback | uninstall')
+    print('\nTS — cài đặt và bảo trì\n1. Kiểm tra / chẩn đoán\n2. Cài đặt hoặc cập nhật từ file .deb\n3. Repair — sửa chương trình, giữ dữ liệu\n4. Rollback — trở về bản trước\n5. Uninstall — gỡ TS, giữ dữ liệu\n6. Cập nhật danh sách dependency (không nâng cấp gói)\n0. Thoát')
     choice=input('Chọn số: ').strip()
     if choice=='0':return []
     if choice=='1':return ['doctor']
@@ -205,9 +205,9 @@ def main(argv=None):
             selection=menu()
             if not selection:return 0
             try:main(selection)
-            except (SetupError,OSError,ValueError) as error:print('H07P: '+redact(str(error)),file=sys.stderr)
+            except (SetupError,OSError,ValueError) as error:print('TS: '+redact(str(error)),file=sys.stderr)
             input('\nNhấn Enter để quay lại menu...')
-    parser=argparse.ArgumentParser(description='Cài / update / repair / rollback / uninstall H07P, giữ nguyên dữ liệu và đăng nhập native.')
+    parser=argparse.ArgumentParser(description='Cài / update / repair / rollback / uninstall TS, giữ nguyên dữ liệu và đăng nhập native.')
     parser.add_argument('action',choices=['doctor','install','update','repair','rollback','uninstall','refresh-index'])
     parser.add_argument('package',nargs='?',type=Path)
     parser.add_argument('--dry-run',action='store_true')
@@ -219,7 +219,7 @@ def main(argv=None):
         report=diagnose()
         if args.json:print(json.dumps(report,ensure_ascii=False,indent=2))
         else:
-            print('H07P — chẩn đoán an toàn\nGói đã cài: '+str(report['installed_version'] or 'chưa cài')+'\nRelease đang dùng: '+str(report['active_release'] or 'chưa có'))
+            print('TS — chẩn đoán an toàn\nGói đã cài: '+str(report['installed_version'] or 'chưa cài')+'\nRelease đang dùng: '+str(report['active_release'] or 'chưa có'))
             print('Dung lượng trống: '+str(round(report['free_bytes']/1073741824,1))+' GiB')
             missing=[name for name,version in report['dependencies'].items() if version=='MISSING']
             print('Dependency: '+(', '.join(missing)+' còn thiếu; bộ cài sẽ nhờ APT giải quyết.' if missing else 'đủ các gói cần thiết'))
@@ -242,12 +242,12 @@ def main(argv=None):
         print('Khôi phục release/unit/config trước đó; giữ NAS, tài khoản và credentials native.')
         if args.dry_run:return 0
         require_root();confirm('Tiếp tục rollback?',args.yes)
-        code,out,error=command(['/usr/bin/python3','/usr/lib/huou07-playground/lifecycle.py','rollback'])
+        code,out,error=command(['/usr/bin/python3','/usr/lib/turtle-shell/lifecycle.py','rollback'])
         if code:raise SetupError(error+'\nKhông ghi đè conflict bằng tay. Dùng doctor và giữ lại snapshot để kiểm tra.')
         print(out);health();return 0
-    print('Gỡ H07P và phục hồi entry point native trước đó. NAS, state, snapshot, tài khoản và credentials được giữ lại.\nCác hạn chế tùy chỉnh của H07P cần được xem xét trước khi bỏ launcher; không coi scanner tắt là quyền được mở lại.')
+    print('Gỡ TS và phục hồi entry point native trước đó. NAS, state, snapshot, tài khoản và credentials được giữ lại.\nCác hạn chế tùy chỉnh của TS cần được xem xét trước khi bỏ launcher; không coi scanner tắt là quyền được mở lại.')
     if args.dry_run:return 0
-    require_root();confirm('Gỡ H07P và giữ dữ liệu?',args.yes)
+    require_root();confirm('Gỡ TS và giữ dữ liệu?',args.yes)
     code,out,error=command(['apt-get','--simulate','--no-auto-remove','remove',PACKAGE])
     removed=[line.split()[1] for line in out.splitlines() if line.startswith('Remv ')]
     if code or any(p.split(':')[0]!=PACKAGE for p in removed):raise SetupError('Kế hoạch gỡ có ảnh hưởng gói khác hoặc dependency đang lỗi. Chưa gỡ.\n'+out+'\n'+error)
@@ -259,6 +259,6 @@ def main(argv=None):
 if __name__=='__main__':
     try:sys.exit(main())
     except (SetupError,OSError,ValueError) as error:
-        print('H07P: '+redact(str(error)),file=sys.stderr);sys.exit(1)
+        print('TS: '+redact(str(error)),file=sys.stderr);sys.exit(1)
     except KeyboardInterrupt:
         print('\nĐã ngắt. Không chạy thêm thao tác; dùng doctor để kiểm tra trạng thái.',file=sys.stderr);sys.exit(130)

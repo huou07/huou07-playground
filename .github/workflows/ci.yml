@@ -61,7 +61,7 @@ jobs:
       - name: Build Rust release binary
         run: cargo +1.90.0 build --workspace --release --locked
       - name: Smoke test Rust HTTP boundary
-        run: bash tests/rust-smoke.sh target/release/h07p-server
+        run: bash tests/rust-smoke.sh target/release/ts-server
 
   browser:
     name: Browser (${{ matrix.backend }})
@@ -72,7 +72,7 @@ jobs:
       matrix:
         backend: [python, rust]
     env:
-      HUOU07_E2E_BACKEND: ${{ matrix.backend }}
+      TS_E2E_BACKEND: ${{ matrix.backend }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -92,7 +92,7 @@ jobs:
         if: matrix.backend == 'rust'
         run: |
           rustup toolchain install 1.90.0 --profile minimal
-          cargo +1.90.0 build --locked -p h07p-server -j 2
+          cargo +1.90.0 build --locked -p ts-server -j 2
       - name: Check scoped dashboard journeys
         run: make acceptance
       - name: Preserve representative UI evidence and failure traces
@@ -141,11 +141,11 @@ jobs:
           set -euo pipefail
           version=0.0.0-ci
           epoch=$(git show -s --format=%ct HEAD)
-          SOURCE_DATE_EPOCH="$epoch" tools/build-deb.sh "$version" target/release/h07p-server dist/first
-          SOURCE_DATE_EPOCH="$epoch" tools/build-deb.sh "$version" target/release/h07p-server dist/repeat
-          cmp "dist/first/huou07-playground_${version}_amd64.deb" "dist/repeat/huou07-playground_${version}_amd64.deb"
-          (cd dist/first && sha256sum -c "huou07-playground_${version}_amd64.deb.sha256")
-          lintian --fail-on error "dist/first/huou07-playground_${version}_amd64.deb"
+          SOURCE_DATE_EPOCH="$epoch" tools/build-deb.sh "$version" target/release/ts-server dist/first
+          SOURCE_DATE_EPOCH="$epoch" tools/build-deb.sh "$version" target/release/ts-server dist/repeat
+          cmp "dist/first/turtle-shell_${version}_amd64.deb" "dist/repeat/turtle-shell_${version}_amd64.deb"
+          (cd dist/first && sha256sum -c "turtle-shell_${version}_amd64.deb.sha256")
+          lintian --fail-on error "dist/first/turtle-shell_${version}_amd64.deb"
       - name: Preserve package evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -174,7 +174,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends acl
       - name: Install pinned Gitleaks with a verified checksum
-        # The fixtures claim the opt-in maintained scanner (H07P_SCANNER), so the
+        # The fixtures claim the opt-in maintained scanner (TS_SCANNER), so the
         # scanner they point at has to exist on the runner. Same version and
         # checksum as the secret-scan job above; without this the scanner check
         # fails with "maintained scanner finds synthetic content secret".
@@ -189,26 +189,26 @@ jobs:
       - name: Create synthetic owner, service and worker identities
         run: |
           set -euo pipefail
-          sudo groupadd --force h07p-ci-fixture
-          sudo groupadd --force huou07-playground
+          sudo groupadd --force ts-ci-fixture
+          sudo groupadd --force turtle-shell
           sudo useradd --create-home --shell /bin/bash huou07
-          sudo usermod --append --groups h07p-ci-fixture huou07
+          sudo usermod --append --groups ts-ci-fixture huou07
           sudo mkdir -p /home/huou07/Projects
           sudo chown huou07:huou07 /home/huou07 /home/huou07/Projects
           # The fixture accounts must be able to traverse the synthetic owner home.
           # The guest rehearsal sets exactly these modes (guest-owner-setup.sh);
           # without them a fixture denial can pass because nothing is reachable.
           sudo chmod 0755 /home/huou07 /home/huou07/Projects
-          sudo useradd --no-create-home --shell /usr/sbin/nologin --gid huou07-playground huou07-playground
+          sudo useradd --no-create-home --shell /usr/sbin/nologin --gid turtle-shell turtle-shell
           for worker in dsh-worker codex-worker opencode-worker; do
             sudo useradd --create-home --shell /bin/bash "$worker"
           done
       - name: Build the server binary
-        run: cargo +1.90.0 build --locked -p h07p-server
+        run: cargo +1.90.0 build --locked -p ts-server
       - name: Make the fixture readable by the demoted service account
         run: |
           set -euo pipefail
-          binary="$PWD/target/debug/h07p-server"
+          binary="$PWD/target/debug/ts-server"
           # The fixtures demote to the synthetic service account before exec, so
           # that account needs search on every ancestor of the binary, not only on
           # the checkout root. Walk the chain up to (but not including) /.
@@ -218,18 +218,18 @@ jobs:
           # Prove the demoted account can actually reach and execute the binary
           # before the fixtures run, so a permission gap fails here with a clear
           # diagnostic instead of an exec traceback.
-          sudo -u huou07-playground namei -l "$binary"
-          sudo -u huou07-playground test -x "$binary"
+          sudo -u turtle-shell namei -l "$binary"
+          sudo -u turtle-shell test -x "$binary"
       - name: Run the native isolation fixtures
         env:
-          H07P_SCANNER: /usr/local/bin/gitleaks
+          TS_SCANNER: /usr/local/bin/gitleaks
           # scan.rs defaults this to the installed path
-          # (/opt/huou07-playground/current/deploy/gitleaks.toml), which does not
+          # (/opt/turtle-shell/current/deploy/gitleaks.toml), which does not
           # exist in a checkout; point the fixture at the repository's own config.
-          H07P_SCANNER_CONFIG: ${{ github.workspace }}/deploy/package/gitleaks.toml
+          TS_SCANNER_CONFIG: ${{ github.workspace }}/deploy/package/gitleaks.toml
         run: |
           set -euo pipefail
-          binary="$PWD/target/debug/h07p-server"
+          binary="$PWD/target/debug/ts-server"
           sudo -E python3 tests/native/product.py "$binary" --host-fixture
           sudo -E python3 tests/native/guard.py "$binary" --disposable-fixture
           sudo unshare --mount --fork --propagation private python3 tests/native/files.py "$binary"
@@ -238,7 +238,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: native-evidence
-          path: /var/tmp/h07p-native-*
+          path: /var/tmp/ts-native-*
           if-no-files-found: ignore
           retention-days: 7
 
@@ -304,7 +304,7 @@ jobs:
           sudo install -d -o huou07 -g huou07 /home/huou07/Projects
           sudo chmod 0755 /home/huou07 /home/huou07/Projects
           # The audit resolves its source HEAD through this owner-home path.
-          sudo ln -s "$GITHUB_WORKSPACE" /home/huou07/Projects/H07P
+          sudo ln -s "$GITHUB_WORKSPACE" /home/huou07/Projects/TurtleShell
           for worker in dsh-worker codex-worker opencode-worker; do
             sudo useradd --create-home --shell /bin/bash "$worker"
           done

@@ -9,7 +9,7 @@ At that checkpoint no production service, credential, SSH setting, sudo policy, 
 
 ```mermaid
 flowchart TD
-  Owner[Owner huou07 UID 1000] --> Dashboard[Playground UID huou07-playground]
+  Owner[Owner huou07 UID 1000] --> Dashboard[Turtle Shell UID turtle-shell]
   Dashboard --> Handoff[Launch token handoff file and HTTP redirects]
   Handoff --> DSH[DSH web UID 987]
   DSH --> Store[Worker runtime .dsh/.credentials.yaml]
@@ -26,7 +26,7 @@ flowchart TD
   Socket --> IsolatedACP[Separate systemd ACP worker UID 987]
 ```
 
-Observed services: `agent-workbench-dsh@3080.service`, `agent-workbench-opencode-web.service`, and `huou07-playground.service` are active. DSH process 106245 and its OpenCode ACP child 107311 were UID 987; launcher 106237 and OpenCode web 1112 were also UID 987. PIDs are a snapshot, not configuration constants.
+Observed services: `agent-workbench-dsh@3080.service`, `agent-workbench-opencode-web.service`, and `turtle-shell.service` are active. DSH process 106245 and its OpenCode ACP child 107311 were UID 987; launcher 106237 and OpenCode web 1112 were also UID 987. PIDs are a snapshot, not configuration constants.
 
 The existing socket activation path is an execution boundary to a worker, but its owner-only socket is not accessible to `huou07-dsh`. Its worker is still credential-bearing when using the exposed runtime. It is not a model credential broker.
 
@@ -67,7 +67,7 @@ Additional findings:
 
 ## 3. Implemented minimal containment; full architecture unresolved
 
-The immediate candidate authenticates both Playground token handoff paths with the existing owner Web login, rejects duplicate Authorization headers, and strips that login before forwarding LAN requests to the worker backend. It uses the existing `OPENCODE_PUBLIC_*` login, never the worker backend password. Missing configuration fails closed. It does not create, change or rotate any owner secret.
+The immediate candidate authenticates both Turtle Shell token handoff paths with the existing owner Web login, rejects duplicate Authorization headers, and strips that login before forwarding LAN requests to the worker backend. It uses the existing `OPENCODE_PUBLIC_*` login, never the worker backend password. Missing configuration fails closed. It does not create, change or rotate any owner secret.
 
 The repository launcher now reports sanitized publication failures, exits unsuccessfully, terminates/reaps its child, and removes temporary files. **The active server uses a different wrapper (`worker-web-v7`); that live wrapper has not been replaced by the repository launcher.** The candidate is not represented as a live publisher repair.
 
@@ -84,9 +84,9 @@ OpenAI's current [Codex app-server OAuth documentation](https://developers.opena
 Repository changes:
 
 - `web/app.py`: owner authentication before token access.
-- `deploy/systemd/huou07-playground.service`: optional existing protected owner-login environment file.
+- `deploy/systemd/turtle-shell.service`: optional existing protected owner-login environment file.
 - `deploy/dsh-dashboard-launcher.py`: visible, sanitized failure and child cleanup.
-- `deploy/security/playground-owner-auth.patch`: patch against the actual production dashboard, including its additional LAN handoff path. It preserves the live proxy/VPN code absent from this checkout.
+- `deploy/security/turtle-shell-owner-auth.patch`: patch against the actual production dashboard, including its additional LAN handoff path. It preserves the live proxy/VPN code absent from this checkout.
 - `deploy/security/dsh-boundary-probe.py`: worker metadata-only probe.
 - `deploy/security/stage-dsh-auth.py`: disposable DSH browser/restart tests.
 - `deploy/security/stage-opencode-tools.py`: real tool turns against a mock model provider.
@@ -104,26 +104,26 @@ The protected server staging directory is `/home/huou07/dsh-security-review-2026
 - Real OpenCode mock-model turn as UID 987: tool UID 987, authorized disposable project edited/tested, worker-owned fixture openable, owner-protected dummy fixture denied. All passed. No live credentials or provider requests used.
 - Production dashboard candidate with fixture logins/tokens: owner accepted, unauthenticated/worker/duplicate headers rejected on both handoff paths; forwarded request succeeded without the owner Authorization header. All twelve candidate/rollback checks passed.
 - Rollback application semantics: original dashboard and LAN handoff return 503 without a readable token. This models the proposed systemd mask; the actual root/systemd rollback has not run.
-- Production DSH, OpenCode Web and Playground remained active. VPN browser access, real provider/Codex inference, production restart, and a full UID-992 tool boundary remain **unverified**. Existing owner-only ACP permissions were preserved.
+- Production DSH, OpenCode Web and Turtle Shell remained active. VPN browser access, real provider/Codex inference, production restart, and a full UID-992 tool boundary remain **unverified**. Existing owner-only ACP permissions were preserved.
 - Worker probe still fails the required production credential and token secrecy checks. This is expected evidence of the unfixed boundary, not an acceptance pass.
 
 ## 6. Exact owner-review commands — LIMITED token containment only
 
-These are not full-isolation cutover commands. Review the patch and manifest first. An owner must execute any approved root operations; the agent has not invoked sudo. Expected Playground restart interruption: a few seconds, unmeasured. DSH/OpenCode are not restarted. If the read-only preflight fails, stop; do not create/change secrets as part of these commands.
+These are not full-isolation cutover commands. Review the patch and manifest first. An owner must execute any approved root operations; the agent has not invoked sudo. Expected Turtle Shell restart interruption: a few seconds, unmeasured. DSH/OpenCode are not restarted. If the read-only preflight fails, stop; do not create/change secrets as part of these commands.
 
 On the Debian server as `huou07`:
 
 ```sh
 python3 /home/huou07/dsh-security-review-20261015/stage-dashboard-auth.py
-printf '%s  %s\n' 'd6c0e452a95fb354c21f4dce9dd0892c126a5482b5653415e7ea0dd938164993' /home/huou07/dsh-security-review-20261015/playground-owner-auth.patch | sha256sum -c -
-printf '%s  %s\n' 'ea5f9dc4dc92b51e5efe954362ee54f06368611fdd8cb460c7706ac284a92d5d' /opt/huou07-playground/current/web/app.py | sha256sum -c -
+printf '%s  %s\n' 'd6c0e452a95fb354c21f4dce9dd0892c126a5482b5653415e7ea0dd938164993' /home/huou07/dsh-security-review-20261015/turtle-shell-owner-auth.patch | sha256sum -c -
+printf '%s  %s\n' 'ea5f9dc4dc92b51e5efe954362ee54f06368611fdd8cb460c7706ac284a92d5d' /opt/turtle-shell/current/web/app.py | sha256sum -c -
 sudo /usr/bin/python3 /home/huou07/dsh-security-review-20261015/owner-auth-preflight.py
-patch --dry-run --fuzz=0 -p1 -d /opt/huou07-playground/current -i /home/huou07/dsh-security-review-20261015/playground-owner-auth.patch
+patch --dry-run --fuzz=0 -p1 -d /opt/turtle-shell/current -i /home/huou07/dsh-security-review-20261015/turtle-shell-owner-auth.patch
 sudo install -d -m 0700 /root/dsh-boundary-20261015
-sudo cp -a /opt/huou07-playground/current/web/app.py /root/dsh-boundary-20261015/dashboard-before.py
-sudo patch --fuzz=0 -p1 -d /opt/huou07-playground/current -i /home/huou07/dsh-security-review-20261015/playground-owner-auth.patch
-sudo systemctl restart huou07-playground.service
-systemctl is-active huou07-playground.service agent-workbench-dsh@3080.service agent-workbench-opencode-web.service
+sudo cp -a /opt/turtle-shell/current/web/app.py /root/dsh-boundary-20261015/dashboard-before.py
+sudo patch --fuzz=0 -p1 -d /opt/turtle-shell/current -i /home/huou07/dsh-security-review-20261015/turtle-shell-owner-auth.patch
+sudo systemctl restart turtle-shell.service
+systemctl is-active turtle-shell.service agent-workbench-dsh@3080.service agent-workbench-opencode-web.service
 ```
 
 Run each command individually; stop on failure. Check the candidate SHA in `dashboard-manifest.json` after patching. Then run the worker probe again: `dashboard_returns_launch_token` must become false. The other production credential exposure checks will still fail and must not be waived. The owner must check VPN/LAN/localhost browser login, redirect, actual DSH session, and OpenCode functionality; a 302 alone is not acceptance.
@@ -132,14 +132,14 @@ Run each command individually; stop on failure. Check the candidate SHA in `dash
 
 ## 7. Rollback without restoring token disclosure
 
-For this limited patch, first quarantine the handoff directory from Playground, then restore its old source. Existing browser cookies may continue to work in DSH; new dashboard/LAN token handoffs intentionally return 503. General dashboard pages remain available. Keep the quarantine until an authenticated handoff replacement is verified.
+For this limited patch, first quarantine the handoff directory from Turtle Shell, then restore its old source. Existing browser cookies may continue to work in DSH; new dashboard/LAN token handoffs intentionally return 503. General dashboard pages remain available. Keep the quarantine until an authenticated handoff replacement is verified.
 
 ```sh
-sudo install -d -m 0755 /etc/systemd/system/huou07-playground.service.d
-sudo install -o root -g root -m 0644 /home/huou07/dsh-security-review-20261015/90-dsh-token-quarantine.conf /etc/systemd/system/huou07-playground.service.d/90-dsh-token-quarantine.conf
-sudo cp -a /root/dsh-boundary-20261015/dashboard-before.py /opt/huou07-playground/current/web/app.py
+sudo install -d -m 0755 /etc/systemd/system/turtle-shell.service.d
+sudo install -o root -g root -m 0644 /home/huou07/dsh-security-review-20261015/90-dsh-token-quarantine.conf /etc/systemd/system/turtle-shell.service.d/90-dsh-token-quarantine.conf
+sudo cp -a /root/dsh-boundary-20261015/dashboard-before.py /opt/turtle-shell/current/web/app.py
 sudo systemctl daemon-reload
-sudo systemctl restart huou07-playground.service
+sudo systemctl restart turtle-shell.service
 ```
 
 Do not restore the old source without the mask. Do not enable `huou07-dsh.service` as rollback. This procedure does not cure the already-existing worker-owned stores; it prevents the containment rollback from reintroducing HTTP token publication. Namespace enforcement and production restart require owner approval and remain untested.

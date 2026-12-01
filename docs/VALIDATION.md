@@ -18,7 +18,7 @@ no-live-host and guest-only clauses are superseded for this task:
 Historically, product tests/builds/benchmarks/package lifecycle checks ran on
 disposable GitHub-hosted Linux infrastructure. That environment remains useful
 for reproducible CI evidence, but the current owner-authorized lane additionally
-uses the actual Debian host over SSH and its installed Playground. Do not create a
+uses the actual Debian host over SSH and its installed Turtle Shell. Do not create a
 VM for this live task. Source/CI evidence and live Debian evidence are reported
 separately.
 
@@ -43,7 +43,7 @@ full Debian systemd VM installation test.
 | --- | --- | --- |
 | `framework` | `tools/check-framework.py`, including the documentation-index gate | none known |
 | `checks` | `make check`, Rust format, Clippy, workspace tests, release build, HTTP smoke | none known |
-| `browser` | `make acceptance` for the python and rust backends | intercepted APIs; not real-backend parity. The rust lane runs `ux`, `product` and `rust-static` only: **Rust dashboard journeys are UNVERIFIED** because `dashboard.spec.mjs` fails against the Rust backend (measured 2026-10-17 with `HUOU07_E2E_BACKEND=rust`: 34 passed, 1 failed at `#sidebar [data-route="system"]`) |
+| `browser` | `make acceptance` for the python and rust backends | intercepted APIs; not real-backend parity. The rust lane runs `ux`, `product` and `rust-static` only: **Rust dashboard journeys are UNVERIFIED** because `dashboard.spec.mjs` fails against the Rust backend (measured 2026-10-17 with `TS_E2E_BACKEND=rust`: 34 passed, 1 failed at `#sidebar [data-route="system"]`) |
 | `package-lifecycle` | cargo-audit via `tools/release-audit.py`, `tests/package` unit tests, `tests/package-lifecycle.sh` (install, upgrade, corrupt-upgrade rollback, rollback, remove, purge in a disposable dpkg root), two identical `tools/build-deb.sh` builds compared by hash, Lintian | synthetic dpkg root, not a booted Debian systemd host |
 | `native-isolation` | `tests/native/product.py`, `guard.py`, `files.py` as root with synthetic owner/service identities | single-user only: no worker identities, no ACL policy and no broker lane exist any more; `tests/native/workers.py` and `broker.py` were deleted with the worker arrangement |
 | `secret-scan` | pinned Gitleaks 8.30.1 with the shipped ruleset, redacted, over the commit range under review | the range, not the whole tree: a whole-tree scan reports the repository's synthetic test fixtures and any local lab cache, so whole-tree enforcement needs an owner decision |
@@ -57,7 +57,7 @@ Hosted execution, checked 2026-10-18:
 - Release workflow dispatch run `39054436095` (same SHA) is green for the
   reusable `gates` jobs and the `package` job, and its `publish` job is
   **skipped**. It uploaded the artifact
-  `h07p-release-0.0.0-dispatch.f6580e4905ac` and created no GitHub release, so a
+  `ts-release-0.0.0-dispatch.f6580e4905ac` and created no GitHub release, so a
   dispatch exercises the build and audit gates without publishing.
 - CI run `39042858735` covers the earlier revision `095603b8` and remains the
   record for the pre-contract tree.
@@ -130,7 +130,7 @@ current session loader before claiming discovery or promoting a skill.
 
 Existing hosted entrypoints are `make check`, `make acceptance`, the pinned Rust
 commands in [CI](../.github/workflows/ci.yml), and
-`bash tests/rust-smoke.sh target/release/h07p-server`. The live owner task also
+`bash tests/rust-smoke.sh target/release/ts-server`. The live owner task also
 authorizes real Debian build/deploy and browser journeys.
 Missing Cargo.lock is a gate failure. Browser acceptance must be extended to a
 real Rust backend as each API slice lands; a Python-only pass cannot close P1.
@@ -199,7 +199,7 @@ account after each lifecycle transition. Legacy deploy scripts are not the futur
 ## Disposable local OS security lab
 
 The owner permits a local isolated guest for this mission. Host product tests
-remain prohibited. The live Playground, real permission policy, DSH state,
+remain prohibited. The live Turtle Shell, real permission policy, DSH state,
 credentials and NAS are never fixtures. Containers establish no OS isolation
 claim. Do not install a general self-hosted runner on this machine.
 
@@ -210,7 +210,7 @@ launched. Current UID 987 cannot read/write root:kvm 0660 /dev/kvm. No reviewed
 read-only Debian base image/guest fixture was supplied. Local security execution
 is BLOCKED by those prerequisites; no chmod, group membership or live agent
 permission change was attempted. P2/P3 enforcement is also unimplemented:
-a guest DAC smoke alone cannot become H07P security acceptance.
+a guest DAC smoke alone cannot become Turtle Shell security acceptance.
 
 Reviewed design (QEMU CLI and cloud-init; no new orchestration service):
 
@@ -245,24 +245,24 @@ new KVM/owner access merely for acceptance. No agent may invoke an elevated
 owner-writable fixture or bypass the current /dev/kvm denial.
 
 Reviewed owner-only host preparation (not executed by this task): first confirm
-that `h07p-lab` and the paths below are unused. If they exist, inspect ownership
+that `ts-lab` and the paths below are unused. If they exist, inspect ownership
 and contents; do not reuse or overwrite them blindly. These commands create no
 VM, runner or live permission grant for the owner account.
 
 ```sh
-sudo useradd --system --user-group --create-home --home-dir /var/lib/h07p-lab-home --shell /usr/sbin/nologin h07p-lab
-sudo chmod 0700 /var/lib/h07p-lab-home
-sudo usermod --append --groups kvm h07p-lab
-sudo install -d -o root -g root -m 0755 /var/lib/h07p-security-lab
-sudo install -d -o root -g h07p-lab -m 0550 /var/lib/h07p-security-lab/base /var/lib/h07p-security-lab/fixtures
-sudo install -d -o h07p-lab -g h07p-lab -m 0700 /var/lib/h07p-security-lab/runs
-sudo -u h07p-lab test -r /dev/kvm
-sudo -u h07p-lab test -w /dev/kvm
+sudo useradd --system --user-group --create-home --home-dir /var/lib/ts-lab-home --shell /usr/sbin/nologin ts-lab
+sudo chmod 0700 /var/lib/ts-lab-home
+sudo usermod --append --groups kvm ts-lab
+sudo install -d -o root -g root -m 0755 /var/lib/ts-security-lab
+sudo install -d -o root -g ts-lab -m 0550 /var/lib/ts-security-lab/base /var/lib/ts-security-lab/fixtures
+sudo install -d -o ts-lab -g ts-lab -m 0700 /var/lib/ts-security-lab/runs
+sudo -u ts-lab test -r /dev/kvm
+sudo -u ts-lab test -w /dev/kvm
 ```
 
 Stop after this capability check until the signed base identity, synthetic seed
 and bounded launcher are reviewed. Install the reviewed base/fixture as root-owned
-read-only files under the protected directories; run only QEMU as h07p-lab, never
+read-only files under the protected directories; run only QEMU as ts-lab, never
 an owner-writable script with sudo. Recheck current headroom immediately before
 image creation. No base download or VM launch is implied by this example.
 
@@ -282,7 +282,7 @@ This is a reviewed command shape, not an executed acceptance result or a complet
 launcher: resource monitoring, approved base/seed and safe cleanup are required.
 Start with real positive owner-workspace access plus negative private-file, alias
 and forged-API cases from the matrix above. Same-UID limits, package lifecycle and
-P2/P3 journeys need their actual implemented H07P boundaries — note that revocation
+P2/P3 journeys need their actual implemented Turtle Shell boundaries — note that revocation
 and open-FD cases only prove the absence of an isolation layer in single-user mode. Keep GitHub-hosted Debian VM execution as independent acceptance;
 an ephemeral guest runner is deferred until it provides measured value.
 
@@ -299,7 +299,7 @@ connections. Privileged fixture tests in disposable hosted machines contain no
 secrets. Do not use pull_request_target to execute untrusted source.
 Future release job alone receives contents: write and runs from a trusted exact
 commit after gates; do not run release credentials against arbitrary PR code.
-Publish Linux .deb/checksums and source provenance to the existing H07P repository.
+Publish Linux .deb/checksums and source provenance to the existing Turtle Shell repository.
 This framework change does not create a fake binary release. Installation on the
 owner's host remains a separate owner request.
 

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Root LaunchDaemon entry point: keep a userspace WireGuard tunnel to the
-# playground alive across reboots, DHCP renewals and IPv6 prefix changes.
+# Turtle Shell alive across reboots, DHCP renewals and IPv6 prefix changes.
 #
 # Why not the WireGuard.app tunnel: the app stores its configuration in the
 # iOS-style data-protection keychain, which macOS recreates on reboot, and only

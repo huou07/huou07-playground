@@ -11,13 +11,13 @@ import { createRequire } from 'node:module';
 
 // Playwright lives in the project's node_modules; ESM ignores NODE_PATH, so
 // resolve it explicitly and keep the helper independent of the CWD.
-const require = createRequire(process.env.PLAYWRIGHT_BASE || '/home/huou07/Projects/H07P/package.json');
+const require = createRequire(process.env.PLAYWRIGHT_BASE || '/home/huou07/Projects/TurtleShell/package.json');
 const { chromium } = require('playwright');
 
 const BASE = process.env.ROUTER_URL || 'https://192.168.1.1';
 const USER = process.env.ROUTER_USER;
 const PASS = process.env.ROUTER_PASS;
-const OUT = process.env.ROUTER_STATE || '/var/lib/h07-router/state.json';
+const OUT = process.env.ROUTER_STATE || '/var/lib/ts-router/state.json';
 
 if (!USER || !PASS) { console.error('router login: ROUTER_USER/ROUTER_PASS missing'); process.exit(2); }
 

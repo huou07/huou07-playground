@@ -1,4 +1,4 @@
-# huou07 playground
+# Turtle Shell
 
 Current Debian deployment: **single-user**. The dashboard, the control helper and
 every harness run as the owner account (`huou07`); there are no worker UIDs, no ACL
@@ -13,11 +13,11 @@ and [product](docs/PRODUCT.md) for the intended customizable, extensible product
 
 ## Product direction (2026-10-15)
 
-H07P is being organized for Rust backend/OS integration, owner authentication and
+Turtle Shell is being organized for Rust backend/OS integration, owner authentication and
 detection (not isolation), private NAS and an integrated Storage browser. Health/static serving
 exists in Rust; remaining migration and new features are incomplete. Preserve the existing design. Start at [docs/README.md](docs/README.md)
 and [AGENTS.md](AGENTS.md); implementation handoff is
-[docs/prompts/IMPLEMENT-H07P.md](docs/prompts/IMPLEMENT-H07P.md).
+[docs/prompts/IMPLEMENT-TS.md](docs/prompts/IMPLEMENT-TS.md).
 
 All tests/builds/package acceptance for this initiative run on disposable
 GitHub-hosted infrastructure, and the live Debian lane exists only under the
@@ -32,9 +32,9 @@ and historical owner operations; they do not establish current host state.
 
 | App | Service | Data/config | Private loopback port |
 | --- | --- | --- | ---: |
-| Dashboard | Existing system unit, unchanged | `/var/lib/huou07-playground` | 8765 |
+| Dashboard | Existing system unit, unchanged | `/var/lib/turtle-shell` | 8765 |
 | DeepSeek Harness | `dsh.service` | `~/.dsh` | 3080 |
-| OpenCode Web and CLI | `opencode-web.service` plus existing CLI | Existing `~/.opencode`; Web password in `~/.config/huou07-playground` | 4096 |
+| OpenCode Web and CLI | `opencode-web.service` plus existing CLI | Existing `~/.opencode`; Web password in `~/.config/turtle-shell` | 4096 |
 | LiteLLM and PostgreSQL | `kiri-litellm-proxy.service`, `kiri-litellm-db.service` | `~/.config/litellm`, `/var/lib/kiri-apps/litellm-postgres` | 4000 |
 | OmniRoute and Redis | `kiri-omniroute.service`, `kiri-omniroute-redis.service` | `~/.config/omniroute`, `/var/lib/kiri-apps/omniroute` | 20128, 20129, 20132 |
 
@@ -51,8 +51,8 @@ The installer pins DSH `0.2.0-rc.2`, DSH ACP adapter `0.2.0-rc.2.9`, Codex ACP `
 ## Owner setup
 
 - DSH: open its dashboard card and use **Plugins → ACP adapter**. Add Codex from the adapter's agent catalog (`codex-acp`) and add OpenCode as a custom ACP command: `/home/huou07/.opencode/bin/opencode` with argument `acp`. The native Codex and OpenCode commands own their authentication. ACP initialization is not proof of authenticated inference.
-- DSH dashboard launches require the existing owner Web login (`OPENCODE_PUBLIC_USERNAME` and `OPENCODE_PUBLIC_PASSWORD` in the root-protected `/etc/huou07-playground/opencode-proxy.env`). The backend password must differ from the owner login. Missing owner credentials deny launch; configuring or changing those secrets is an owner action. This login gate alone does not isolate credentials from agent tools; see [the boundary repair status](docs/security/DSH-BOUNDARY-REPAIR.md).
-- OpenCode Web: sign in with username `opencode`; the generated password is in `~/.config/huou07-playground/opencode-web.env`. The web service runs the existing CLI wrapper without `--pure`, so it uses the same OpenCode configuration and provider state as the owner CLI. The wrapper's existing state under `~/.opencode` is preserved.
+- DSH dashboard launches require the existing owner Web login (`OPENCODE_PUBLIC_USERNAME` and `OPENCODE_PUBLIC_PASSWORD` in the root-protected `/etc/turtle-shell/opencode-proxy.env`). The backend password must differ from the owner login. Missing owner credentials deny launch; configuring or changing those secrets is an owner action. This login gate alone does not isolate credentials from agent tools; see [the boundary repair status](docs/security/DSH-BOUNDARY-REPAIR.md).
+- OpenCode Web: sign in with username `opencode`; the generated password is in `~/.config/turtle-shell/opencode-web.env`. The web service runs the existing CLI wrapper without `--pure`, so it uses the same OpenCode configuration and provider state as the owner CLI. The wrapper's existing state under `~/.opencode` is preserved.
 - LiteLLM: open its card and sign in as `admin` with `LITELLM_MASTER_KEY` in `~/.config/litellm/litellm.env`. Add provider credentials and models yourself. The database and encryption salt are fresh; keep the salt with the database.
 - OmniRoute: complete its dashboard login/setup through its card. The generated initial password is in `~/.config/omniroute/omniroute.env`. Configure providers yourself. Its API requires a key and the service stays loopback-only.
 - Codex CLI: the existing ChatGPT login is preserved. If the native CLI reports signed out, complete its normal owner login.

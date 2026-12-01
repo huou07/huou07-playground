@@ -1,6 +1,6 @@
 # Remote access network
 
-How the playground is reached from a client that is not on the LAN, and why the
+How the Turtle Shell is reached from a client that is not on the LAN, and why the
 topology looks the way it does. The WireGuard endpoint is published as a
 **DNS-only AAAA record**; there is no inbound IPv4 path at all.
 
@@ -71,7 +71,7 @@ Client behaviour that follows from the design:
   result in memory. After a real prefix change the tunnel stays down until the
   client re-resolves — the daemon's 15 s health probe does this automatically by
   rebuilding the tunnel after 4 consecutive ping failures.
-- `AllowedIPs = 10.8.0.1/32` routes only the playground, so the client's normal
+- `AllowedIPs = 10.8.0.1/32` routes only the Turtle Shell, so the client's normal
   traffic never enters the tunnel.
 
 ## Verifying after a reboot
@@ -82,7 +82,7 @@ Nothing is watching after a power cut, so the checks run themselves:
   90 s after every boot: uplink addresses, IPv6 egress, published AAAA and A
   count, the Kiri and DDNS units, `wg0` plus its inbound `3478/udp` counter, the
   DDNS state and journal, and every service over loopback and `wg0`.
-- `deploy/network/h07-vpn-status` re-checks the whole path on demand from the
+- `deploy/network/ts-vpn-status` re-checks the whole path on demand from the
   owner account, including the client's own tunnel state.
 
 The inbound counter is the load-bearing number: a handshake in `wg show` only

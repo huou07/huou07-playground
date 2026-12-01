@@ -19,9 +19,9 @@ The preflight also established facts that differ from the task brief:
   - `docs/IMPLEMENTATION.md`
   - `docs/ROADMAP.md`
   - `docs/SECURITY.md`
-  - `docs/prompts/IMPLEMENT-H07P.md`
+  - `docs/prompts/IMPLEMENT-TS.md`
   - `docs/security/credential-guard/proposed-spec-v1.md`
-  - plus untracked `docs/prompts/UPGRADE-H07P.md`
+  - plus untracked `docs/prompts/UPGRADE-TS.md`
 - The brief's section-1 list (`telemetry.rs`, `tests/e2e/product.spec.mjs`,
   `tests/test_app.py`, `web/app.py`, `web/static/app.js`) is not modified in
   this checkout at all.
@@ -37,7 +37,7 @@ The preflight also established facts that differ from the task brief:
 | `docs/IMPLEMENTATION.md` | byte-identical to upstream (`9512ccb4`) | adopt upstream (no-op) |
 | `docs/SECURITY.md` | byte-identical to upstream (`9512ccb4`) | adopt upstream (no-op) |
 | `docs/ROADMAP.md` | byte-identical to `9512ccb4`; upstream `a91bd571` supersedes it | adopt upstream |
-| `docs/prompts/IMPLEMENT-H07P.md` | independent edit; upstream does not touch the file | preserve |
+| `docs/prompts/IMPLEMENT-TS.md` | independent edit; upstream does not touch the file | preserve |
 | `docs/security/credential-guard/proposed-spec-v1.md` | independent edit; upstream does not touch the file | preserve |
 | `deploy/package/dashboard.env` | owner-only mode 600; unreadable at this uid; unchanged upstream | leave untouched in production checkout |
 

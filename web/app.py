@@ -158,7 +158,7 @@ def wireguard_interface_addresses() -> list[str]:
 
 def cpu_package_power() -> dict:
     """Read a fresh, sanitized package-power sample from the restricted collector."""
-    path = Path(os.environ.get("POWER_FILE", "/var/lib/huou07-playground-power/sample.json"))
+    path = Path(os.environ.get("POWER_FILE", "/var/lib/turtle-shell-power/sample.json"))
     try:
         sample = json.loads(path.read_text())
         sampled_at = sample.get("sampled_at")
@@ -217,7 +217,7 @@ def gpu_metrics() -> dict:
 
 def intel_gpu_metrics() -> dict:
     """Read the short-lived, root-collected Intel i915 utilization sample."""
-    path = Path(os.environ.get("GPU_FILE", "/var/lib/huou07-playground-gpu/sample.json"))
+    path = Path(os.environ.get("GPU_FILE", "/var/lib/turtle-shell-gpu/sample.json"))
     try:
         sample = json.loads(path.read_text())
         sampled_at = sample.get("sampled_at")
@@ -320,6 +320,47 @@ def swap_and_zram_metrics(swaps_text: str | None = None, sys_block: Path = Path(
         {"devices": disk_swaps, "used": active_swap_used, "total": active_swap_total, "percent": round(active_swap_used * 100 / active_swap_total) if active_swap_total else None, "disk_used": disk_swap_used, "disk_total": disk_swap_total},
         {"devices": zram_devices, "used": zram_used, "total": zram_total, "compressed": zram_compressed, "physical_used": zram_physical_used, "swap_used": zram_swap_used, "swap_total": zram_swap_total},
     )
+
+
+def fan_metrics(hwmon: Path = Path("/sys/class/hwmon")) -> dict | None:
+    """Read bounded fan tachometer values; None when the host exposes no fan."""
+    fans = []
+    for device in (sorted(hwmon.glob("hwmon*")) if hwmon.is_dir() else []):
+        sensor = read_text(str(device / "name")).strip()[:40]
+        for input_path in sorted(device.glob("fan*_input")):
+            stem = input_path.name.removesuffix("_input")
+            if not stem.startswith("fan") or not stem[3:].isdigit():
+                continue
+            try:
+                rpm = int(input_path.read_text().strip())
+            except (OSError, ValueError):
+                continue
+            # 0 is a stopped fan the kernel still reports; anything above a
+            # plausible tachometer reading is a driver defect.
+            if rpm < 0 or rpm > 40000:
+                continue
+            label = read_text(str(device / f"{stem}_label")).strip()[:40] or stem
+            fans.append({"label": label, "rpm": rpm, "sensor": sensor})
+    if not fans:
+        return None
+    # dell_smm and dell_ddv can expose one physical fan twice; keep one reading
+    # per (label, rpm) and prefer the driver that names the fan.
+    unique: list[dict] = []
+    for fan in fans:
+        same = next((f for f in unique if f["rpm"] == fan["rpm"]), None)
+        if same is None:
+            unique.append(fan)
+            continue
+        if same["label"].startswith("fan") and not fan["label"].startswith("fan"):
+            unique[unique.index(same)] = fan
+    unique = sorted(unique, key=lambda f: f["label"])[:16]
+    return {
+        "available": True,
+        "fans": unique,
+        "max_rpm": max((f["rpm"] for f in unique), default=None),
+        "count": len(unique),
+        "measurement": "Fan tachometer",
+    }
 
 
 def linux_metrics() -> dict:
@@ -426,6 +467,7 @@ def linux_metrics() -> dict:
         "system": {"os": platform.platform(), "kernel": platform.release(), "uptime_seconds": max(0, float(read_text("/proc/uptime", "0").split()[0]))},
         "gpu": gpu_metrics(),
         "power": cpu_package_power(),
+        "fans": fan_metrics(),
     }
 
 
@@ -528,8 +570,8 @@ def cockpit_files_status() -> dict:
         return {"available": False, "installed": False, "move_available": False, "reason": "Cockpit Files is available when deployed on Linux."}
     package = any((Path(root) / "files" / "manifest.json").is_file() for root in ("/usr/share/cockpit", "/usr/local/share/cockpit"))
     move_package = (
-        any((Path(root) / "huou07-move-files" / "manifest.json").is_file() for root in ("/usr/share/cockpit", "/usr/local/share/cockpit"))
-        and Path("/usr/libexec/huou07-move-files").is_file()
+        any((Path(root) / "turtle-shell-move-files" / "manifest.json").is_file() for root in ("/usr/share/cockpit", "/usr/local/share/cockpit"))
+        and Path("/usr/libexec/turtle-shell-move-files").is_file()
     )
     if not package:
         return {"available": False, "installed": False, "move_available": move_package, "reason": "Cockpit Files is not installed."}
@@ -546,7 +588,7 @@ def wg_easy_needs_setup() -> bool:
 
     opener = build_opener(ProxyHandler({}), NoRedirect())
     try:
-        response = opener.open(Request("http://127.0.0.1:51821/", headers={"User-Agent": "huou07-playground/0.1"}), timeout=1)
+        response = opener.open(Request("http://127.0.0.1:51821/", headers={"User-Agent": "turtle-shell/0.1"}), timeout=1)
         response.close()
         return False
     except HTTPError as error:
@@ -682,7 +724,7 @@ def app_health(url: str, method: str) -> str:
 
     opener = build_opener(ProxyHandler({}), NoRedirect())
     try:
-        request = Request(url, method=method, headers={"User-Agent": "huou07-playground/0.1"})
+        request = Request(url, method=method, headers={"User-Agent": "turtle-shell/0.1"})
         response = opener.open(request, timeout=1)
         try:
             return "available" if 200 <= response.status < 400 else "unavailable"
@@ -732,7 +774,7 @@ def validate_app_entries(config: object) -> list[dict]:
 def save_app_registry(config: object) -> None:
     """Atomically save the non-executable app list in the service-owned config dir."""
     apps = validate_app_entries(config)
-    path = Path(os.environ.get("APPS_FILE", "/var/lib/huou07-playground/apps.json"))
+    path = Path(os.environ.get("APPS_FILE", "/var/lib/turtle-shell/apps.json"))
     if path.parent.is_symlink() or not path.parent.is_dir() or path.is_symlink() or not path.is_file():
         raise OSError("Application registry path is unavailable.")
     group_id = path.stat().st_gid
@@ -752,7 +794,7 @@ def save_app_registry(config: object) -> None:
 
 
 def app_registry() -> dict:
-    path = Path(os.environ.get("APPS_FILE", "/var/lib/huou07-playground/apps.json"))
+    path = Path(os.environ.get("APPS_FILE", "/var/lib/turtle-shell/apps.json"))
     try:
         apps = validate_app_entries(json.loads(path.read_text()))
     except (OSError, UnicodeError, json.JSONDecodeError, ValueError, TypeError):
@@ -768,7 +810,7 @@ def app_registry() -> dict:
 
 def app_icon(name: str) -> tuple[str, bytes] | None:
     """Fetch a small icon only from the registered app's loopback service."""
-    path = Path(os.environ.get("APPS_FILE", "/var/lib/huou07-playground/apps.json"))
+    path = Path(os.environ.get("APPS_FILE", "/var/lib/turtle-shell/apps.json"))
     try:
         apps = validate_app_entries(json.loads(path.read_text()))
         app = next(item for item in apps if item["name"].casefold() == name.casefold())
@@ -871,7 +913,7 @@ def app_icon(name: str) -> tuple[str, bytes] | None:
 def mutate_app_registry(change: object) -> None:
     if not isinstance(change, dict):
         raise ValueError
-    path = Path(os.environ.get("APPS_FILE", "/var/lib/huou07-playground/apps.json"))
+    path = Path(os.environ.get("APPS_FILE", "/var/lib/turtle-shell/apps.json"))
     current = validate_app_entries(json.loads(path.read_text()))
     action = change.get("action")
     name = change.get("name")
@@ -901,7 +943,7 @@ def mutate_app_registry(change: object) -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Huou07Playground/0.1"
+    server_version = "TurtleShell/0.1"
 
     def do_GET(self) -> None:
         if self.path == "/api/health":
@@ -931,7 +973,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/apps/launch?"):
             if len(self.headers.get_all("Authorization", [])) != 1 or not owner_launch_authorized(self.headers.get("Authorization")):
                 self.send_response(401)
-                self.send_header("WWW-Authenticate", 'Basic realm="Playground owner"')
+                self.send_header("WWW-Authenticate", 'Basic realm="Turtle Shell owner"')
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", "0")
                 self.end_headers()
@@ -1133,7 +1175,7 @@ def main() -> None:
     port = int(os.environ.get("PORT", str(configured_port("dashboard", default=8765))))
     servers = [HTTPServer((host, port), Handler)]
     wg_servers = []
-    print(f"huou07 playground loopback listener ready on port {port}")
+    print(f"Turtle Shell loopback listener ready on port {port}")
     for address in wireguard_interface_addresses():
         try:
             server = InterfaceBoundHTTPServer((address, port), Handler, "wg0")

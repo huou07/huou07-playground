@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enforce the bounded H07P performance budget for the named machine class.
+"""Enforce the bounded TS performance budget for the named machine class.
 
 Runs tools/measure-product.py (bounded /proc measurement of the launched process
 tree) against the Rust server and compares the worst repeat with the calibrated
@@ -54,7 +54,7 @@ def main():
         return 3
     limits = budget.get("budgets") or {}
 
-    workdir = Path(tempfile.mkdtemp(prefix="h07p-perf-budget-"))
+    workdir = Path(tempfile.mkdtemp(prefix="ts-perf-budget-"))
     raw = workdir / "measurement.json"
     command = [
         sys.executable, str(measure),

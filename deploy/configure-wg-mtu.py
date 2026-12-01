@@ -62,7 +62,7 @@ def main():
                           'runtime_mtu': runtime, 'target_mtu': MTU}), flush=True)
         if not args.apply:
             return
-        backup = Path('/var/backups/h07p-wg-mtu')
+        backup = Path('/var/backups/ts-wg-mtu')
         backup.mkdir(parents=True, exist_ok=True, mode=0o700)
         backup.chmod(0o700)
         record = backup / f'{time.time_ns()}.json'

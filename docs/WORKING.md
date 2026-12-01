@@ -1,13 +1,13 @@
 # Working guide
 
-Purpose: scope, authority and working procedure for H07P agents.
+Purpose: scope, authority and working procedure for Turtle Shell agents.
 Product behavior belongs in PRODUCT, ARCHITECTURE, SECURITY and UX.
 This guide does not grant OS privilege or tools.
 
 ## Scope and authority
 
 Current task exception, 2026-11-24: the owner authorizes a security audit of
-Playground and the Debian host plus a remediation phase — adding ufw rate limits,
+Turtle Shell and the Debian host plus a remediation phase — adding ufw rate limits,
 deleting the abandoned worker/agent-isolation code and its docs, narrowing the
 owner's sudo rule to password-required commands, migrating the container runtime,
 and putting TLS in front of the VPN-facing services. Preserve all project files and
@@ -15,7 +15,7 @@ directories; never print secret values. This supersedes the historical hosted-on
 and no-live-host instructions below for this task. See
 [VALIDATION](VALIDATION.md) for scope and evidence.
 
-H07P is the independent huou07-playground repository registered in the Hub.
+Turtle Shell is the independent turtle-shell repository registered in the Hub.
 Optimize completed owner journeys, latency, resource use and trustworthy isolation;
 commit counts, code volume and checklist completion are not product outcomes.
 

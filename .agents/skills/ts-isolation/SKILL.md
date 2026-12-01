@@ -1,14 +1,14 @@
 ---
-name: h07p-isolation
-description: Implement or review H07P owner authentication, secret detection, harness launching and the honest same-UID limits of single-user mode. Excludes ordinary telemetry and styling.
+name: ts-isolation
+description: Implement or review Turtle Shell owner authentication, secret detection, harness launching and the honest same-UID limits of single-user mode. Excludes ordinary telemetry and styling.
 ---
 
-# H07P security boundary
+# Turtle Shell security boundary
 
 Read [security](../../../docs/SECURITY.md) and
 [architecture](../../../docs/ARCHITECTURE.md) for the scoped boundary.
 
-H07P runs in **single-user** mode: the dashboard, the control helper and every
+Turtle Shell runs in **single-user** mode: the dashboard, the control helper and every
 harness run as the owner (`huou07`). There are no worker accounts, no ACL policy,
 no broker approvals and no Landlock ruleset. Work that assumes those mechanisms
 is obsolete — say so instead of implementing against them.

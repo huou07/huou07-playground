@@ -19,11 +19,11 @@ def main():
     assert os.geteuid() == 0
     assert os.readlink('/proc/self/ns/mnt') != os.readlink('/proc/1/ns/mnt'), 'private mount namespace required'
     binary = str(Path(sys.argv[1]).resolve())
-    root = Path(tempfile.mkdtemp(prefix='h07p-fs-', dir='/var/tmp'))
+    root = Path(tempfile.mkdtemp(prefix='ts-fs-', dir='/var/tmp'))
     root.chmod(0o755)
     nas = root / 'nas'
     nas.mkdir()
-    user = pwd.getpwnam('huou07-playground')
+    user = pwd.getpwnam('turtle-shell')
     checks = 0
 
     def demote():
@@ -33,7 +33,7 @@ def main():
 
     def actor(request, payload=b''):
         process = subprocess.run([binary, 'fs-actor'], input=(json.dumps(request)+'\n').encode()+payload,
-                                 env={'H07P_NAS_DIR': str(nas)}, preexec_fn=demote,
+                                 env={'TS_NAS_DIR': str(nas)}, preexec_fn=demote,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=8)
         line, _, data = process.stdout.partition(b'\n')
         return json.loads(line), data
@@ -51,10 +51,10 @@ def main():
         response, _ = actor(dict(op='fs_upload', area='nas', path='/full.bin', length=4*1024*1024), b'x'*(4*1024*1024))
         check(not response['ok'], 'ENOSPC is a failure')
         check(not (nas/'full.bin').exists(), 'ENOSPC never publishes a completed destination')
-        check(not list(nas.glob('.h07p-upload-*')), 'ENOSPC removes temporary uploads')
+        check(not list(nas.glob('.ts-upload-*')), 'ENOSPC removes temporary uploads')
         response, _ = actor(dict(op='fs_upload', area='nas', path='/short.bin', length=1000), b'partial')
         check(not response['ok'] and not (nas/'short.bin').exists(), 'canceled/short upload is not published')
-        check(not list(nas.glob('.h07p-upload-*')), 'short upload cleans temporary files')
+        check(not list(nas.glob('.ts-upload-*')), 'short upload cleans temporary files')
         original = nas / 'original.log'
         original.write_bytes(b'original must survive failed replacement')
         os.chown(original, user.pw_uid, user.pw_gid)
@@ -68,7 +68,7 @@ def main():
         response, _ = actor(replacement, b'r' * (1024*1024))
         check(not response['ok'], 'atomic replacement fails on ENOSPC')
         check(original.read_bytes() == b'original must survive failed replacement', 'ENOSPC replacement preserves original')
-        check(not list(nas.glob('.h07p-replace-*')), 'failed replacement cleans its private staging directory')
+        check(not list(nas.glob('.ts-replace-*')), 'failed replacement cleans its private staging directory')
         filler.unlink()
         replacement['length'] = 100
         response, _ = actor(replacement, b'short')
@@ -76,7 +76,7 @@ def main():
         original.unlink()
         response, _ = actor(dict(op='fs_list', area='nas', path='/'))
         check(response['data']['capacity']['total'] == 2*1024*1024, 'capacity reflects actual selected mount')
-        orphan = nas / ('.h07p-upload-' + 'a'*64)
+        orphan = nas / ('.ts-upload-' + 'a'*64)
         orphan.write_bytes(b'synthetic interrupted upload')
         os.chown(orphan, user.pw_uid, user.pw_gid)
         with orphan.open('rb') as active:
@@ -143,7 +143,7 @@ def main():
         peaks = []
         for size in (16*1024*1024, 64*1024*1024):
             name = '/stream-' + str(size)
-            p = subprocess.Popen([binary,'fs-actor'], env={'H07P_NAS_DIR':str(nas)}, preexec_fn=demote,
+            p = subprocess.Popen([binary,'fs-actor'], env={'TS_NAS_DIR':str(nas)}, preexec_fn=demote,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             p.stdin.write((json.dumps(dict(op='fs_upload',area='nas',path=name,length=size))+'\n').encode())
             digest = hashlib.sha256()
@@ -159,7 +159,7 @@ def main():
                 peak = max(peak, *[int(line.split()[1]) for line in fields if line.startswith('VmRSS:')])
             p.stdin.close()
             check(json.loads(p.stdout.readline())['ok'] and p.wait(timeout=10)==0, 'streaming upload completes')
-            p = subprocess.Popen([binary,'fs-actor'], env={'H07P_NAS_DIR':str(nas)}, preexec_fn=demote,
+            p = subprocess.Popen([binary,'fs-actor'], env={'TS_NAS_DIR':str(nas)}, preexec_fn=demote,
                                  stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             p.stdin.write((json.dumps(dict(op='fs_read',area='nas',path=name))+'\n').encode())
             p.stdin.close()

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=TS Maintenance
+Name[vi]=TS — Cài đặt và sửa lỗi
+Comment=Install, update, repair, rollback or uninstall TS while retaining data
+Comment[vi]=Cài đặt, cập nhật, sửa lỗi và gỡ TS, giữ nguyên dữ liệu
+Exec=/usr/sbin/ts-setup
+Terminal=true
+Icon=applications-system
+Categories=System;Settings;

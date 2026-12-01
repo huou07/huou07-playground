@@ -30,7 +30,7 @@ OMNIROUTE_PORTS = {"DASHBOARD_PORT": 22128, "API_PORT": 22129, "LIVE_WS_PORT": 2
 
 class Stage:
     def __init__(self) -> None:
-        self.tag = "h07-check-" + secrets.token_hex(5)
+        self.tag = "ts-check-" + secrets.token_hex(5)
         self.volumes: list[str] = []
         self.containers: list[str] = []
         self.config_files = (
@@ -195,19 +195,19 @@ class Stage:
         dashboard = OMNIROUTE_PORTS["DASHBOARD_PORT"]
         self.wait_http("OmniRoute health", f"http://127.0.0.1:{dashboard}/api/health")
         self.wait_http("OmniRoute dashboard", f"http://127.0.0.1:{dashboard}/", html=True)
-        probe = "require('node:fs').writeFileSync('/app/data/.playground-readiness', 'persistent')"
+        probe = "require('node:fs').writeFileSync('/app/data/.turtle-shell-readiness', 'persistent')"
         self.run("OmniRoute data write", [DOCKER, "exec", omniroute, "node", "-e", probe])
         self.run("temporary OmniRoute restart", [DOCKER, "restart", omniroute])
         self.wait_http("OmniRoute recovery", f"http://127.0.0.1:{dashboard}/api/health", timeout=90)
         value = self.run("OmniRoute data verification", [
             DOCKER, "exec", omniroute, "node", "-e",
-            "process.stdout.write(require('node:fs').readFileSync('/app/data/.playground-readiness', 'utf8'))",
+            "process.stdout.write(require('node:fs').readFileSync('/app/data/.turtle-shell-readiness', 'utf8'))",
         ]).stdout
         if value != "persistent":
             raise RuntimeError("OmniRoute data volume did not persist across restart.")
         self.run("OmniRoute probe cleanup", [
             DOCKER, "exec", omniroute, "node", "-e",
-            "require('node:fs').unlinkSync('/app/data/.playground-readiness')",
+            "require('node:fs').unlinkSync('/app/data/.turtle-shell-readiness')",
         ])
         print("OmniRoute data persisted across restart.")
         print("No model inference was requested.")

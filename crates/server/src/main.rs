@@ -59,13 +59,13 @@ pub fn user_ids(name: &str) -> Result<(u32, u32), String> {
 }
 fn main() {
     if let Err(e) = run() {
-        eprintln!("H07P: {e}");
+        eprintln!("Turtle Shell: {e}");
         std::process::exit(1)
     }
 }
 #[cfg(not(target_os = "linux"))]
 fn run() -> Result<(), String> {
-    Err("H07P host server: Linux is supported; other platforms Coming soon".into())
+    Err("Turtle Shell host server: Linux is supported; other platforms Coming soon".into())
 }
 #[cfg(target_os = "linux")]
 fn run() -> Result<(), String> {
@@ -88,11 +88,11 @@ fn run() -> Result<(), String> {
             return Ok(());
         }
         Some("--help") => {
-            println!("H07P Linux owner dashboard\nRuns the owner dashboard and the native harness launcher. Run `h07p-server helper` for the control service.");
+            println!("Turtle Shell Linux owner dashboard\nRuns the owner dashboard and the native harness launcher. Run `ts-server helper` for the control service.");
             return Ok(());
         }
         None => {}
-        _ => return Err("Unknown H07P mode".into()),
+        _ => return Err("Turtle Shell: unknown mode".into()),
     }
     let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".into());
     if !["127.0.0.1", "::1", "localhost"].contains(&host.as_str()) {

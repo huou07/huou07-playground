@@ -1,18 +1,18 @@
 [Unit]
-Description=huou07 playground personal dashboard
+Description=Turtle Shell personal dashboard
 # wg0 is created by the Kiri unit since the 2026-11-24 migration.
 After=network.target kiri-wg-easy.service
 
 [Service]
 Type=simple
-User=huou07-playground
-Group=huou07-playground
+User=turtle-shell
+Group=turtle-shell
 SupplementaryGroups=huou07-dsh-link
-WorkingDirectory=/opt/huou07-playground/current/web
+WorkingDirectory=/opt/turtle-shell/current/web
 Environment=HOST=127.0.0.1
-Environment=APPS_FILE=/var/lib/huou07-playground/apps.json
-EnvironmentFile=-/etc/huou07-playground/opencode-proxy.env
-ExecStart=/usr/bin/python3 /opt/huou07-playground/current/web/app.py
+Environment=APPS_FILE=/var/lib/turtle-shell/apps.json
+EnvironmentFile=-/etc/turtle-shell/opencode-proxy.env
+ExecStart=/usr/bin/python3 /opt/turtle-shell/current/web/app.py
 Restart=on-failure
 RestartSec=2s
 UMask=0027
@@ -27,7 +27,7 @@ ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
-StateDirectory=huou07-playground
+StateDirectory=turtle-shell
 StateDirectoryMode=0750
 ReadOnlyPaths=/proc /sys
 

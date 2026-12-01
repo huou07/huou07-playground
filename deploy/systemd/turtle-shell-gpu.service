@@ -1,20 +1,19 @@
 [Unit]
-Description=Collect secret-free WireGuard status for huou07 playground
-# wg0 is created by the Kiri unit after the 2026-11-24 migration.
-After=kiri-wg-easy.service
+Description=Read-only Intel GPU sample for Turtle Shell
 
 [Service]
 Type=oneshot
 User=root
 Group=root
-StateDirectory=huou07-wg-easy-status
+SupplementaryGroups=video render
+StateDirectory=turtle-shell-gpu
 StateDirectoryMode=0755
 UMask=0022
 Environment=PATH=/usr/bin:/bin
-ExecStart=/usr/bin/python3 /usr/local/libexec/huou07-wg-easy/status.py
+ExecStart=/usr/bin/python3 /opt/turtle-shell/current/deploy/gpu.py
 NoNewPrivileges=yes
 PrivateTmp=yes
-PrivateDevices=yes
+PrivateDevices=no
 ProtectSystem=strict
 ProtectHome=yes
 ProtectKernelTunables=yes
@@ -22,8 +21,9 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-RestrictAddressFamilies=AF_UNIX AF_NETLINK
-CapabilityBoundingSet=CAP_NET_ADMIN
-AmbientCapabilities=CAP_NET_ADMIN
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=CAP_SYS_ADMIN
+AmbientCapabilities=CAP_SYS_ADMIN
+RestrictNamespaces=yes
 SystemCallFilter=~@mount @reboot @swap @module bpf open_by_handle_at name_to_handle_at
 ReadOnlyPaths=/proc /sys

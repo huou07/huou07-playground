@@ -52,7 +52,7 @@ fn parts(path: &str) -> Result<Vec<String>> {
 }
 fn root(area: &str) -> Result<File> {
     let path = match area {
-        "nas" => std::env::var("H07P_NAS_DIR").unwrap_or_else(|_| {
+        "nas" => std::env::var("TS_NAS_DIR").unwrap_or_else(|_| {
             crate::paths::state()
                 .join("nas")
                 .to_string_lossy()
@@ -144,7 +144,7 @@ fn names(dir: &File) -> Result<Vec<String>> {
     Ok(result)
 }
 fn temporary_name(name: &str) -> bool {
-    name.strip_prefix(".h07p-upload-")
+    name.strip_prefix(".ts-upload-")
         .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 fn login_file(request: &Value) -> Result<Value> {
@@ -249,7 +249,7 @@ fn login_file(request: &Value) -> Result<Value> {
             true,
         )
     } else {
-        let temporary = format!(".h07p-upload-{}", crate::random_token()?);
+        let temporary = format!(".ts-upload-{}", crate::random_token()?);
         let result = (|| {
             let mut file = open_at(
                 &dir,
@@ -362,7 +362,7 @@ fn search(area: &str, path: &str, query: &str, recursive: bool) -> Result<Value>
                 continue;
             }
             visited += 1;
-            if name.starts_with(".h07p-replace-") || name.starts_with(".h07p-broker-") {
+            if name.starts_with(".ts-replace-") || name.starts_with(".ts-broker-") {
                 continue;
             }
             if temporary_name(name)
@@ -612,7 +612,7 @@ fn replace_from_input(
     if !old.is_file() || old.nlink() != 1 || old.uid() != unsafe { libc::geteuid() } {
         return Err("Replace requires one owner-owned non-aliased regular file".into());
     }
-    let stage = format!(".h07p-replace-{}", crate::random_token()?);
+    let stage = format!(".ts-replace-{}", crate::random_token()?);
     if unsafe { libc::mkdirat(dir.as_raw_fd(), c(&stage)?.as_ptr(), 0o700) } != 0 {
         return Err(io(std::io::Error::last_os_error()));
     }
@@ -739,7 +739,7 @@ fn broker_mutate(area: &str, path: &str, op: &str, request: &Value) -> Result<()
         // Keep the approved inode open across rename so it cannot be recycled.
         let original = open_at(&dir, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
         expected(&original, request, false)?;
-        let quarantine = format!(".h07p-delete-{}", crate::random_token()?);
+        let quarantine = format!(".ts-delete-{}", crate::random_token()?);
         if unsafe { libc::mkdirat(dir.as_raw_fd(), c(&quarantine)?.as_ptr(), 0o700) } != 0 {
             return Err(io(std::io::Error::last_os_error()));
         }
@@ -782,7 +782,7 @@ fn broker_mutate(area: &str, path: &str, op: &str, request: &Value) -> Result<()
             return Err("Approved write exceeds 64 KiB".into());
         }
         if op == "fs_broker_create" {
-            let stage = format!(".h07p-create-{}", crate::random_token()?);
+            let stage = format!(".ts-create-{}", crate::random_token()?);
             if unsafe { libc::mkdirat(dir.as_raw_fd(), c(&stage)?.as_ptr(), 0o700) } != 0 {
                 return Err(io(std::io::Error::last_os_error()));
             }
@@ -950,7 +950,7 @@ pub fn actor() -> Result<()> {
             if stat_at(&dir, &name).is_ok() {
                 return Err("Destination exists; overwrite is never implicit".into());
             }
-            let temp = format!(".h07p-upload-{}", crate::random_token()?);
+            let temp = format!(".ts-upload-{}", crate::random_token()?);
             let mut file = open_at(
                 &dir,
                 &temp,

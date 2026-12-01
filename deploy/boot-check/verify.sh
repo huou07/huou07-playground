@@ -2,14 +2,14 @@
 # Durable post-boot evidence for the huou07 IPv6-only WireGuard setup.
 #
 # Runs unattended after every boot. It answers one question: "does the
-# playground still work through the tunnel the client dials?" — so it records
+# Turtle Shell still work through the tunnel the client dials?" — so it records
 # the address family actually published, the tunnel's inbound counters, and
 # every service over both loopback and wg0. Read-only: it never changes state.
 set -u
 
 # The published name comes from the DDNS configuration, never from a literal, so
 # a rename does not leave the check verifying a domain nobody dials any more.
-RECORD=$(sed -n 's/^DDNS_RECORD=//p' /etc/huou07-playground/ddns.env 2>/dev/null | head -1)
+RECORD=$(sed -n 's/^DDNS_RECORD=//p' /etc/turtle-shell/ddns.env 2>/dev/null | head -1)
 RECORD=${RECORD:-vpn.an3tocom.space}
 # Ask the zone for its own authoritative servers instead of hard-coding the pair
 # that happened to be assigned when this check was written.
@@ -46,7 +46,7 @@ R="$OUT/latest.txt"
   for u in huou07-ddns.timer kiri.service kiri-wg-easy.service huou07-wg-endpoint.service cloudflared.service; do
     printf '  %-28s %s/%s\n' "$u" "$(systemctl is-enabled "$u" 2>&1)" "$(systemctl is-active "$u" 2>&1)"
   done
-  echo "  playground helper (user unit): $(systemctl --machine=huou07@.host --user is-active huou07-playground-helper.service 2>&1)"
+  echo "  Turtle Shell helper (user unit): $(systemctl --machine=huou07@.host --user is-active turtle-shell-helper.service 2>&1)"
   echo
 
   echo "-- wireguard --"

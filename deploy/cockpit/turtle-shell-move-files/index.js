@@ -121,7 +121,7 @@ form.addEventListener("submit", async (event) => {
   button.disabled = true;
   status.textContent = "Moving…";
   try {
-    const result = await cockpit.spawn(["/usr/libexec/huou07-move-files", source, destination], { err: "message" });
+    const result = await cockpit.spawn(["/usr/libexec/turtle-shell-move-files", source, destination], { err: "message" });
     status.textContent = `Moved to ${result.trim()}.`;
   } catch (error) {
     status.textContent = error.message || "The file could not be moved.";

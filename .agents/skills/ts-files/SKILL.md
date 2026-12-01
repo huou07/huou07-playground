@@ -1,9 +1,9 @@
 ---
-name: h07p-files
-description: Implement H07P private NAS and host Storage file operations, previews and recovery UX. Excludes generic navigation and isolation-only changes.
+name: ts-files
+description: Implement Turtle Shell private NAS and host Storage file operations, previews and recovery UX. Excludes generic navigation and isolation-only changes.
 ---
 
-# H07P file journeys
+# Turtle Shell file journeys
 
 Read [product](../../../docs/PRODUCT.md), [UX](../../../docs/UX.md) and
 [security](../../../docs/SECURITY.md) for the affected flow.

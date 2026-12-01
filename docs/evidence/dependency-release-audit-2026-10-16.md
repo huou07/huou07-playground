@@ -57,7 +57,7 @@ Lintian 2.122.0 ran from downloaded/extracted packages in an isolated temporary
 tree. No audit-tool package was installed into the running OS. The inspected
 `huou07-playground_0.2.0_amd64.deb` passes with no errors or warnings using no user
 configuration. One narrowly scoped packaged override covers the explicitly
-required versioned `/opt/huou07-playground` layout; this is an owner-distributed
+required versioned `/opt/turtle-shell` layout; this is an owner-distributed
 application package, not a claim of Debian archive policy compliance.
 
 Concrete findings were repaired: Python-dependent postrm, absent copyright and

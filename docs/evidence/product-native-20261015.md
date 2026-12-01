@@ -1,4 +1,4 @@
-# H07P product integration — 2026-10-15
+# Turtle Shell product integration — 2026-10-15
 
 This is executed Debian evidence under the owner's explicit authorization in this
 conversation. It is not hosted-CI evidence or human acceptance. Production was

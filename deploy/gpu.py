@@ -11,7 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
-GPU_FILE = Path("/var/lib/huou07-playground-gpu/sample.json")
+GPU_FILE = Path("/var/lib/turtle-shell-gpu/sample.json")
 
 
 def last_json_sample(output: str) -> dict | None:

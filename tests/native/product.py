@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Real Debian UID/PAM/API tests using disposable data, never owner credentials.
 
-Run explicitly as root: product.py /absolute/path/to/h07p-server --host-fixture
+Run explicitly as root: product.py /absolute/path/to/ts-server --host-fixture
 The fixture helper cannot stop production services or bind VPN relays.
 """
 import hashlib
@@ -30,11 +30,11 @@ def run(*args, **kwargs):
 def main():
     assert os.geteuid() == 0 and sys.argv[2:] == ["--host-fixture"]
     binary = str(Path(sys.argv[1]).resolve())
-    root = Path(tempfile.mkdtemp(prefix="h07p-native-", dir="/var/tmp"))
+    root = Path(tempfile.mkdtemp(prefix="ts-native-", dir="/var/tmp"))
     os.chmod(root, 0o755)
     owner = pwd.getpwnam("huou07")
-    service = pwd.getpwnam("huou07-playground")
-    account = "h07p-test-" + secrets.token_hex(3)
+    service = pwd.getpwnam("turtle-shell")
+    account = "ts-test-" + secrets.token_hex(3)
     unit = account + ".service"
     # The workspace lives inside the fixture root so the fixture never depends on
     # host default ACLs or on a traversable owner home: /var/tmp and the fixture
@@ -62,11 +62,11 @@ def main():
             p.mkdir(mode=0o700)
             os.chown(p, service.pw_uid, service.pw_gid)
         (root / "control").mkdir(mode=0o700)
-        env = dict(os.environ, H07P_OWNER=account, H07P_RELAYS="false",
-                   H07P_CONTROL_DIR=str(root / "control"),
-                   H07P_NAS_DIR=str(root / "nas"), H07P_STATE_DIR=str(root / "state"),
+        env = dict(os.environ, TS_OWNER=account, TS_RELAYS="false",
+                   TS_CONTROL_DIR=str(root / "control"),
+                   TS_NAS_DIR=str(root / "nas"), TS_STATE_DIR=str(root / "state"),
                    APPS_FILE=str(root / "state/apps.json"),
-                   H07P_HELPER_SOCKET=str(root / "run/admin.sock"))
+                   TS_HELPER_SOCKET=str(root / "run/admin.sock"))
         log = open(root / "runtime.log", "wb")
         processes.append(subprocess.Popen([binary, "helper"], env=dict(env, OPENCODE_PUBLIC_USERNAME="fixture-web-owner", OPENCODE_PUBLIC_PASSWORD="synthetic-existing-web-password"), stdout=log, stderr=log))
         for _ in range(100):
@@ -93,7 +93,7 @@ def main():
                 data = json.dumps(data).encode()
                 h["Content-Type"] = "application/json"
             if authenticated and csrf:
-                h["X-H07P-CSRF"] = csrf
+                h["X-TS-CSRF"] = csrf
             req = urllib.request.Request(base + path, data=data, method=method, headers=h)
             try:
                 r = (client.open(req, timeout=15) if authenticated else urllib.request.urlopen(req, timeout=15))
@@ -188,16 +188,16 @@ def main():
         check(request(ticket["url"].replace("/download?", "/preview?"), authenticated=False)[0] == 401,
               "download link cannot change operation")
         check(request("/api/fs/upload?" + query, b"overwrite", method="PUT")[0] == 400, "no implicit overwrite")
-        if os.environ.get("H07P_NATIVE_BROWSER") == "true":
+        if os.environ.get("TS_NATIVE_BROWSER") == "true":
             report = run("node", "tests/native/browser.mjs", input=json.dumps(dict(
                 base=base, username=account, password=password, nas=str(root / "nas"), download=str(root / "browser-download.bin")
             )).encode()).stdout
             check(hashlib.sha256((root / "browser-download.bin").read_bytes()).digest() == hashlib.sha256(payload).digest(),
                   "real browser download hash")
             print(report.decode().strip())
-        if os.environ.get("H07P_NATIVE_CLI_DIR"):
+        if os.environ.get("TS_NATIVE_CLI_DIR"):
             # Optional operator-controlled Playwright CLI lane, synthetic login only.
-            cli = Path(os.environ['H07P_NATIVE_CLI_DIR'])
+            cli = Path(os.environ['TS_NATIVE_CLI_DIR'])
             assert cli.is_dir() and cli.stat().st_uid == 0 and cli.stat().st_mode & 0o077 == 0
             export = workspace / 'log-exports'
             export.mkdir(mode=0o700)
@@ -236,7 +236,7 @@ def main():
         os.chown(secret_fixture, owner.pw_uid, owner.pw_gid)
         code, detected = value("/api/control/scan", dict(scope=str(workspace), mode="block", content=False))
         check(code == 200 and not detected["content_scanned"], "content scan defaults off")
-        if os.environ.get("H07P_SCANNER"):
+        if os.environ.get("TS_SCANNER"):
             code, detected = value("/api/control/scan", dict(scope=str(workspace), mode="block", content=True))
             # Redacted diagnostic: reasons and counters only, never the bytes a
             # finding matched. A bare assertion here cost three CI rounds.
@@ -247,8 +247,8 @@ def main():
                 partial=detected.get("partial"),
                 content_files=detected.get("content_files"),
                 content_bytes=detected.get("content_bytes"),
-                scanner=os.environ.get("H07P_SCANNER"),
-                scanner_config=os.environ.get("H07P_SCANNER_CONFIG", "<unset>"),
+                scanner=os.environ.get("TS_SCANNER"),
+                scanner_config=os.environ.get("TS_SCANNER_CONFIG", "<unset>"),
             ))
             check(code == 200 and any(f["reason"] == "maintained_scanner_match" for f in detected["findings"]),
                   detail)

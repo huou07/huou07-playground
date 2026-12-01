@@ -1,7 +1,7 @@
 # Credential Guard integration decisions
 
 The pasted v1.0 specification is design advice. This delivery adopts the controls
-that fit the existing H07P architecture and the owner's newer instructions.
+that fit the existing Turtle Shell architecture and the owner's newer instructions.
 
 - P0 was executed against Debian before any new Guard/systemd change; see `p0/`.
 - Single-user mode: the dashboard, helper and harnesses share the owner account (worker UIDs were deleted 2026-11-24). Shared home/apps/project skills remain.

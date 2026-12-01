@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-binary=${1:?Pass the built H07P Rust server binary}
+binary=${1:?Pass the built TS Rust server binary}
 port=18765
 base=http://127.0.0.1:$port
 fixture=$(mktemp -d)
@@ -16,12 +16,12 @@ token, csrf = secrets.token_hex(32), secrets.token_hex(32)
 with sqlite3.connect(root / 'state/owner.db') as db:
     db.execute('CREATE TABLE sessions(token TEXT PRIMARY KEY,username TEXT,csrf TEXT,expires INTEGER)')
     db.execute('INSERT INTO sessions VALUES(?,?,?,?)', (hashlib.sha256(token.encode()).hexdigest(), 'synthetic-owner', csrf, int(time.time()) + 600))
-(root / 'owner-header').write_text('Cookie: h07p_owner=' + token + '\n')
+(root / 'owner-header').write_text('Cookie: ts_owner=' + token + '\n')
 (root / 'owner-header').chmod(0o600)
-(root / 'owner-proof-header').write_text((root / 'owner-header').read_text() + 'X-H07P-CSRF: ' + csrf + '\n')
+(root / 'owner-proof-header').write_text((root / 'owner-header').read_text() + 'X-TS-CSRF: ' + csrf + '\n')
 (root / 'owner-proof-header').chmod(0o600)
 PYFIXTURE
-H07P_STATE_DIR="$fixture/state" APPS_FILE="$fixture/apps.json" STATIC_DIR="$PWD/web/static" HOST=127.0.0.1 PORT="$port" "$binary" >"$log" 2>&1 &
+TS_STATE_DIR="$fixture/state" APPS_FILE="$fixture/apps.json" STATIC_DIR="$PWD/web/static" HOST=127.0.0.1 PORT="$port" "$binary" >"$log" 2>&1 &
 server_pid=$!
 cleanup() {
   kill "$server_pid" 2>/dev/null || true
@@ -52,7 +52,7 @@ printf '%s\n' "$health" | grep -Fq '{"ok":true}'
 printf '%s\n' "$health" | grep -Eiq '^cache-control: no-store'
 printf '%s\n' "$health" | grep -Eiq '^content-type: application/json(; charset=utf-8)?'
 html=$(curl --silent --show-error --fail -D "$log" "$base/")
-printf '%s\n' "$html" | grep -Fq '<title>Home · huou07 playground</title>'
+printf '%s\n' "$html" | grep -Fq '<title>Home · Turtle Shell</title>'
 printf '%s\n' "$html" | grep -Fq 'data-view="settings"'
 grep -Eiq '^content-security-policy: default-src' "$log"
 grep -Eiq '^x-content-type-options: nosniff' "$log"
@@ -86,7 +86,7 @@ printf '%s\n' "$session" | grep -Fq '"authenticated":true'
 status=$(curl --silent --show-error -H @"$fixture/owner-header" -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' "$base/api/apps")
 [ "$status" = 403 ]
 
-if H07P_STATE_DIR="$fixture/state" STATIC_DIR="$PWD/web/static" HOST=0.0.0.0 PORT=18766 "$binary" >"$log" 2>&1; then
+if TS_STATE_DIR="$fixture/state" STATIC_DIR="$PWD/web/static" HOST=0.0.0.0 PORT=18766 "$binary" >"$log" 2>&1; then
   echo "Rust dashboard unexpectedly accepted a non-loopback listener." >&2
   exit 1
 fi

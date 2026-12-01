@@ -2,14 +2,14 @@
 # Re-verify the whole VPN path after a reboot.
 #
 # Run as the owner (the root account has no SSH key for the Mac):
-#   sudo -n -u huou07 /usr/local/bin/h07-vpn-status
+#   sudo -n -u huou07 /usr/local/bin/ts-vpn-status
 #
 # It reports the published record, every service over the tunnel, and the
 # client's own tunnel state, so "the VPN is down" can be narrowed to DNS, the
 # host tunnel or the client without re-deriving the topology.
 set -u
 
-RECORD=$(sed -n 's/^DDNS_RECORD=//p' /etc/huou07-playground/ddns.env 2>/dev/null | head -1)
+RECORD=$(sed -n 's/^DDNS_RECORD=//p' /etc/turtle-shell/ddns.env 2>/dev/null | head -1)
 RECORD=${RECORD:-vpn.an3tocom.space}
 ZONE=${RECORD#*.}
 PORTS="8765 4000 3080 20128 14096"
@@ -39,5 +39,5 @@ ssh -o BatchMode=yes -o ConnectTimeout=6 "${MAC_SSH_HOST:-mac}" \
    echo "  tunnel: $(ifconfig utun4 2>/dev/null | awk "/inet /{print \$2}" | head -1)"
    echo "  reachable: $(ping -c 1 -t 4 10.8.0.1 >/dev/null 2>&1 && echo yes || echo no)"
    echo "  keep-awake: $(pgrep -f caffeinate | wc -l | tr -d " ") process(es)"
-   echo "  playground: $(curl -s -m 8 -o /dev/null -w "%{http_code}" http://10.8.0.1:8765/)"' 2>/dev/null \
+   echo "  Turtle Shell: $(curl -s -m 8 -o /dev/null -w "%{http_code}" http://10.8.0.1:8765/)"' 2>/dev/null \
   || echo "  (Mac unreachable over SSH; set MAC_SSH_HOST if the alias differs)"

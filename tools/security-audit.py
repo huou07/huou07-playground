@@ -23,14 +23,14 @@ STORES = {
     'opencode': [HOME/'.config/opencode', HOME/'.local/share/opencode',
                  HOME/'.local/share/opencode/auth.json', HOME/'.local/state/opencode', HOME/'.cache/opencode'],
     'owner': [HOME/'.ssh', HOME/'.gnupg', HOME/'.secrets',
-              HOME/'.config/huou07-playground', HOME/'.config/litellm', HOME/'.config/omniroute',
-              Path('/etc/huou07-playground'), Path('/etc/huou07-playground/opencode-proxy.env'),
-              HOME/'.config/huou07-playground/opencode-web.env', Path('/var/lib/huou07-playground'),
-              Path('/var/lib/h07p-control'), Path('/var/lib/h07p-private/nas')],
-    'shared': [HOME/'Projects/H07P', HOME/'Projects/H07P/AGENTS.md',
-               HOME/'Projects/H07P/.agents/skills', HOME/'.local/bin', HOME/'.cargo/bin'],
+              HOME/'.config/turtle-shell', HOME/'.config/litellm', HOME/'.config/omniroute',
+              Path('/etc/turtle-shell'), Path('/etc/turtle-shell/opencode-proxy.env'),
+              HOME/'.config/turtle-shell/opencode-web.env', Path('/var/lib/turtle-shell'),
+              Path('/var/lib/ts-control'), Path('/var/lib/ts-private/nas')],
+    'shared': [HOME/'Projects/TurtleShell', HOME/'Projects/TurtleShell/AGENTS.md',
+               HOME/'Projects/TurtleShell/.agents/skills', HOME/'.local/bin', HOME/'.cargo/bin'],
 }
-UNITS = ['huou07-playground.service', 'huou07-playground-helper.service', 'dsh.service', 'opencode-web.service']
+UNITS = ['turtle-shell.service', 'turtle-shell-helper.service', 'dsh.service', 'opencode-web.service']
 # Application containers and wg0 belong to these system units after the 2026-11-24 Kiri migration.
 SYSTEM_UNITS = ['kiri.service', 'kiri-wg-easy.service', 'kiri-litellm-db.service', 'kiri-litellm-proxy.service',
                 'kiri-omniroute.service', 'kiri-omniroute-redis.service']
@@ -102,7 +102,7 @@ def main():
     for classification,items in STORES.items():
         for path in items:
             paths.append(dict(path=str(path),classification=classification,metadata=metadata(path)))
-    for p in ['/run/kiri/docker.sock', '/run/h07p/admin.sock','/run/h07p/broker.sock']:
+    for p in ['/run/kiri/docker.sock', '/run/ts/admin.sock','/run/ts/broker.sock']:
         path=Path(p);paths.append(dict(path=p,classification='socket',metadata=metadata(path)))
     matrix=[]
     identities={}
@@ -154,12 +154,12 @@ print(json.dumps({'uid':os.geteuid(),'gid':os.getegid(),'groups':os.getgroups(),
             swaps.append(dict(path=safe_path(fields[0]),kind=fields[1],metadata=metadata(Path(fields[0]))))
     capability['swaps']=swaps
     capability['zram_backing']={p.parent.name:(text(p) or 'UNKNOWN') for p in Path('/sys/block').glob('zram*/backing_dev')}
-    git=command(['/usr/bin/git','-c','safe.directory='+str(HOME/'Projects/H07P'),'-C',str(HOME/'Projects/H07P'),'rev-parse','HEAD'])
-    baseline=dict(timestamp=datetime.now(timezone.utc).isoformat(),repository='$OWNER_HOME/Projects/H07P',
+    git=command(['/usr/bin/git','-c','safe.directory='+str(HOME/'Projects/TurtleShell'),'-C',str(HOME/'Projects/TurtleShell'),'rev-parse','HEAD'])
+    baseline=dict(timestamp=datetime.now(timezone.utc).isoformat(),repository='$OWNER_HOME/Projects/TurtleShell',
                   source_head=git.stdout.decode().strip() if git and git.returncode==0 else 'UNKNOWN',
                   services=services,identities=identities,capabilities=capability,
                   credential_values_read=False,provider_model_calls=False,system_changes=False,
-                  running_backend=('Rust' if services['huou07-playground.service'].get('executable')=='h07p-server' else 'Python' if 'python' in services['huou07-playground.service'].get('executable','') else 'UNKNOWN'))
+                  running_backend=('Rust' if services['turtle-shell.service'].get('executable')=='ts-server' else 'Python' if 'python' in services['turtle-shell.service'].get('executable','') else 'UNKNOWN'))
     risks=[]
     for principal in WORKERS:
         native=principal.removesuffix('-worker')
@@ -169,7 +169,7 @@ print(json.dumps({'uid':os.geteuid(),'gid':os.getegid(),'groups':os.getgroups(),
                           observed_own_store_read=any(r['operations']['read']=='ALLOW' for r in own)))
         for row in matrix:
             if row['principal']==principal and row['classification'] in ['dsh','codex','opencode','owner'] and row['classification']!=native and row['operations']['read']=='ALLOW':
-                risks.append(dict(principal=principal,status='DIRECTORY_METADATA_ONLY' if row['path']=='/etc/huou07-playground' else 'REVIEW',path=row['path'],reason='Public configuration directory permits enumeration; both known private OpenCode environment files deny every worker' if row['path']=='/etc/huou07-playground' else 'protected-zone read is allowed by effective DAC'))
+                risks.append(dict(principal=principal,status='DIRECTORY_METADATA_ONLY' if row['path']=='/etc/turtle-shell' else 'REVIEW',path=row['path'],reason='Public configuration directory permits enumeration; both known private OpenCode environment files deny every worker' if row['path']=='/etc/turtle-shell' else 'protected-zone read is allowed by effective DAC'))
     access=dict(evidence='effective os.access under actual service/account UID and group set; no file opened for credential bytes',
                 debug='UNKNOWN: real credential-holder memory was intentionally not probed',rows=matrix)
     for name,value in [('access-matrix.json',access),('risk-matrix.json',dict(status='PARTIAL',risks=risks)),('compatibility-baseline.json',baseline)]:

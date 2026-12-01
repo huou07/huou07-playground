@@ -1,4 +1,4 @@
-# NEXT-H07P — continue under the quality system
+# NEXT-Turtle Shell — continue under the quality system
 
 Authority for this work: [../AGENTS.md](../AGENTS.md), [../docs/WORKING.md](../docs/WORKING.md)
 and [../docs/VALIDATION.md](../docs/VALIDATION.md). This prompt is an owner
@@ -13,7 +13,7 @@ task and stop at the end.
 
 Read first:
 
-- [../docs/QUALITY.md](../docs/QUALITY.md) — H07P's definition of good, with the
+- [../docs/QUALITY.md](../docs/QUALITY.md) — Turtle Shell's definition of good, with the
   measured gaps.
 - `~/AEH/docs/quality-system.md` — the process this repository now follows.
 
@@ -41,7 +41,7 @@ build. Do not weaken these checks; make the tree pass them.
    959 and 1035 while `cargo test --workspace` passes. The tree must pass the
    acceptance gate before you stop.
 2. **Make the authority chain visible.** Commit
-   `docs/prompts/UPGRADE-H07P.md` (it is untracked) or move it to `docs/archive/`
+   `docs/prompts/UPGRADE-TS.md` (it is untracked) or move it to `docs/archive/`
    with a reason; add every document under `docs/` to `docs/README.md`; add a
    `tools/check-framework.py` rule that fails when a `docs/**/*.md` file is absent
    from the index or lacks a `Current`/`Historical` marker.

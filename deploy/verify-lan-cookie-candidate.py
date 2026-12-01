@@ -22,7 +22,7 @@ def main():
     assert os.getuid() == 1000
     root_steps = load('retire_worker', ROOT / 'retire-worker-root.py')
     dsh = load('stage_dsh', ROOT / 'stage-dsh-auth.py')
-    app = Path('/opt/huou07-playground/current/web/app.py')
+    app = Path('/opt/turtle-shell/current/web/app.py')
     sys.path.insert(0, str(app.parent))
     source = root_steps.dashboard_candidate(app.read_text())
     candidate = types.ModuleType('dashboard_cookie_candidate')

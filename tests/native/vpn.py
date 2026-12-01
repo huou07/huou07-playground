@@ -92,8 +92,8 @@ def main():
     ip = system_command("ip")
     curl = system_command("curl")
     python = system_command("python3")
-    namespace = "h07p-vpn-" + secrets.token_hex(4)
-    interface = "h07pv" + secrets.token_hex(4)
+    namespace = "ts-vpn-" + secrets.token_hex(4)
+    interface = "tsv" + secrets.token_hex(4)
     started = time.monotonic()
     deadline = started + MAX_RUNTIME
     created_namespace = False

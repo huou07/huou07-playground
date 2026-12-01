@@ -1,4 +1,4 @@
-# H07P skill routing
+# Turtle Shell skill routing
 
 Choose the smallest matching procedure; a catalog does not preload skills.
 Canonical shared catalog: the AEH control workspace's preserved catalog at
@@ -28,9 +28,9 @@ It describes routing candidates, not this session's exposed DSH skill names.
 
 | Skill / body | Use for | Exclude / neighboring route |
 | --- | --- | --- |
-| [h07p-isolation](.agents/skills/h07p-isolation/SKILL.md) | Owner authentication, secret detection, harness launch and same-UID limits | Ordinary telemetry or styling |
-| [h07p-files](.agents/skills/h07p-files/SKILL.md) | NAS/Storage operations, safe previews, transfer recovery and file UX | Generic navigation or isolation-only work |
-| [h07p-efficiency-ci](.agents/skills/h07p-efficiency-ci/SKILL.md) | Rust parity migration, resource costs, hosted CI and .deb acceptance | Routine docs/prompt edits |
+| [ts-isolation](.agents/skills/ts-isolation/SKILL.md) | Owner authentication, secret detection, harness launch and same-UID limits | Ordinary telemetry or styling |
+| [ts-files](.agents/skills/ts-files/SKILL.md) | NAS/Storage operations, safe previews, transfer recovery and file UX | Generic navigation or isolation-only work |
+| [ts-efficiency-ci](.agents/skills/ts-efficiency-ci/SKILL.md) | Rust parity migration, resource costs, hosted CI and .deb acceptance | Routine docs/prompt edits |
 
 Use a project procedure for its specific contract and a shared procedure only
 when another boundary applies: file UX may need ui-ux-review; OS isolation may
@@ -41,7 +41,7 @@ Do not load all of them for every task or duplicate shared bodies locally.
 
 Hub-local prompt-assist is the candidate for an explicit task, handoff, corrective,
 review or compression prompt. It is not a shared system skill and is not installed
-in H07P. Load it through DSH only if the current session exposes that exact name.
+in Turtle Shell. Load it through DSH only if the current session exposes that exact name.
 If unavailable, report the limitation and use the Hub's prompting documentation
 as reference guidance; do not claim a successful skill load.
 
@@ -63,12 +63,12 @@ this is not proof that a model selected or loaded them.
 | Request | Route |
 | --- | --- |
 | "Who calls the metrics collector?" | code-investigate |
-| "Stop a harness from reading my keys" | h07p-isolation; state the same-UID limit honestly, then security-review |
-| "Write but prevent deletion in this folder" | h07p-files; single-user mode has no per-harness operation mapping |
-| "Preview uploaded HTML safely" | h07p-files; security-review if preview trust changes |
-| "Cut across filesystems failed halfway" | h07p-files; verify-debug for observed check failure |
-| "Port health/static to Rust" | h07p-efficiency-ci |
-| "Add Redis because it is faster" | h07p-efficiency-ci; require comparison evidence |
+| "Stop a harness from reading my keys" | ts-isolation; state the same-UID limit honestly, then security-review |
+| "Write but prevent deletion in this folder" | ts-files; single-user mode has no per-harness operation mapping |
+| "Preview uploaded HTML safely" | ts-files; security-review if preview trust changes |
+| "Cut across filesystems failed halfway" | ts-files; verify-debug for observed check failure |
+| "Port health/static to Rust" | ts-efficiency-ci |
+| "Add Redis because it is faster" | ts-efficiency-ci; require comparison evidence |
 | "Instructions/routes are wrong" | skill-maintainer |
 | "Rewrite the implementation prompt" | prompt-assist if exposed; otherwise documented limitation |
 | "Change one accent value" | No project skill needed |

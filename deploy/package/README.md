@@ -15,13 +15,13 @@ Gitleaks >= 8.16, from an already validated locked release binary:
 python3 tools/release-audit.py --advisory-db "$AUDIT_DB"
 cargo build --release --locked
 SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD) tools/build-deb.sh 0.2.0
-(cd dist && sha256sum -c huou07-playground_0.2.0_amd64.deb.sha256)
+(cd dist && sha256sum -c turtle-shell_0.2.0_amd64.deb.sha256)
 ```
 
 The builder requires passing audit artifacts matching Cargo.lock under
-`artifacts/release-audit` (or `H07P_RELEASE_AUDIT_DIR`), bundles their SBOM/notices,
+`artifacts/release-audit` (or `TS_RELEASE_AUDIT_DIR`), bundles their SBOM/notices,
 strips the ELF and excludes macOS resource forks. Synthetic lifecycle fixtures
-explicitly set `H07P_PACKAGE_FIXTURE=1`.
+explicitly set `TS_PACKAGE_FIXTURE=1`.
 
 Build output is root-owned and timestamp-normalized; compare repeat artifact hashes
 on the same toolchain/dpkg version. Only Linux amd64 is supported. The package does
@@ -30,16 +30,16 @@ VPN configuration or remove existing telemetry collectors. It adopts the known
 DSH/OpenCode web services and the owner CLI entry point so every managed restart
 goes through the installed Rust harness launcher, which clears the environment and
 keeps the owner identity (single-user mode; no UID drop). Owner CLI invocations use
-revocable `h07p-worker-*` systemd cgroups with PTY/pipe support and whole-group
+revocable `ts-worker-*` systemd cgroups with PTY/pipe support and whole-group
 termination — the name is historical, the cgroup holds the owner's own process.
 Upgrade, rollback and removal stop managed interactive CLI jobs; terminal commands
 are never replayed. Existing enabled/active web-service states are preserved;
 disabled services are not started.
 
-Install with `apt install ./dist/huou07-playground_VERSION_amd64.deb` only on the
+Install with `apt install ./dist/turtle-shell_VERSION_amd64.deb` only on the
 owner-authorized target. A matching legacy dashboard `/etc/systemd/system` unit is
 saved and adopted; unrelated overrides fail closed. Matching legacy DSH/OpenCode
-units and `/usr/local/sbin/h07p-harness` are saved too. Drop-ins that would
+units and `/usr/local/sbin/ts-harness` are saved too. Drop-ins that would
 override the adopted launcher require reconciliation before installation; other
 customizations remain.
 Dashboard/helper drop-ins remain active and require review because they can
@@ -62,9 +62,9 @@ services get their own systemd temporary namespace and a 0700 TMPDIR. DSH web ha
 a narrow runtime-handoff write exception. There is no ACL/Landlock layer in
 single-user mode: the launcher clears the environment but runs as the owner.
 
-Configuration: `/etc/huou07-playground/dashboard.env` (Debian conffile). Durable
-apps/session state is `/var/lib/huou07-playground`, helper policy is root-only
-`/var/lib/h07p-control`, NAS is `/var/lib/h07p-private/nas` mode 0700 under the
+Configuration: `/etc/turtle-shell/dashboard.env` (Debian conffile). Durable
+apps/session state is `/var/lib/turtle-shell`, helper policy is root-only
+`/var/lib/ts-control`, NAS is `/var/lib/ts-private/nas` mode 0700 under the
 dedicated dashboard UID. Installed code/static files and all ancestors are root-owned.
 Changing these paths requires a coordinated data migration and unit configuration.
 The helper's typed owner Storage operations run as the owner; its mount namespace
@@ -72,13 +72,13 @@ allows host access and relies on peer checks, typed requests and UID/DAC enforce
 
 Before upgrade, the maintainer script stops both SQLite writers and snapshots their
 state, previous release and matching unit overrides under root-only
-`/var/backups/huou07-playground`. A health failure restores these and retains failed
+`/var/backups/turtle-shell`. A health failure restores these and retains failed
 state separately. NAS bytes are never copied or deleted. Snapshots contain sensitive
 state and must remain root-only. Rollback immediately after a failed/undesired
 upgrade (later accepted user writes would otherwise be rolled back):
 
 ```sh
-sudo /usr/lib/huou07-playground/lifecycle.py rollback
+sudo /usr/lib/turtle-shell/lifecycle.py rollback
 ```
 
 Rollback restores the last pre-install snapshot, not package-manager metadata;
@@ -97,14 +97,14 @@ compares repeat package hashes and restores the original synthetic adopted units
 and owner entry point.
 This does not prove real systemd startup, PAM, isolation or target-kernel acceptance.
 `python3 -m unittest discover -s tests/package` covers path and adoption failures.
-`sudo tests/package-sandbox.sh target/debug/h07p-server` separately exercises the
+`sudo tests/package-sandbox.sh target/debug/ts-server` separately exercises the
 launcher inside a private mount namespace with a synthetic chroot, synthetic
 passwd identities and native scripts: the environment is cleared (no inherited
 secret survives), the owner identity is preserved, arguments pass through
 unchanged, web output is redacted, and the owner-wrapper argv/cgroup/PTY/pipe
 checks replace systemd-run only inside that namespace.
-`sudo timeout 25s tests/package-cgroup.sh target/debug/h07p-server` creates one
-real, uniquely named synthetic `h07p-worker-fixture-*` systemd service with its
+`sudo timeout 25s tests/package-cgroup.sh target/debug/ts-server` creates one
+real, uniquely named synthetic `ts-worker-fixture-*` systemd service with its
 own RootDirectory, synthetic identity and fake native Python process. It checks
 the parent and child are in the same cgroup and both terminate on stop, then
 removes the fixture. It never starts/stops production services. It mounts host
@@ -126,7 +126,7 @@ strings. Example (Linux test environment, from repository root):
 ```sh
 python3 tools/measure-product.py \
   --python-reference web/app.py \
-  --rust-command '["target/release/h07p-server"]' \
+  --rust-command '["target/release/ts-server"]' \
   --output artifacts/product-measurements.json
 ```
 
@@ -143,7 +143,7 @@ file-specific links; signing out revokes them. Owner proof is never appended to 
 native app URL.
 
 The owner-approval broker was removed on 2026-11-24 together with the worker
-arrangement. `h07p-server request|redeem`, the `approvals` table and the
+arrangement. `ts-server request|redeem`, the `approvals` table and the
 `/api/control/approve` endpoint no longer exist; requesting owner data is a plain
 owner action through the dashboard or the filesystem, and nothing gates it beyond
 owner authentication.
@@ -154,17 +154,17 @@ deletion. They are never silently discarded during startup or upgrade.
 
 ## Beginner install and maintenance
 
-Distribute the `.deb`, its `.sha256` and `h07p-install.sh` together. Run
-`sh h07p-install.sh` in that directory (or pass the `.deb` path). Debian APT resolves
+Distribute the `.deb`, its `.sha256` and `ts-install.sh` together. Run
+`sh ts-install.sh` in that directory (or pass the `.deb` path). Debian APT resolves
 missing dependencies, including Python before the package's maintainer scripts.
 The bootstrap checks package identity, architecture and checksum, previews the
 APT transaction, refuses removals, and caches the verified installer for Repair.
 It does not add repositories or silently upgrade the OS.
 
-After installation, open **H07P — Cài đặt và sửa lỗi** from the applications menu,
-or run `sudo h07p-setup`. The Vietnamese menu provides diagnostics, install/update,
+After installation, open **Turtle Shell — Cài đặt và sửa lỗi** from the applications menu,
+or run `sudo ts-setup`. The Vietnamese menu provides diagnostics, install/update,
 repair from the cached `.deb`, rollback, data-preserving uninstall, and an explicit
-APT index refresh. `h07p-setup doctor` works without root and never reads credentials
+APT index refresh. `ts-setup doctor` works without root and never reads credentials
 or log contents. CLI actions support `--dry-run` and `--yes`; `doctor --json`
 exports sanitized metadata for support. Dependency/lock/network failures explain
 what to do; unrelated package removals and conflicting unowned units are refused.

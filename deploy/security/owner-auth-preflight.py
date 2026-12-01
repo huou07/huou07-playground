@@ -17,10 +17,10 @@ def validate_environment(environment):
 def main():
     if os.geteuid() != 0:
         raise SystemExit("This read-only preflight must be executed by the owner with sudo.")
-    result = subprocess.run(["/usr/bin/systemctl", "show", "huou07-playground.service",
+    result = subprocess.run(["/usr/bin/systemctl", "show", "turtle-shell.service",
                              "-p", "MainPID", "--value"], check=True, capture_output=True, text=True)
     pid = int(result.stdout.strip())
-    if pid <= 1 or os.stat(f"/proc/{pid}").st_uid != pwd.getpwnam("huou07-playground").pw_uid:
+    if pid <= 1 or os.stat(f"/proc/{pid}").st_uid != pwd.getpwnam("turtle-shell").pw_uid:
         raise SystemExit("Dashboard identity check failed; no changes made.")
     with open(f"/proc/{pid}/environ", "rb") as stream:
         environment = dict(entry.split(b"=", 1) for entry in stream.read().split(b"\0") if b"=" in entry)

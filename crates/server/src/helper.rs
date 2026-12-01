@@ -21,7 +21,7 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 pub(crate) fn dir() -> PathBuf {
-    std::env::var_os("H07P_CONTROL_DIR")
+    std::env::var_os("TS_CONTROL_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::paths::state().join("control"))
 }
@@ -53,18 +53,18 @@ fn immutable_roots() -> &'static [PathBuf] {
     ROOTS
         .get_or_init(|| {
             vec![
-                PathBuf::from("/var/lib/h07p-private"),
+                PathBuf::from("/var/lib/ts-private"),
                 dir(),
-                std::env::var_os("H07P_NAS_DIR")
+                std::env::var_os("TS_NAS_DIR")
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| "/var/lib/h07p-private/nas".into()),
-                PathBuf::from("/var/lib/huou07-playground"),
-                PathBuf::from("/opt/huou07-playground"),
-                PathBuf::from("/run/h07p"),
-                PathBuf::from("/etc/h07p-workers"),
-                PathBuf::from("/usr/lib/huou07-playground"),
-                PathBuf::from("/usr/local/libexec/h07p"),
-                PathBuf::from("/home/huou07/.config/huou07-playground"),
+                    .unwrap_or_else(|| "/var/lib/ts-private/nas".into()),
+                PathBuf::from("/var/lib/turtle-shell"),
+                PathBuf::from("/opt/turtle-shell"),
+                PathBuf::from("/run/ts"),
+                PathBuf::from("/etc/ts-workers"),
+                PathBuf::from("/usr/lib/turtle-shell"),
+                PathBuf::from("/usr/local/libexec/ts"),
+                PathBuf::from("/home/huou07/.config/turtle-shell"),
             ]
         })
         .as_slice()
@@ -100,7 +100,7 @@ fn private_roots() -> &'static [PathBuf] {
                     ".local/share/keyrings",
                     ".local/share/containers",
                     ".local/share/docker",
-                    ".local/share/huou07-playground-migration",
+                    ".local/share/turtle-shell-migration",
                     ".cache/mozilla",
                     ".cache/chromium",
                     ".cache/google-chrome",
@@ -143,7 +143,7 @@ fn readonly_roots() -> &'static [PathBuf] {
                 "/home/huou07/.cargo",
                 "/home/huou07/.local/share/flutter",
                 "/home/huou07/.local/share/playwright-cli",
-                "/home/huou07/.local/share/huou07-playground",
+                "/home/huou07/.local/share/turtle-shell",
                 "/home/huou07/.cargo/bin",
                 "/home/huou07/.rustup",
                 "/home/huou07/.pub-cache/hosted",
@@ -278,7 +278,7 @@ unsafe extern "C" fn converse(
     0
 }
 fn authenticate(v: &Value) -> Result<Value> {
-    let expected = std::env::var("H07P_OWNER").unwrap_or_else(|_| "huou07".into());
+    let expected = std::env::var("TS_OWNER").unwrap_or_else(|_| "huou07".into());
     if v["username"].as_str() != Some(&expected) {
         return Err("Invalid owner credentials".into());
     }
@@ -342,7 +342,7 @@ fn authenticate(v: &Value) -> Result<Value> {
 pub(crate) fn actor(v: &Value) -> Result<std::process::Child> {
     let area = v["area"].as_str().unwrap_or("storage");
     let user = if area == "nas" && !single_user() {
-        "huou07-playground"
+        "turtle-shell"
     } else {
         "huou07"
     };
@@ -368,8 +368,8 @@ pub(crate) fn actor(v: &Value) -> Result<std::process::Child> {
         .env_clear()
         .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
         .env(
-            "H07P_NAS_DIR",
-            std::env::var("H07P_NAS_DIR").unwrap_or_else(|_| "/var/lib/h07p-private/nas".into()),
+            "TS_NAS_DIR",
+            std::env::var("TS_NAS_DIR").unwrap_or_else(|_| "/var/lib/ts-private/nas".into()),
         )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -510,14 +510,14 @@ pub fn run() -> Result<()> {
     let listener = listen(&admin, if single { 0o600 } else { 0o660 })?;
     let lock = Arc::new(Mutex::new(()));
     if !single {
-        let (_, gid) = crate::user_ids("huou07-playground")?;
+        let (_, gid) = crate::user_ids("turtle-shell")?;
         let name = std::ffi::CString::new(admin.as_os_str().as_encoded_bytes()).map_err(err)?;
         unsafe {
             libc::chown(name.as_ptr(), 0, gid);
         }
     }
     std::thread::spawn(crate::guard::watch_loop);
-    if std::env::var("H07P_RELAYS").as_deref() != Ok("false") {
+    if std::env::var("TS_RELAYS").as_deref() != Ok("false") {
         std::thread::spawn(crate::relays::run);
     }
     for s in listener.incoming().flatten() {

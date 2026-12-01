@@ -94,11 +94,11 @@ fn scanner_canary() -> Vec<u8> {
 }
 
 fn scanner_binary() -> String {
-    std::env::var("H07P_SCANNER").unwrap_or_else(|_| "/usr/bin/gitleaks".into())
+    std::env::var("TS_SCANNER").unwrap_or_else(|_| "/usr/bin/gitleaks".into())
 }
 
 fn scanner_config() -> String {
-    std::env::var("H07P_SCANNER_CONFIG").unwrap_or_else(|_| {
+    std::env::var("TS_SCANNER_CONFIG").unwrap_or_else(|_| {
         crate::paths::install_dir()
             .join("current/deploy/gitleaks.toml")
             .to_string_lossy()

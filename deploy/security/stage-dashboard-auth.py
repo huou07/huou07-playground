@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 
 def main():
-    sys.path.insert(0, "/opt/huou07-playground/current/web")
+    sys.path.insert(0, "/opt/turtle-shell/current/web")
     candidate = Path(__file__).with_name("dashboard-candidate.py")
     spec = importlib.util.spec_from_file_location("dashboard_candidate", candidate)
     app = importlib.util.module_from_spec(spec)

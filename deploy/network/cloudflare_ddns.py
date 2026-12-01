@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keep the Cloudflare DNS-only AAAA record pointed at the current IPv6 address.
 
-The Playground host sits behind a residential uplink that hands out a dynamic
+The Turtle Shell host sits behind a residential uplink that hands out a dynamic
 IPv6 prefix and loses it on every power cut or PPPoE flap. WireGuard clients
 dial ``vpn.<zone>`` instead of a literal address, so this record must follow
 the uplink.
@@ -42,7 +42,7 @@ import urllib.request
 API = "https://api.cloudflare.com/client/v4"
 DEFAULT_RECORD = os.environ.get("DDNS_RECORD", "vpn.example.com")
 DEFAULT_TTL = 60
-DEFAULT_TOKEN_FILE = Path("/etc/huou07-playground/cloudflare-ddns.token")
+DEFAULT_TOKEN_FILE = Path("/etc/turtle-shell/cloudflare-ddns.token")
 DEFAULT_STATE_FILE = Path("/var/lib/huou07-ddns/state.json")
 DEFAULT_TIMEOUT = 12
 # A single timed-out request used to fail the whole run, and at a 60 s cadence

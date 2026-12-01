@@ -7,8 +7,8 @@ definition disappears after a reboot and cannot be restored over SSH.
 
 Instead a root LaunchDaemon runs a userspace tunnel:
 
-  /Library/LaunchDaemons/space.an3tocom.h07wg0.plist
-  /usr/local/libexec/h07wg0            (supervisor script)
+  /Library/LaunchDaemons/space.an3tocom.tswg0.plist
+  /usr/local/libexec/tswg0            (supervisor script)
   /usr/local/etc/wireguard/wg0.conf    (tunnel config, root-only, 0600)
   /usr/local/bin/wireguard-go          (userspace daemon, built from source)
   /usr/local/bin/wg, wg-quick          (wireguard-tools)
@@ -21,9 +21,9 @@ prefix changing after a power cut.
 
 Useful commands (need the admin password):
 
-  sudo launchctl print system/space.an3tocom.h07wg0     # daemon state
+  sudo launchctl print system/space.an3tocom.tswg0     # daemon state
   sudo /usr/local/bin/wg show                          # handshake + endpoint
-  sudo launchctl kickstart -k system/space.an3tocom.h07wg0   # force restart
+  sudo launchctl kickstart -k system/space.an3tocom.tswg0   # force restart
   sudo tail -f /var/log/wireguard/wg0.log              # watch it work
 
 wg-quick needs bash 4+, so the daemon calls it through /opt/homebrew/bin/bash;

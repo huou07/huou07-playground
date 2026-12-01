@@ -17,9 +17,9 @@ def main():
         raise SystemExit('Linux root and --disposable-fixture required')
     binary = str(Path(sys.argv[1]).resolve())
     owner = pwd.getpwnam('huou07')
-    service = pwd.getpwnam('huou07-playground')
-    root = Path(tempfile.mkdtemp(prefix='h07p-guard-', dir='/var/tmp'))
-    exports = Path(tempfile.mkdtemp(prefix='.h07p-guard-fixture-', dir='/home/huou07/Projects'))
+    service = pwd.getpwnam('turtle-shell')
+    root = Path(tempfile.mkdtemp(prefix='ts-guard-', dir='/var/tmp'))
+    exports = Path(tempfile.mkdtemp(prefix='.ts-guard-fixture-', dir='/home/huou07/Projects'))
     os.chown(exports, owner.pw_uid, owner.pw_gid)
     exports.chmod(0o700)
     root.chmod(0o755)
@@ -28,8 +28,8 @@ def main():
     os.chown(nas, service.pw_uid, service.pw_gid)
     admin = root / 'run/admin.sock'
     control = root / 'control'
-    env = {**os.environ, 'H07P_CONTROL_DIR': str(control), 'H07P_HELPER_SOCKET': str(admin),
-           'H07P_NAS_DIR': str(nas), 'H07P_RELAYS': 'false', 'H07P_MANAGED_UNITS': ''}
+    env = {**os.environ, 'TS_CONTROL_DIR': str(control), 'TS_HELPER_SOCKET': str(admin),
+           'TS_NAS_DIR': str(nas), 'TS_RELAYS': 'false', 'TS_MANAGED_UNITS': ''}
     process = None
     checks = 0
 
@@ -60,17 +60,17 @@ def main():
         path.chmod(0o600)
         return path
 
-    systemd = os.environ.get('H07P_GUARD_SYSTEMD') == 'true'
-    unit = 'h07p-test-guard-' + str(os.getpid()) + '.service'
+    systemd = os.environ.get('TS_GUARD_SYSTEMD') == 'true'
+    unit = 'ts-test-guard-' + str(os.getpid()) + '.service'
 
     def start_helper(environment):
         command = [binary, 'helper']
         if systemd:
-            properties = ['Group=huou07-playground', 'NoNewPrivileges=yes', 'ProtectKernelTunables=yes',
+            properties = ['Group=turtle-shell', 'NoNewPrivileges=yes', 'ProtectKernelTunables=yes',
                           'ProtectKernelModules=yes', 'RestrictSUIDSGID=yes', 'LockPersonality=yes',
                           'LimitCORE=0', 'RuntimeMaxSec=60']
-            variables = ['H07P_CONTROL_DIR', 'H07P_HELPER_SOCKET', 'H07P_NAS_DIR', 'H07P_RELAYS',
-                         'H07P_MANAGED_UNITS', 'H07P_SCANNER', 'H07P_SCANNER_CONFIG']
+            variables = ['TS_CONTROL_DIR', 'TS_HELPER_SOCKET', 'TS_NAS_DIR', 'TS_RELAYS',
+                         'TS_MANAGED_UNITS', 'TS_SCANNER', 'TS_SCANNER_CONFIG']
             command = ['systemd-run', '--quiet', '--wait', '--pipe', '--collect', '--unit='+unit,
                        '--service-type=exec'] + ['--property='+p for p in properties] + [
                            '--setenv='+k+'='+environment[k] for k in variables if k in environment] + command
@@ -174,7 +174,7 @@ def main():
                 time.sleep(.05)
         check(status['config']['revision'] == 2 and len(status['quarantine']) == 1, 'restart retains config and recovery manifest')
         stop_helper()
-        process = start_helper({**env, 'H07P_SCANNER': '/bin/false'})
+        process = start_helper({**env, 'TS_SCANNER': '/bin/false'})
         for _ in range(100):
             try:
                 good('status')

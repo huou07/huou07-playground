@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# H07P admission gate.
+# TS admission gate.
 #
 # Scope: the source gate the Hub runs (`make check`) plus the Rust lanes that
 # GitHub Actions runs and that `make check` never did, the bounded performance
@@ -40,7 +40,7 @@ TAB=$'\t'
 HUB_DIR="$ROOT/.hub"
 REPORT="$HUB_DIR/gate-report.json"
 PERF_OUTPUT="$HUB_DIR/product-measurement.json"
-REPORT_ROWS=$(mktemp "${TMPDIR:-/tmp}/h07p-gate-rows.XXXXXX")
+REPORT_ROWS=$(mktemp "${TMPDIR:-/tmp}/ts-gate-rows.XXXXXX")
 trap 'rm -f "$REPORT_ROWS"' EXIT HUP INT TERM
 covered_gates=()
 not_run_rows=()
@@ -137,14 +137,14 @@ export CARGO_HOME
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$(sh "$ROOT/tools/cargo-env.sh" target-dir)}"
 printf 'cargo home: %s\ncargo target dir: %s\n' "$CARGO_HOME" "$CARGO_TARGET_DIR"
 if ! mkdir -p "$CARGO_TARGET_DIR" 2>/dev/null \
-  || ! (umask 077; : > "$CARGO_TARGET_DIR/.h07p-write-probe.$$") 2>/dev/null; then
+  || ! (umask 077; : > "$CARGO_TARGET_DIR/.ts-write-probe.$$") 2>/dev/null; then
   printf 'RESULT: UNVERIFIED — CARGO_TARGET_DIR=%s is not writable by uid %s; point CARGO_TARGET_DIR at a writable path\n' \
     "$CARGO_TARGET_DIR" "$(id -u)"
   record_unavailable "CARGO_TARGET_DIR=$CARGO_TARGET_DIR is not writable by uid $(id -u)"
   emit_report
   exit 3
 fi
-rm -f "$CARGO_TARGET_DIR/.h07p-write-probe.$$"
+rm -f "$CARGO_TARGET_DIR/.ts-write-probe.$$"
 
 run 'Source gate: Python reference, deploy scripts and tests (make check)' \
   make check
@@ -163,7 +163,7 @@ fi
 
 # Browser journeys run locally when node_modules and node are present; the Rust
 # backend lane additionally needs the checkout's own target/debug path because
-# tests/e2e/run.mjs launches $ROOT/target/debug/h07p-server. Anything unavailable
+# tests/e2e/run.mjs launches $ROOT/target/debug/ts-server. Anything unavailable
 # stays UNVERIFIED, never a silent PASS.
 if [ -f "$ROOT/node_modules/@playwright/test/package.json" ] && command -v node >/dev/null 2>&1; then
   # Playwright removes outputDir before a run. A test-results/ owned by another
@@ -172,14 +172,14 @@ if [ -f "$ROOT/node_modules/@playwright/test/package.json" ] && command -v node 
   # browser-evidence artifact uploads.
   if [ -e "$ROOT/test-results" ] \
     && [ -n "$(find "$ROOT/test-results" -maxdepth 0 ! -user "$(id -un)" -print 2>/dev/null)" ]; then
-    export HUOU07_E2E_OUTPUT_DIR="$ROOT/.h07p-dev/e2e-results-uid$(id -u)"
-    printf 'e2e output dir: %s\n' "$HUOU07_E2E_OUTPUT_DIR"
+    export TS_E2E_OUTPUT_DIR="$ROOT/.h07p-dev/e2e-results-uid$(id -u)"
+    printf 'e2e output dir: %s\n' "$TS_E2E_OUTPUT_DIR"
   fi
-  run 'Browser journeys (Python backend)' env HUOU07_E2E_BACKEND=python npm run test:e2e
+  run 'Browser journeys (Python backend)' env TS_E2E_BACKEND=python npm run test:e2e
   if [ -w "$ROOT/target" ] || mkdir -p "$ROOT/target" 2>/dev/null; then
     run 'Rust debug server for browser acceptance' \
-      env CARGO_TARGET_DIR="$ROOT/target" cargo build --locked -p h07p-server
-    run 'Browser journeys (Rust backend)' env HUOU07_E2E_BACKEND=rust npm run test:e2e
+      env CARGO_TARGET_DIR="$ROOT/target" cargo build --locked -p ts-server
+    run 'Browser journeys (Rust backend)' env TS_E2E_BACKEND=rust npm run test:e2e
   else
     printf '\nRESULT: UNVERIFIED — Rust browser lane needs a writable %s/target/debug (run.mjs path)\n' "$ROOT"
     add_not_run 'browser-matrix-rust' "no writable $ROOT/target/debug for tests/e2e/run.mjs"
@@ -195,15 +195,15 @@ fi
 # compared with tools/performance-budget.json, which is calibrated on the named
 # machine class. A budget that cannot be measured is UNVERIFIED, never a pass.
 if [ -f "$ROOT/tools/performance-budget.json" ]; then
-  if [ ! -x "$ROOT/target/debug/h07p-server" ] \
+  if [ ! -x "$ROOT/target/debug/ts-server" ] \
     && { [ -w "$ROOT/target" ] || mkdir -p "$ROOT/target" 2>/dev/null; }; then
     run 'Rust debug server for the performance budget' \
-      env CARGO_TARGET_DIR="$ROOT/target" cargo build --locked -p h07p-server
+      env CARGO_TARGET_DIR="$ROOT/target" cargo build --locked -p ts-server
   fi
-  if [ -x "$ROOT/target/debug/h07p-server" ]; then
+  if [ -x "$ROOT/target/debug/ts-server" ]; then
     run_unverified 'Performance budget: server RSS and dashboard latency' \
       python3 "$ROOT/tools/check-performance-budget.py" \
-        --binary "$ROOT/target/debug/h07p-server" \
+        --binary "$ROOT/target/debug/ts-server" \
         --budget "$ROOT/tools/performance-budget.json" \
         --output "$PERF_OUTPUT"
     if [ "$RUN_RC" = 0 ] && [ -f "$PERF_OUTPUT" ]; then
@@ -213,8 +213,8 @@ if [ -f "$ROOT/tools/performance-budget.json" ]; then
       add_not_run 'performance-budget' 'the bounded measurement could not run on this host; see .hub/product-measurement.json'
     fi
   else
-    printf '\nRESULT: UNVERIFIED — the performance budget needs an executable %s/target/debug/h07p-server\n' "$ROOT"
-    add_not_run 'performance-budget' "no executable $ROOT/target/debug/h07p-server"
+    printf '\nRESULT: UNVERIFIED — the performance budget needs an executable %s/target/debug/ts-server\n' "$ROOT"
+    add_not_run 'performance-budget' "no executable $ROOT/target/debug/ts-server"
   fi
 else
   printf '\nRESULT: UNVERIFIED — tools/performance-budget.json is absent\n'
@@ -222,9 +222,9 @@ else
 fi
 
 # A produced debug binary is evidence this run really built; hash it for the report.
-if [ -x "$ROOT/target/debug/h07p-server" ]; then
-  add_artifact 'h07p-server-debug' 'target/debug/h07p-server' \
-    "$(sha256sum "$ROOT/target/debug/h07p-server" 2>/dev/null | awk '{print $1}')" 'linux-x64' 'PASS'
+if [ -x "$ROOT/target/debug/ts-server" ]; then
+  add_artifact 'ts-server-debug' 'target/debug/ts-server' \
+    "$(sha256sum "$ROOT/target/debug/ts-server" 2>/dev/null | awk '{print $1}')" 'linux-x64' 'PASS'
 fi
 
 add_not_run 'native-isolation' "$NATIVE_REASON"

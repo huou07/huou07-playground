@@ -52,9 +52,9 @@ fn manager() -> &'static Mutex<Relays> {
     MANAGER.get_or_init(|| Mutex::new(BTreeMap::new()))
 }
 fn config_path() -> PathBuf {
-    std::env::var_os("H07P_CONTROL_DIR")
+    std::env::var_os("TS_CONTROL_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| "/var/lib/h07p-control".into())
+        .unwrap_or_else(|| "/var/lib/ts-control".into())
         .join("vpn-apps.json")
 }
 fn save(config: &[Config]) -> Result<(), String> {
@@ -231,7 +231,7 @@ fn ufw_rule_args<'a>(port: &'a str, add: bool) -> Vec<&'a str> {
         "proto",
         "tcp",
         "comment",
-        "h07p-vpn-app",
+        "ts-vpn-app",
     ]);
     args
 }
@@ -276,7 +276,7 @@ fn firewall(port: u16, add: bool) -> Result<(), String> {
     if add && !matching.is_empty() {
         return Err("A firewall rule already uses this relay port. Choose another port to preserve the existing rule.".into());
     }
-    if !add && !matching.iter().any(|line| line.contains("h07p-vpn-app")) {
+    if !add && !matching.iter().any(|line| line.contains("ts-vpn-app")) {
         return Ok(());
     }
     let args = ufw_rule_args(&port, add);
@@ -348,7 +348,7 @@ pub fn control(op: &str, v: &Value) -> Result<Value, String> {
     match op {
         "vpn_apps_status" => {}
         "vpn_apps_add" => {
-            if std::env::var("H07P_RELAYS").as_deref() == Ok("false") {
+            if std::env::var("TS_RELAYS").as_deref() == Ok("false") {
                 return Err("VPN changes are disabled in this fixture".into());
             }
             let config: Config = serde_json::from_value(v["config"].clone())
@@ -378,7 +378,7 @@ pub fn control(op: &str, v: &Value) -> Result<Value, String> {
             relays.insert(config.port, relay);
         }
         "vpn_apps_remove" => {
-            if std::env::var("H07P_RELAYS").as_deref() == Ok("false") {
+            if std::env::var("TS_RELAYS").as_deref() == Ok("false") {
                 return Err("VPN changes are disabled in this fixture".into());
             }
             let port = v["port"]
@@ -412,7 +412,7 @@ mod tests {
         assert_eq!(args.first(), Some(&"allow"));
         assert!(!args.contains(&"--force"));
         assert!(args.contains(&"4001"));
-        assert!(args.contains(&"h07p-vpn-app"));
+        assert!(args.contains(&"ts-vpn-app"));
     }
 
     #[test]

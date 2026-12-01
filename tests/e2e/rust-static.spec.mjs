@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 test('migrated health and static assets are served by the actual Rust process', async ({ request }) => {
-  expect(process.env.HUOU07_E2E_BACKEND).toBe('rust');
+  expect(process.env.TS_E2E_BACKEND).toBe('rust');
   const health = await request.get('/api/health');
   expect(health.status()).toBe(200);
   expect(await health.json()).toEqual({ ok: true });

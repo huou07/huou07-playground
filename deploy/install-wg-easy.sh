@@ -4,8 +4,8 @@ set -eu
 SERVICE=kiri-wg-easy
 STATE_DIR=/var/lib/huou07-wg-easy
 LIBEXEC_DIR=/usr/local/libexec/huou07-wg-easy
-STATUS_SERVICE=huou07-playground-wg-status.service
-STATUS_TIMER=huou07-playground-wg-status.timer
+STATUS_SERVICE=turtle-shell-wg-status.service
+STATUS_TIMER=turtle-shell-wg-status.timer
 SOURCE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 IMAGE=ghcr.io/wg-easy/wg-easy@sha256:6b89677a396dc2831d3b5b74d720d6d50c38fd2cbe9071bc8419453f236a94b3
 KIRI_SOCKET=/run/kiri/docker.sock
@@ -35,11 +35,11 @@ if [ -e "$unit" ] && ! grep -Fqx "Description=WireGuard Easy administration (Kir
   echo "An unrelated $SERVICE.service unit already exists; refusing to replace it." >&2
   exit 1
 fi
-if [ -e "/etc/systemd/system/$STATUS_SERVICE" ] && ! grep -Fqx "Description=Collect secret-free WireGuard status for huou07 playground" "/etc/systemd/system/$STATUS_SERVICE"; then
+if [ -e "/etc/systemd/system/$STATUS_SERVICE" ] && ! grep -Fqx "Description=Collect secret-free WireGuard status for Turtle Shell" "/etc/systemd/system/$STATUS_SERVICE"; then
   echo "An unrelated $STATUS_SERVICE unit already exists; refusing to replace it." >&2
   exit 1
 fi
-if [ -e "/etc/systemd/system/$STATUS_TIMER" ] && ! grep -Fqx "Description=Refresh huou07 playground WireGuard status" "/etc/systemd/system/$STATUS_TIMER"; then
+if [ -e "/etc/systemd/system/$STATUS_TIMER" ] && ! grep -Fqx "Description=Refresh Turtle Shell WireGuard status" "/etc/systemd/system/$STATUS_TIMER"; then
   echo "An unrelated $STATUS_TIMER unit already exists; refusing to replace it." >&2
   exit 1
 fi
@@ -85,7 +85,7 @@ if [ "$attempt" -ge 80 ]; then
   exit 1
 fi
 
-APPS_FILE=/var/lib/huou07-playground/apps.json python3 "$SOURCE/deploy/register_app.py" \
+APPS_FILE=/var/lib/turtle-shell/apps.json python3 "$SOURCE/deploy/register_app.py" \
   --name "WireGuard Easy" \
   --url http://127.0.0.1:51821/ \
   --category "Network & VPN" \

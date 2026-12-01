@@ -1,6 +1,6 @@
 [Unit]
 Description=Keep the wg-easy client template pointed at the DDNS hostname
-Documentation=https://github.com/huou07/huou07-playground/blob/main/docs/SECURITY.md
+Documentation=https://github.com/huou07/turtle-shell/blob/main/docs/SECURITY.md
 # wg-easy rewrites wg0.conf from its database, so the database must be corrected
 # after wg-easy is up; nothing needs to be restarted, because the endpoint value
 # is only read when a client configuration is generated.
@@ -15,7 +15,7 @@ Type=oneshot
 RemainAfterExit=yes
 # The endpoint hostname is a private deployment identifier; it is supplied from
 # this owner-only file (0600 root) instead of being hardcoded in the repository.
-EnvironmentFile=-/etc/huou07-playground/ddns.env
+EnvironmentFile=-/etc/turtle-shell/ddns.env
 ExecStart=/usr/bin/python3 /usr/local/libexec/huou07-net/wg_endpoint.py --apply
 User=root
 Group=root

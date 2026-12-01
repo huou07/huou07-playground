@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-spec=importlib.util.spec_from_file_location('h07p_setup',Path(__file__).resolve().parents[2]/'deploy/package/setup.py')
+spec=importlib.util.spec_from_file_location('ts_setup',Path(__file__).resolve().parents[2]/'deploy/package/setup.py')
 setup=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(setup)
 
@@ -24,7 +24,7 @@ class SetupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             package=Path(directory)/'candidate.deb';package.write_bytes(b'synthetic package bytes')
             Path(str(package)+'.sha256').write_text('0'*64+'  candidate.deb\n')
-            with patch.object(setup,'command',return_value=(0,'Package: huou07-playground\nVersion: 1.0\nArchitecture: amd64','')) as command:
+            with patch.object(setup,'command',return_value=(0,'Package: turtle-shell\nVersion: 1.0\nArchitecture: amd64','')) as command:
                 with self.assertRaisesRegex(setup.SetupError,'Checksum'):setup.metadata(package)
                 self.assertEqual(command.call_count,1)
                 self.assertEqual(command.call_args.args[0][0],'dpkg-deb')
@@ -33,10 +33,10 @@ class SetupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             package=Path(directory)/'candidate.deb';package.write_bytes(b'fixture')
             with patch.object(setup,'command',return_value=(0,'Package: other-application\nVersion: 1.0\nArchitecture: amd64','')):
-                with self.assertRaisesRegex(setup.SetupError,'không phải H07P'):setup.metadata(package)
+                with self.assertRaisesRegex(setup.SetupError,'không phải TS'):setup.metadata(package)
 
     def test_dependency_removal_plan_is_rejected_even_if_resolver_succeeds(self):
-        with patch.object(setup,'command',return_value=(0,'Remv unrelated-package [1.0]\nInst huou07-playground (1.0 local)','')):
+        with patch.object(setup,'command',return_value=(0,'Remv unrelated-package [1.0]\nInst turtle-shell (1.0 local)','')):
             with self.assertRaisesRegex(setup.SetupError,'gỡ gói khác'):setup.plan({'path':'/fixture.deb'})
 
     def test_dependency_conflict_does_not_trigger_a_global_fix_broken(self):
@@ -49,7 +49,7 @@ class SetupTests(unittest.TestCase):
 
     def test_repair_uses_reinstall_and_never_removes_dependencies(self):
         info=dict(path='/fixture.deb',Version='1.0',sha256='a'*64,checksum_present=True)
-        with patch.object(setup,'command',return_value=(0,'Inst huou07-playground (1.0 local)','')) as command:
+        with patch.object(setup,'command',return_value=(0,'Inst turtle-shell (1.0 local)','')) as command:
             result=setup.plan(info,repair=True)
             self.assertIn('--reinstall',command.call_args.args[0])
             self.assertIn('--no-remove',command.call_args.args[0])
@@ -62,7 +62,7 @@ class SetupTests(unittest.TestCase):
             cache.assert_not_called();health.assert_not_called();root.assert_not_called()
 
     def test_uninstall_cannot_remove_another_package(self):
-        with patch.object(setup,'platform'),patch.object(setup,'require_root'),patch.object(setup,'command',return_value=(0,'Remv huou07-playground [1.0]\nRemv other-package [1.0]','')) as command,contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(setup,'platform'),patch.object(setup,'require_root'),patch.object(setup,'command',return_value=(0,'Remv turtle-shell [1.0]\nRemv other-package [1.0]','')) as command,contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaisesRegex(setup.SetupError,'ảnh hưởng gói khác'):setup.main(['uninstall','--yes'])
             self.assertEqual(command.call_count,1)
             self.assertIn('--simulate',command.call_args.args[0])

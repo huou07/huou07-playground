@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const temp = mkdtempSync(join(tmpdir(), 'huou07-playground-e2e-'));
+const temp = mkdtempSync(join(tmpdir(), 'turtle-shell-e2e-'));
 const children = [];
 
 async function freePort() {
@@ -60,18 +60,18 @@ try {
   const appUrl = `http://127.0.0.1:${appPort}/`;
   const appServer = start(process.execPath, [join(root, 'tests/e2e/test-app-server.mjs')], {
     ...process.env,
-    HUOU07_E2E_APP_PORT: String(appPort),
+    TS_E2E_APP_PORT: String(appPort),
   });
-  const rust = process.env.HUOU07_E2E_BACKEND === 'rust';
-  const command = rust ? join(root, 'target/debug/h07p-server') : (process.env.PYTHON || 'python3');
+  const rust = process.env.TS_E2E_BACKEND === 'rust';
+  const command = rust ? join(root, 'target/debug/ts-server') : (process.env.PYTHON || 'python3');
   const args = rust ? [] : [join(root, 'web/app.py')];
   const dashboard = start(command, args, {
     ...process.env,
     HOST: '127.0.0.1',
     PORT: String(dashboardPort),
     APPS_FILE: registry,
-    H07P_STATE_DIR: join(temp, 'owner-state'),
-    H07P_HELPER_SOCKET: join(temp, 'fixture-no-helper.sock'),
+    TS_STATE_DIR: join(temp, 'owner-state'),
+    TS_HELPER_SOCKET: join(temp, 'fixture-no-helper.sock'),
   });
   await Promise.all([
     waitFor(appUrl, appServer, 'Acceptance application'),
@@ -85,9 +85,9 @@ try {
     stdio: 'inherit',
     env: {
       ...process.env,
-      HUOU07_E2E_BASE_URL: baseUrl,
-      HUOU07_E2E_APP_URL: appUrl,
-      HUOU07_E2E_APP_HEALTH_URL: `${appUrl}health`,
+      TS_E2E_BASE_URL: baseUrl,
+      TS_E2E_APP_URL: appUrl,
+      TS_E2E_APP_HEALTH_URL: `${appUrl}health`,
     },
   });
   if (result.error) throw result.error;

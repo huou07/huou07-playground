@@ -1,6 +1,6 @@
-# H07P quality bar
+# Turtle Shell quality bar
 
-Authority: this is H07P's definition of "good" for the product. It does not
+Authority: this is Turtle Shell's definition of "good" for the product. It does not
 replace [AGENTS.md](../AGENTS.md), [WORKING.md](WORKING.md), [SECURITY.md](SECURITY.md)
 or the project's gates; where they disagree, the source, the exact-SHA CI runs and
 observed host behaviour decide. For the live Debian lane, the owner authorization
@@ -80,7 +80,7 @@ with:
 
 ```sh
 python3 tools/check-performance-budget.py \
-  --binary target/debug/h07p-server \
+  --binary target/debug/ts-server \
   --budget tools/performance-budget.json \
   --output .hub/product-measurement.json
 ```
@@ -101,11 +101,11 @@ documentation changes after it). Re-run them rather than trusting this prose.
 |---|---|
 | The checkout equals its remote-tracking branch and is clean | `git rev-list --left-right --count HEAD...origin/codex/h07p-product`; `git status --porcelain` |
 | The tree passes its own lint gate | `cargo clippy --workspace --all-targets --locked -- -D warnings` (also inside `make check`) |
-| `docs/prompts/UPGRADE-H07P.md` is tracked | `git ls-files docs/prompts/UPGRADE-H07P.md` |
+| `docs/prompts/UPGRADE-TS.md` is tracked | `git ls-files docs/prompts/UPGRADE-TS.md` |
 | `.delivery/` holds no tracked ledger | `git ls-files .delivery`; `ls -A .delivery` |
 | Every `docs/**/*.md` is indexed and marked | `python3 tools/check-framework.py` |
 | The CI jobs run green including `security-audit` | `gh run view 39054428135` (push, `f6580e49`; every job success, aggregate `release-gate` success) |
-| A release dispatch builds and audits without publishing | `gh run view 39054436095` (workflow_dispatch, `f6580e49`; `gates` and `package` success, `publish` skipped, artifact `h07p-release-0.0.0-dispatch.f6580e4905ac`) |
+| A release dispatch builds and audits without publishing | `gh run view 39054436095` (workflow_dispatch, `f6580e49`; `gates` and `package` success, `publish` skipped, artifact `ts-release-0.0.0-dispatch.f6580e4905ac`) |
 
 Hosted CI for a later revision must be re-checked at that revision. A run at a
 different SHA is `STALE`, not evidence for HEAD, and a skipped or not-run lane is

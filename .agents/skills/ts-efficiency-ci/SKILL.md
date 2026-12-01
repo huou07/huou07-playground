@@ -1,9 +1,9 @@
 ---
-name: h07p-efficiency-ci
-description: Migrate H07P backend behavior to Rust, diagnose resource costs, and validate hosted CI or Linux .deb acceptance. Excludes routine docs and prompt edits.
+name: ts-efficiency-ci
+description: Migrate Turtle Shell backend behavior to Rust, diagnose resource costs, and validate hosted CI or Linux .deb acceptance. Excludes routine docs and prompt edits.
 ---
 
-# H07P efficiency and CI
+# Turtle Shell efficiency and CI
 
 Read [implementation](../../../docs/IMPLEMENTATION.md),
 [architecture](../../../docs/ARCHITECTURE.md),

@@ -12,8 +12,8 @@ set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 RECORD=${1:-}
 LIB=/usr/local/libexec/huou07-ddns
-ENVF=/etc/huou07-playground/ddns.env
-TOKEN=/etc/huou07-playground/cloudflare-ddns.token
+ENVF=/etc/turtle-shell/ddns.env
+TOKEN=/etc/turtle-shell/cloudflare-ddns.token
 
 [[ $(id -u) -eq 0 ]] || { echo "run as root (sudo $0)" >&2; exit 1; }
 [[ -n $RECORD ]] || { echo "usage: sudo $0 <record name, e.g. vpn.example.com>" >&2; exit 1; }
@@ -26,7 +26,7 @@ echo "== installing $LIB/cloudflare_ddns.py"
 install -d -o root -g root -m 0755 "$LIB"
 install -o root -g root -m 0755 "$REPO/deploy/network/cloudflare_ddns.py" "$LIB/cloudflare_ddns.py"
 
-install -d -o root -g root -m 0700 /etc/huou07-playground
+install -d -o root -g root -m 0700 /etc/turtle-shell
 if [[ ! -f $ENVF ]]; then
   cat >"$ENVF" <<ENV
 # IPv6-only by design: this uplink's IPv4 sits behind carrier NAT, so an A
@@ -52,7 +52,7 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 StartLimitIntervalSec=0
-EnvironmentFile=-/etc/huou07-playground/ddns.env
+EnvironmentFile=-/etc/turtle-shell/ddns.env
 ExecStart=/usr/bin/python3 /usr/local/libexec/huou07-ddns/cloudflare_ddns.py --apply
 UNIT
 

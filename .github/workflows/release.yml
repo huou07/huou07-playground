@@ -65,23 +65,23 @@ jobs:
         run: |
           set -euo pipefail
           epoch=$(git show -s --format=%ct HEAD)
-          SOURCE_DATE_EPOCH="$epoch" tools/build-deb.sh "$VERSION" target/release/h07p-server dist/first
-          SOURCE_DATE_EPOCH="$epoch" tools/build-deb.sh "$VERSION" target/release/h07p-server dist/repeat
-          cmp "dist/first/huou07-playground_${VERSION}_amd64.deb" "dist/repeat/huou07-playground_${VERSION}_amd64.deb"
+          SOURCE_DATE_EPOCH="$epoch" tools/build-deb.sh "$VERSION" target/release/ts-server dist/first
+          SOURCE_DATE_EPOCH="$epoch" tools/build-deb.sh "$VERSION" target/release/ts-server dist/repeat
+          cmp "dist/first/turtle-shell_${VERSION}_amd64.deb" "dist/repeat/turtle-shell_${VERSION}_amd64.deb"
           mkdir -p dist/release
           cp dist/first/* dist/release/
           cp artifacts/release-audit/{report.json,sbom.cdx.json,licenses.json,THIRD_PARTY_LICENSES.txt} dist/release/
           printf 'source=%s\nref=%s\n' "$(git rev-parse HEAD)" "$GITHUB_REF" > dist/release/SOURCE.txt
-          (cd dist/release && sha256sum -c "huou07-playground_${VERSION}_amd64.deb.sha256")
-          lintian --fail-on error "dist/release/huou07-playground_${VERSION}_amd64.deb"
-          dpkg-deb --info "dist/release/huou07-playground_${VERSION}_amd64.deb"
+          (cd dist/release && sha256sum -c "turtle-shell_${VERSION}_amd64.deb.sha256")
+          lintian --fail-on error "dist/release/turtle-shell_${VERSION}_amd64.deb"
+          dpkg-deb --info "dist/release/turtle-shell_${VERSION}_amd64.deb"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             release_line="Tag ${GITHUB_REF_NAME} on ${GITHUB_REPOSITORY}@${GITHUB_SHA}; this artifact is the release candidate for that tag."
           else
             release_line="Manual workflow_dispatch at ${GITHUB_REF} (${GITHUB_SHA}); this artifact is a build-gate exercise and was NOT published."
           fi
           cat > dist/release/RELEASE_NOTES.md <<EOF
-          H07P ${VERSION} for Linux amd64.
+          Turtle Shell ${VERSION} for Linux amd64.
 
           ${release_line}
           Built twice on a fresh Ubuntu 24.04 GitHub-hosted runner; package hashes matched.
@@ -92,7 +92,7 @@ jobs:
       - name: Upload release package and provenance
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: h07p-release-${{ steps.version.outputs.version }}
+          name: ts-release-${{ steps.version.outputs.version }}
           path: dist/release/
           if-no-files-found: error
           retention-days: 30
@@ -111,7 +111,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: h07p-release-${{ needs.package.outputs.version }}
+          name: ts-release-${{ needs.package.outputs.version }}
           path: dist/release
       - name: Publish GitHub release
         env:
@@ -119,5 +119,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/release/* \
             --verify-tag \
-            --title "H07P ${GITHUB_REF_NAME#v}" \
+            --title "Turtle Shell ${GITHUB_REF_NAME#v}" \
             --notes-file dist/release/RELEASE_NOTES.md

@@ -1,6 +1,6 @@
-# H07P navigation
+# Turtle Shell navigation
 
-huou07-playground is a Linux dashboard evolving toward a Rust backend,
+turtle-shell is a Linux dashboard evolving toward a Rust backend,
 owner-controlled agent isolation, private NAS and host storage management.
 
 Choose the references needed for the task; this index is not a preload list.

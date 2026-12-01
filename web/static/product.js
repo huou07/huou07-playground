@@ -53,11 +53,11 @@
   async function ownerFetch(path, options = {}) {
     const publicEndpoint = ['/api/owner/session', '/api/owner/login'].includes(path);
     if (!publicEndpoint && !session) {
-      await window.h07pSessionReady;
+      await window.tsSessionReady;
       if (!session) { signIn(); throw new Error('Owner sign in required. Sign in, then retry.'); }
     }
     const headers = new Headers(options.headers);
-    if (csrf && path.startsWith('/api/')) headers.set('X-H07P-CSRF', csrf);
+    if (csrf && path.startsWith('/api/')) headers.set('X-TS-CSRF', csrf);
     const requestSession = session;
     const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options, headers });
     if (!publicEndpoint && requestSession !== session) throw new Error('Owner session changed. Retry after signing in.');
@@ -66,12 +66,12 @@
       policy = null; permissions.replaceChildren();
       for (const browser of browsers) browser.clear();
       for (const open of document.querySelectorAll('.product-dialog')) open.close();
-      window.dispatchEvent(new CustomEvent('h07p-owner-session', { detail: false }));
+      window.dispatchEvent(new CustomEvent('ts-owner-session', { detail: false }));
       signIn(); throw new Error('Owner session expired. Sign in, then retry.');
     }
     return response;
   }
-  window.h07pFetch = ownerFetch;
+  window.tsFetch = ownerFetch;
   async function api(path, options = {}) {
     const headers = { ...options.headers };
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -88,7 +88,7 @@
     session = data.authenticated ? data : null;
     csrf = session ? (data.csrf || csrf) : '';
     account.textContent = session ? session.username + ' · Sign out' : 'Owner sign in';
-    if(notify) window.dispatchEvent(new CustomEvent('h07p-owner-session', { detail: !!session }));
+    if(notify) window.dispatchEvent(new CustomEvent('ts-owner-session', { detail: !!session }));
     return session;
   }
   function signIn() {
@@ -118,7 +118,7 @@
       await api('/api/owner/logout', { method: 'POST', body: {} });
       session = null; csrf = ''; policy = null;
       account.textContent = 'Owner sign in'; $('permissions-panel').replaceChildren();
-      window.dispatchEvent(new CustomEvent('h07p-owner-session', { detail: false }));
+      window.dispatchEvent(new CustomEvent('ts-owner-session', { detail: false }));
       for (const browser of browsers) browser.clear();
       for (const open of document.querySelectorAll('.product-dialog')) open.close();
     } catch (error) { const d = dialog('Sign out'); message(d.status, error.message, true); }
@@ -302,7 +302,7 @@
         try {
           await new Promise((resolve,reject) => {
             xhr = new XMLHttpRequest(); xhr.open('PUT',fsUrl('upload',area,join(path,file.name)));
-            xhr.setRequestHeader('X-H07P-CSRF',csrf); xhr.withCredentials = true;
+            xhr.setRequestHeader('X-TS-CSRF',csrf); xhr.withCredentials = true;
             xhr.upload.addEventListener('progress', event => { if(event.lengthComputable) progress.value = event.loaded / event.total * 100; });
             xhr.onload = () => { if(xhr.status >= 200 && xhr.status < 300) resolve(); else { if(xhr.status === 401) signIn(); let detail = 'HTTP ' + xhr.status; try { detail = JSON.parse(xhr.responseText).error || detail; } catch {} reject(new Error(String(detail))); } };
             xhr.onerror = () => reject(new Error('Network error; retry after refreshing.')); xhr.onabort = () => reject(new Error('Canceled. Refresh to check whether finalization completed.'));
@@ -545,7 +545,7 @@
     }catch(error){if(error.name!=='AbortError'&&d.node.isConnected)message(d.status,error.message,true);}
   });
   async function route() {
-    await window.h07pSessionReady;
+    await window.tsSessionReady;
     const current=location.hash.slice(2);
     if(!['files','storage','permissions'].includes(current)) return;
     if(!session) { signIn(); return; }
@@ -553,9 +553,9 @@
     if(current==='storage') await storage.load();
     if(current==='permissions') await loadPolicy();
   }
-  window.addEventListener('h07p-route',()=>{route().catch(error=>{account.title=error.message;signIn();});});
-  window.h07pSessionReady = loadSession(false);
-  window.h07pSessionReady.then(() => { if(!session) signIn(); }).catch(error=>{
+  window.addEventListener('ts-route',()=>{route().catch(error=>{account.title=error.message;signIn();});});
+  window.tsSessionReady = loadSession(false);
+  window.tsSessionReady.then(() => { if(!session) signIn(); }).catch(error=>{
     account.title=error.message;
     if(['files','storage','permissions'].includes(location.hash.slice(2))) signIn();
   });

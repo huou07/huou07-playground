@@ -1,4 +1,4 @@
-# H07P 0.2.2 — deployed Debian evidence
+# Turtle Shell 0.2.2 — deployed Debian evidence
 
 The owner explicitly authorized bounded synthetic testing and actual deployment
 on Dell Debian. Work continued solo for this amendment. This is physical Debian
@@ -24,16 +24,16 @@ and installed-package evidence, not a fresh hosted CI run or human acceptance.
 - Rebuilding final 0.2.2 with the same binary/source epoch produced identical
   package bytes. The distribution copy on Mac matches the installed candidate.
 
-The versioned release is `/opt/huou07-playground/releases/0.2.2`; `current` points
+The versioned release is `/opt/turtle-shell/releases/0.2.2`; `current` points
 there. `dpkg` reports `install ok installed`; doctor reports no package database
 issues. Dashboard, helper, DSH and OpenCode units are active and enabled.
 
 ## Installed journeys and failure recovery
 
 The guided installer actually installed Gitleaks from the existing Debian repo
-and H07P, with no unrelated package upgrade/removal. APT simulation precedes
+and Turtle Shell, with no unrelated package upgrade/removal. APT simulation precedes
 mutation; owner configuration is retained. Actual update 0.2.1 → 0.2.2 passed.
-Actual `h07p-setup repair --yes` reinstalled 0.2.1 successfully before that final
+Actual `ts-setup repair --yes` reinstalled 0.2.1 successfully before that final
 UI-only update. The installer/lifecycle code is unchanged between those versions.
 Doctor and repair dry-run also passed on the target.
 

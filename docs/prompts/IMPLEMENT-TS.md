@@ -1,11 +1,11 @@
-# Implement H07P
+# Implement Turtle Shell
 
 Deliver the compact, customizable open source Linux product in
 [PRODUCT](../PRODUCT.md), beginning with the first unverified boundary in the
 single [ROADMAP](../ROADMAP.md) tracker.
 
-Verified handoff snapshot (2026-10-15): the Hub now resolves `h07p` to
-`/home/huou07/Projects/H07P`; the handle `huou07-playground` and the duplicate
+Verified handoff snapshot (2026-10-15): the Hub now resolves `ts` to
+`/home/huou07/Projects/TurtleShell`; the handle `turtle-shell` and the duplicate
 checkout at the old path were retired on 2026-10-17. Branch
 `codex/h07p-framework-refresh`, inspected HEAD
 `7785c3bd479817c2de1af7fc6fb435033972dca4`.
@@ -41,9 +41,9 @@ Run executable validation on disposable GitHub-hosted Linux infrastructure;
 sudo is allowed there for synthetic OS fixtures. Local execution is permitted
 only inside an enabled owner-installed disposable lab profile, never directly
 against the owner's live Debian environment. Use /usr/local/bin/aehctl status
-before relying on a local capability. The dedicated h07p-lab account and KVM
+before relying on a local capability. The dedicated ts-lab account and KVM
 prerequisite are installed; the immutable Debian base and synthetic seed are
-still missing, so h07p-lab remains disabled. The Hub's
+still missing, so ts-lab remains disabled. The Hub's
 ops/product-verification/UPGRADE.md also repairs the installed snapshot service;
 check actual runtime results rather than assuming installation success.
 Do not execute source ops installers/guest launchers, widen your rights, use
@@ -51,7 +51,7 @@ self-hosted runners, inspect owner credentials/NAS content or alter live policy.
 
 Existing hosted commands are `python3 tools/check-framework.py`, `make check`,
 `make acceptance`, the pinned Rust commands in [CI](../../.github/workflows/ci.yml),
-and `bash tests/rust-smoke.sh target/release/h07p-server`. Extend meaningful
+and `bash tests/rust-smoke.sh target/release/ts-server`. Extend meaningful
 gates for the changed boundary according to [VALIDATION](../VALIDATION.md).
 Serialize heavy work, check fresh memory/disk headroom, keep bounded cgroups/
 timeouts, and stop all test descendants on completion, cancellation or pressure.

@@ -108,9 +108,9 @@ fn identity(meta: &Metadata) -> Value {
 }
 fn staging(path: &Path) -> bool {
     path.file_name().and_then(|s| s.to_str()).is_some_and(|s| {
-        s.starts_with(".h07p-replace-")
-            || s.starts_with(".h07p-upload-")
-            || s.starts_with(".h07p-broker-")
+        s.starts_with(".ts-replace-")
+            || s.starts_with(".ts-upload-")
+            || s.starts_with(".ts-broker-")
     })
 }
 fn closed(meta: &Metadata) -> Result<()> {
@@ -233,8 +233,9 @@ fn render(path: &Path, m: &Metadata) -> Result<(Vec<u8>, Vec<u8>, Value)> {
     let suppressed = crate::scan::detect_bytes(cleaned.clone())?;
     if suppressed {
         cleaned.fill(0);
-        cleaned = b"[H07P: export suppressed because secret signatures remain after redaction]\n"
-            .to_vec();
+        cleaned =
+            b"[Turtle Shell: export suppressed because secret signatures remain after redaction]\n"
+                .to_vec();
     }
     let summary = json!({"bytes_before":original.len(),"bytes_after":cleaned.len(),"lines":counts.lines,"redacted_lines":counts.redacted_lines,"oversized_lines":counts.oversized_lines,"fully_suppressed":suppressed,"claim":"known signatures only; unknown secrets may remain"});
     Ok((original, cleaned, summary))

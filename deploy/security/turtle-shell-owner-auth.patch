@@ -29,7 +29,7 @@
          if self.path.startswith("/api/apps/launch?"):
 +            if len(self.headers.get_all("Authorization", [])) != 1 or not owner_launch_authorized(self.headers.get("Authorization")):
 +                self.send_response(401)
-+                self.send_header("WWW-Authenticate", 'Basic realm="Playground owner"')
++                self.send_header("WWW-Authenticate", 'Basic realm="Turtle Shell owner"')
 +                self.send_header("Cache-Control", "no-store")
 +                self.send_header("Content-Length", "0")
 +                self.end_headers()
@@ -47,7 +47,7 @@
 +                auth = [line.split(b":", 1)[1].strip() for line in lines[1:] if line.lower().startswith(b"authorization:")]
 +                if len(auth) != 1 or not owner_launch_authorized(auth[0].decode("ascii", errors="replace")):
 +                    try:
-+                        client.sendall(b'HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm="Playground owner"\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
++                        client.sendall(b'HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm="Turtle Shell owner"\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
 +                    except OSError:
 +                        pass
 +                    return
