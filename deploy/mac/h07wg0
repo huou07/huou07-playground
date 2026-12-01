@@ -1,0 +1,69 @@
+#!/bin/bash
+# Root LaunchDaemon entry point: keep a userspace WireGuard tunnel to the
+# playground alive across reboots, DHCP renewals and IPv6 prefix changes.
+#
+# Why not the WireGuard.app tunnel: the app stores its configuration in the
+# iOS-style data-protection keychain, which macOS recreates on reboot, and only
+# the sandboxed app itself may write there. A root daemon with wireguard-go
+# needs neither the keychain nor a GUI login, so the tunnel exists before
+# anyone signs in.
+PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
+CONF=/usr/local/etc/wireguard/wg0.conf
+WGQ=/usr/local/bin/wg-quick
+BASH=/opt/homebrew/bin/bash
+LOG=/var/log/wireguard/wg0.log
+HOST=10.8.0.1
+ENDPOINT_HOST=vpn.an3tocom.space
+
+log() { echo "$(date "+%F %T") $*" >>"$LOG"; }
+
+# A reboot brings the daemon up before the uplink has an IPv6 default route,
+# so bring-up must wait for it. Without this the first handshake has no route
+# and the tunnel only recovers on the next supervision cycle.
+wait_for_uplink() {
+  local i
+  for i in $(seq 1 60); do
+    if [ -n "$(/sbin/route -n get -inet6 default 2>/dev/null)" ]; then
+      /usr/bin/dscacheutil -q host -a name "$ENDPOINT_HOST" 2>/dev/null | grep -q ipv6_address && return 0
+    fi
+    sleep 2
+  done
+  log "uplink still missing after 120s; trying anyway"
+  return 0
+}
+
+up() {
+  log "bringing up wg0"
+  "$BASH" "$WGQ" down wg0 >>"$LOG" 2>&1
+  wait_for_uplink
+  "$BASH" "$WGQ" up "$CONF" >>"$LOG" 2>&1
+}
+
+healthy() {
+  # "Connected" proves nothing; ping the peer over the tunnel so a moved
+  # endpoint or a broken keepalive path is detected.
+  ping -c 1 -t 4 "$HOST" >/dev/null 2>&1
+}
+
+case "$1" in
+  up|supervise)
+    up
+    fails=0
+    while :; do
+      sleep 15
+      if healthy; then
+        fails=0
+        continue
+      fi
+      fails=$((fails + 1))
+      log "health check failed ($fails/4)"
+      if [ "$fails" -ge 4 ]; then
+        log "restarting tunnel"
+        up
+        fails=0
+      fi
+    done
+    ;;
+  down) log "bringing down wg0"; "$BASH" "$WGQ" down wg0 >>"$LOG" 2>&1 ;;
+  *) echo "usage: $0 {up|supervise|down}" >&2; exit 2 ;;
+esac

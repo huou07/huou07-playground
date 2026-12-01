@@ -1,0 +1,25 @@
+[Unit]
+Description=H07P OpenCode managed policy worker
+After=network-online.target huou07-playground-helper.service
+Requires=huou07-playground-helper.service
+
+[Service]
+LimitCORE=0
+Type=simple
+# Single-user mode: the harness runs as the owner, never as root.
+User=huou07
+Group=huou07
+WorkingDirectory=/home/huou07/Projects
+EnvironmentFile=/home/huou07/.config/huou07-playground/opencode-web.env
+ExecStart=/opt/huou07-playground/current/bin/h07p-server worker opencode --web
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

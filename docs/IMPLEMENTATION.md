@@ -1,51 +1,67 @@
 # Current implementation map
 
-This map describes the recovered production v0.3.7 source. The deployed
-executable is Rust; the UI is first-party HTML/CSS/JavaScript. The legacy Python
-dashboard and its fixtures remain in the repository as compatibility/reference
-code. See the [source provenance record](evidence/production-v0.3.7-source-provenance.md)
-for the production revision relationship and its evidence limits.
+Source identity: `codex/h07p-product` at the merge of `origin/codex/h07p-product`
+(`9b89914a`). The tables below describe what the source on this branch implements;
+[ROADMAP.md](ROADMAP.md) owns task state and executed evidence, and dated runtime
+claims live in [docs/evidence/](evidence/).
 
-| Boundary | Source | Implemented behavior |
+The 2026-10-15 inspection baseline that described Permissions, Auto Detect, private
+NAS and Storage as absent was written against branch `codex/p1-rust-health-static`
+at `67dbcda7` and contradicted the implemented product. It is removed rather than
+kept as a second, contradictory "current" map; its dated observations remain in
+[AUDIT-2026-10-15.md](AUDIT-2026-10-15.md) and
+[evidence/product-native-20261015.md](evidence/product-native-20261015.md).
+
+| Boundary | Current source | Implemented behavior |
 | --- | --- | --- |
-| Server and entry points | `crates/server/src/main.rs` | Rust HTTP server, typed helper/worker entry points, service file actor, and bounded broker CLI |
-| Owner API | `crates/server/src/api.rs` | PAM-backed sessions, in-memory proof for protected requests, CSRF checks, and scoped download/media tickets |
-| Dashboard and telemetry | `crates/server/src/telemetry.rs` | Metrics, process/service status, Cockpit, VPN, apps/icons, launch and registry operations with bounded work and caches |
-| Policy and ACL enforcement | `crates/server/src/helper.rs` | Typed peer-checked IPC, policy history/audit, ordered ACL application, private-path protection, exact-file exceptions, impact challenge, revisions, and expiry |
-| Worker isolation and approvals | `crates/server/src/sandbox.rs`, `broker.rs` | Worker identity drop, empty groups, no-new-privileges, descriptor closure, optional Landlock, scoped single-use file-operation approvals |
-| Worker setup | `crates/server/src/worker_setup.rs`, `deploy/package/workers.py` | Supported harness detection, worker lifecycle, ACL restore/repair, rollback snapshot handling, and bounded job progress |
-| Sensitive-file detection | `crates/server/src/scan.rs`, `guard.rs`, `redact.rs` | Bounded metadata/content suggestions, opt-in watches, redacted results, and reviewed closed-export cleanup |
-| Private NAS and Storage | `crates/server/src/files.rs` | Descriptor-relative file operations, safe previews/ranges, streamed uploads, atomic replacement, recovery, and filename-only search |
-| App integrations | `crates/server/src/relays.rs`, `native_proxy.rs`, `vpn_apps.rs`, `app_logins.rs` | Reviewed VPN-only relays, existing web-auth bridging, host service discovery, and selected supported login export/change |
-| Linux telemetry support and timers | `deploy/gpu.py`, `power.py`, `wg_status.py`, `deploy/systemd/huou07-playground-*.{service,timer}` | Python support collectors and scheduled samples used alongside the Rust server |
-| UI | `web/static/` | Dashboard, permissions, approvals, detection, NAS, Storage, Guard, navigation, and responsive styling |
-| Packaging and lifecycle | `deploy/package/`, `tools/build-deb.sh`, `tools/h07p-install.sh` | Versioned Debian package, dependency checks, protected setup, snapshots, rollback, repair, and data-retaining removal |
-| Tests | `tests/` | Rust/Python regressions, native policy/filesystem fixtures, package lifecycle and sandbox fixtures, and browser journeys |
+| Linux entry points | [main](../crates/server/src/main.rs) | HTTP dashboard, control helper, native harness launcher and owner file actor |
+| Owner API | [API](../crates/server/src/api.rs) | PAM login, private SQLite sessions, memory-only proof for reads/mutations, CSRF and identity-bound download/media tickets |
+| Native dashboard | [telemetry](../crates/server/src/telemetry.rs) | Metrics, processes, services, Cockpit, VPN, apps/icons, launch and registry mutation; bounded work and caches |
+| Control helper | [helper](../crates/server/src/helper.rs) | Peer-checked owner control socket, SQLite history/audit, PAM authentication, relay/VPN-app/login/Guard/scan dispatch and read-only status |
+| Harness launcher | [sandbox](../crates/server/src/sandbox.rs) | Single-user launcher: cleared environment, owner identity, redacted `--web` output; no UID drop or Landlock |
+| Detection | [scan](../crates/server/src/scan.rs), [registry](../crates/server/src/sensitive.rs) | Versioned sensitive-location registry, bounded metadata/content suggestions for any canonical absolute file/directory including hidden paths, fail-closed scanner self-test, explicit confidence/reason, redacted results; advisory only, never applied |
+| Integrated files | [files](../crates/server/src/files.rs) | Private NAS and owner Storage, descriptor-relative operations, previews/ranges, streamed uploads, explicit recovery and atomic replacement; bounded filename-only search |
+| App setup | [VPN apps](../crates/server/src/vpn_apps.rs), [logins](../crates/server/src/app_logins.rs) | Host-listener discovery, reviewed wg0-only relays, selected existing-login export/merge and supported public web password changes |
+| Credential Guard | [Guard](../crates/server/src/guard.rs), [redaction](../crates/server/src/redact.rs) | Opt-in bounded inotify over owner-selected canonical host paths, metadata incidents, reviewed owner-owned closed-export cleanup, root-private originals and private NAS recovery; partial protection reported honestly |
+| Private web access | [relays](../crates/server/src/relays.rs), [native bridge](../crates/server/src/native_proxy.rs) | VPN-only relays, existing native web auth substitution and LAN handoff, HTTP/chunked/SSE/WebSocket transport |
+| Owner UI | [product UI](../web/static/product.js), [Guard UI](../web/static/guard.js) | Read-only security status, detection, audit history, private NAS, Storage and Guard; works on VPN HTTP without secure-context randomUUID |
+| Maintenance | [lifecycle](../deploy/package/lifecycle.py), [setup](../deploy/package/setup.py) | Versioned .deb, snapshots, rollback, dependency planning, install/update/repair/data-retaining uninstall and public listener migration |
 
-## Evidence limits
+Python `web/app.py` remains the preserved reference for the legacy dashboard and is
+not the security model: its same-origin mutation check is not independent owner
+authentication, and new private/control APIs must not inherit it.
 
-- **Implemented in source:** the behaviors in the table are present in the
-  recovered source tree.
-- **Observed in production:** the active release label, running dashboard
-  service, successful health response, executable path, and binary hash were
-  inspected read-only. Individual authenticated journeys were not rerun for
-  this synchronization.
-- **Verified in CI:** report only checks attached to the exact source commit or
-  the synchronization PR. Existing runs for later or different revisions do
-  not transfer to this source snapshot.
-- **Known limits:** same-UID native application stores are not isolated from
-  their owner by this product; optional detection is bounded and cannot promise
-  discovery of every secret; unsupported filesystem/kernel capabilities fail
-  closed or remain explicitly incomplete; external apps retain their own
-  authentication and update lifecycle.
+Native journeys are in `tests/native/`; kernel/cgroup/package lifecycle fixtures
+are `tests/package-*.sh`; browser contracts are `tests/e2e/`. Runtime evidence and
+limits remain separate: native model/provider login is intentionally untested,
+own-store same-UID isolation is unresolved by design, arbitrary hardware parity
+and complete energy/performance targets are not established.
 
-The Python implementation is not the active production backend. Keep it as a
-reference only where its fixtures or compatibility routes remain useful. No
-source entry in this map includes provider credentials, private runtime state,
-or third-party application implementations.
+## Inspect only the surface needed
 
-Other tracked operator utilities are not installed by the v0.3.7 package and are
-not active Playground runtime modules. External service definitions and
-host-specific deployment records were excluded from the synchronized tree;
-first-party compatibility code and its regression tests remain distinguishable
-from the production source mapped above.
+For metrics work, start with `web/app.py:linux_metrics` and its helper functions,
+the corresponding Python tests, `web/static/app.js:paint`, and the Rust server.
+Supply synthetic proc/sys data, clock/counter samples and command results to both
+implementations. Production fixture injection must never be a public path parameter.
+Compare absent/malformed/denied data, first and later samples, reset counters,
+null values, units and rounding. Use tolerances only for declared nondeterministic
+fields. Test a real Rust HTTP response and render it in the preserved UI; intercepted
+browser responses alone cannot prove that path.
+
+[ROADMAP.md](ROADMAP.md) owns remaining work and source/run evidence.
+[ARCHITECTURE.md](ARCHITECTURE.md) owns proposed boundaries;
+[AUDIT-2026-10-15.md](AUDIT-2026-10-15.md) retains the earlier source audit.
+
+## Current product integration
+
+The Linux Rust entry point dispatches the unprivileged HTTP dashboard, the typed
+control helper, the native harness launcher and descriptor-relative file actors.
+Source: `crates/server/src/{api,helper,files,sandbox,scan,sensitive,guard,relays,native_proxy,telemetry}.rs`.
+`web/static/product.js` supplies owner sessions, read-only security status and
+NAS/Storage. The legacy dashboard uses the same memory-only proof bridge. Package
+lifecycle and the harness wrapper live in `deploy/package`; `tools/build-deb.sh`
+builds the versioned Linux amd64 artifact. Native regressions live in
+`tests/native` and `tests/package-*.sh`.
+
+See [dated evidence](evidence/product-native-20261015.md) for executed tests and
+release gaps.

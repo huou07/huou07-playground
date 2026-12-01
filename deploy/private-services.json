@@ -1,7 +1,7 @@
 {
   "version": 1,
   "services": [
-    {"id": "dashboard", "backend_port": 8765, "wireguard_port": 8765, "relay": false, "ssh_group": "all"},
+    {"id": "dashboard", "backend_port": 8765, "wireguard_port": 8765, "relay": true, "ssh_group": "all"},
     {"id": "cockpit", "backend_port": 9090, "wireguard_port": 9090, "relay": true, "ssh_group": "all"},
     {"id": "litellm", "backend_port": 4000, "wireguard_port": 4000, "relay": true, "ssh_group": "all"},
     {"id": "wg-easy", "backend_port": 51821, "wireguard_port": 51821, "relay": true, "ssh_group": "all"},

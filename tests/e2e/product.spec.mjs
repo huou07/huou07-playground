@@ -21,7 +21,7 @@ async function fixture(page, { authenticated = true, entries = [], apps = [], fa
   const calls = [], files = [...entries], tickets = new Map();
   if (authenticated) automaticSignIn.add(page);
   let signedIn = authenticated, listFailure = failList;
-  let policy = { revision: 3, enforced_revision: 3, preset: 'none', workspace: '/fixtures', workers: [{ name: 'worker-a', state: 'running', preset: 'none' }], rules: [], approvals: [], audit: [], capabilities: { mechanism: 'acl', independent_directory_rights: false } };
+  let policy = { revision: 3, audit: [], capabilities: { acl: false, single_user: true, owner_auth: 'Linux PAM', nas_private: false } };
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname;
     let body; try { body = request.postDataJSON(); } catch {}
@@ -35,11 +35,7 @@ async function fixture(page, { authenticated = true, entries = [], apps = [], fa
     else if (path === '/api/owner/login') { signedIn = true; response = { authenticated: true, username: 'fixture-owner', csrf: 'fixture-csrf' }; }
     else if (path === '/api/owner/logout') { signedIn = false; response = { ok: true }; }
     else if (path === '/api/control/status') response = policy;
-    else if (path === '/api/control/dry-run') response = { ok: true, impact: { restart_workers: ['worker-a'], grants: [], revocations: [ '/fixtures/private' ] } };
-    else if (path === '/api/control/apply') {
-      if (body.expected_revision !== policy.revision) { status = 409; response = { error: 'Stale revision. Refresh and retry.' }; }
-      else { policy = { ...policy, ...body, revision: 4, enforced_revision: 4 }; response = { ok: true, revision: 4, enforced_revision: 4 }; }
-    } else if (path === '/api/control/scan') response = { findings: [{ path: '/fixtures/.env', reason: 'credential filename', confidence: 'high' }, { path: '/fixtures/readme.md', reason: 'No known sensitive marker', confidence: 'medium' }], skipped: [{ path: '/fixtures/unreadable', reason: 'Permission denied' }], partial: true };
+    else if (path === '/api/control/scan') response = { findings: [{ path: '/fixtures/.env', reason: 'credential filename', confidence: 'high' }, { path: '/fixtures/readme.md', reason: 'No known sensitive marker', confidence: 'medium' }], skipped: [{ path: '/fixtures/unreadable', reason: 'Permission denied' }], partial: true };
     else if (path === '/api/fs/ticket') {
       const ticket = 'fixture-ticket-' + tickets.size; tickets.set(ticket, body);
       response = { url: '/api/fs/' + body.kind + '?' + new URLSearchParams({ area: body.area, path: body.path, ticket }) };
@@ -90,45 +86,6 @@ test('owner login keeps credentials out of storage and logout clears private bro
   expect(calls.find(call => call.path === '/api/owner/logout').headers['x-h07p-csrf']).toBe('fixture-csrf');
 });
 
-test('permission drafts require dry-run and explicit apply; backend confirmation controls enforced status', async ({ page }) => {
-  const { calls } = await fixture(page);
-  const errors = []; page.on('pageerror', error => errors.push(error.message));
-  await gotoOwner(page, '/#/permissions');
-  await expect(page.getByText('Desired revision 3 · Enforced revision 3', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Block', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'New permission rule' });
-  await editor.getByLabel('Absolute target path').fill('/fixtures/private');
-  await editor.getByRole('button', { name: 'Save draft rule' }).click();
-  await expect(page.getByText('/fixtures/private', { exact: true })).toBeVisible();
-  expect(calls.filter(call => call.path === '/api/control/apply')).toHaveLength(0);
-  await page.getByRole('button', { name: 'Review impact', exact: true }).click();
-  const review = page.getByRole('dialog', { name: 'Review permission impact' });
-  await expect(review.getByText(/stop tasks and restart these workers/)).toBeVisible();
-  await review.getByRole('button', { name: 'Apply changes' }).click();
-  await expect(review.getByRole('status')).toHaveText('Backend confirmed enforced revision 4.');
-  const apply = calls.find(call => call.path === '/api/control/apply');
-  expect(apply.body).toMatchObject({ expected_revision: 3, preset: 'none', rules: [{ target: '/fixtures/private', action: 'block' }] });
-  expect(apply.headers['x-h07p-csrf']).toBe('fixture-csrf');
-  expect(errors).toEqual([]);
-});
-
-test('metadata scan is partial, starts unselected and only selected candidates enter the draft', async ({ page }) => {
-  const { calls } = await fixture(page);
-  await gotoOwner(page, '/#/permissions');
-  await page.getByRole('button', { name: 'Auto Detect', exact: true }).click();
-  const scan = page.getByRole('dialog', { name: 'Auto Detect · review suggestions' });
-  await scan.getByRole('button', { name: 'Start scan' }).click();
-  await expect(scan.getByRole('status')).toContainText('Partial scan');
-  await expect(scan.getByRole('button', { name: 'Review selected' })).toBeDisabled();
-  await scan.getByLabel('/fixtures/.env', { exact: true }).check();
-  await scan.getByRole('button', { name: 'Review selected' }).click();
-  await page.getByRole('dialog', { name: 'Review 1 selected suggestions' }).getByRole('button', { name: 'Add selected to draft' }).click();
-  await expect(page.getByLabel('Permission rules').getByText('/fixtures/.env', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Permission rules').getByText('/fixtures/readme.md', { exact: true })).toHaveCount(0);
-  expect(calls.find(call => call.path === '/api/control/scan').body.content).toBe(false);
-  expect(calls.filter(call => call.path === '/api/control/apply')).toHaveLength(0);
-});
-
 test('NAS safely previews text, downloads active formats and requires permanent-delete confirmation', async ({ page }) => {
   const { calls } = await fixture(page, { entries: [{ name: 'note.txt', path: '/note.txt', kind: 'file', size: 50 }, { name: 'active.svg', path: '/active.svg', kind: 'file', size: 30 }] });
   await gotoOwner(page, '/#/files');
@@ -171,43 +128,12 @@ test('host errors retry and desktop/mobile themes retain usable layout', async (
     }
   }
   await gotoOwner(page, '/#/permissions');
-  await expect(page.getByRole('button', { name: 'Review impact', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Auto Detect', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  const screenshot = testInfo.outputPath('permissions-light-360.png');
+  const screenshot = testInfo.outputPath('security-light-360.png');
   await page.screenshot({ fullPage: true, path: screenshot, animations: 'disabled' });
-  await testInfo.attach('permissions-light-360', { path: screenshot, contentType: 'image/png' });
+  await testInfo.attach('security-light-360', { path: screenshot, contentType: 'image/png' });
   expect(errors).toEqual([]);
-});
-
-test('refreshing server status preserves a draft base revision and stale apply retains inputs', async ({ page }) => {
-  const state = await fixture(page);
-  await gotoOwner(page, '/#/permissions');
-  await page.getByRole('button', { name: 'Block', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'New permission rule' });
-  await editor.getByLabel('Absolute target path').fill('/fixtures/preserve-me');
-  await editor.getByRole('button', { name: 'Save draft rule' }).click();
-  state.setPolicy({ ...state.getPolicy(), revision: 7, enforced_revision: 7 });
-  await gotoOwner(page, '/#/home');
-  await gotoOwner(page, '/#/permissions');
-  await expect(page.getByText(/Desired revision 7/)).toBeVisible();
-  await page.getByRole('button', { name: 'Review impact', exact: true }).click();
-  const review = page.getByRole('dialog', { name: 'Review permission impact' });
-  await review.getByRole('button', { name: 'Apply changes' }).click();
-  await expect(review.getByRole('status')).toContainText('Stale revision');
-  expect(state.calls.find(call => call.path === '/api/control/apply').body.expected_revision).toBe(3);
-  await page.keyboard.press('Escape');
-  await expect(page.getByLabel('Permission rules').getByText('/fixtures/preserve-me', { exact: true })).toBeVisible();
-});
-
-test('unsupported ACL combinations surface backend rejection without applying policy', async ({ page }) => {
-  const state = await fixture(page);
-  await page.route('**/api/control/dry-run', route => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'Directory write/create/delete cannot be independently enforced by ACLs.' }) }));
-  await gotoOwner(page, '/#/permissions');
-  await page.getByRole('button', { name: 'Review impact', exact: true }).click();
-  const review = page.getByRole('dialog', { name: 'Review permission impact' });
-  await expect(review.getByRole('status')).toContainText('cannot be independently enforced');
-  await expect(review.getByRole('button', { name: 'Apply changes' })).toHaveCount(0);
-  expect(state.calls.filter(call => call.path === '/api/control/apply')).toHaveLength(0);
 });
 
 test('partial cut preserves failed items and upload sends raw bytes with CSRF', async ({ page }) => {
@@ -254,31 +180,18 @@ test('legacy application editor sends owner CSRF and refreshes telemetry immedia
   expect(save.body.app.name).toBe('CSRF fixture');
 });
 
-test('numeric expiry and decided approvals match the Rust helper contract', async ({ page }) => {
+test('security view is read-only and reports the single-user audit history', async ({ page }) => {
   const state = await fixture(page);
-  const now = Math.floor(Date.now() / 1000);
-  state.setPolicy({ ...state.getPolicy(), approvals: [
-    { id: 'decided', worker: 'worker-a', operation: 'read', target: '/fixtures/decided', revision: 3, expires_at: now + 300, state: 'approved' },
-    { id: 'pending', worker: 'worker-a', operation: 'read', target: '/fixtures/pending', revision: 3, expires_at: now + 300, state: 'pending' },
-  ], audit: [{ at: now, event: 'Fixture audit entry' }] });
+  state.setPolicy({ ...state.getPolicy(), audit: [{ at: 1700000000, event: 'Fixture audit entry' }, { at: 1700000100, event: 'Owner signed in' }] });
   await gotoOwner(page, '/#/permissions');
-  await expect(page.getByRole('button', { name: 'Approve once' }).nth(0)).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Approve once' }).nth(1)).toBeEnabled();
+  await expect(page.getByText('Revision 3 · single-user host', { exact: true })).toBeVisible();
+  await expect(page.getByText(/There is no worker account, no ACL layer and no broker approval/)).toBeVisible();
   await expect(page.getByText(/Fixture audit entry/)).toBeVisible();
-  await expect(page.getByText(/Revision undefined/)).toHaveCount(0);
-  await page.getByRole('button', { name: 'Block', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'New permission rule' });
-  await editor.getByLabel('Absolute target path').fill('/fixtures/expiring');
-  const future = new Date((now + 3600) * 1000);
-  const local = new Date(future.getTime() - future.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  await editor.getByLabel('Expiry').fill(local);
-  await editor.getByRole('button', { name: 'Save draft rule' }).click();
-  await page.getByRole('button', { name: 'Review impact', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Review permission impact' }).getByRole('button', { name: 'Apply changes' })).toBeVisible();
-  const rule = state.calls.find(call => call.path === '/api/control/dry-run').body.rules[0];
-  expect(typeof rule.expires_at).toBe('number');
-  expect(rule.expires_at).toBeGreaterThan(now);
-  expect(rule.expires_at).toBeLessThanOrEqual(now + 3600);
+  await expect(page.getByRole('button', { name: 'Review impact', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Block', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Enable worker launches' })).toHaveCount(0);
+  expect(state.calls.filter(call => call.path.startsWith('/api/setup/workers'))).toHaveLength(0);
+  expect(state.calls.filter(call => call.path === '/api/control/apply')).toHaveLength(0);
 });
 
 test('content scanning requires explicit scoped opt-in and never displays source excerpts', async ({ page }) => {
@@ -294,7 +207,8 @@ test('content scanning requires explicit scoped opt-in and never displays source
   await expect(scan.getByRole('status')).toContainText('Nothing has changed.');
   expect(state.calls.find(call => call.path === '/api/control/scan').body).toMatchObject({ scope: '/fixtures/selected-scope', content: true });
   await expect(scan.locator('pre')).toHaveCount(0);
-  await expect(scan.getByRole('button', { name: 'Review selected' })).toBeDisabled();
+  await expect(scan.getByRole('button', { name: 'Review selected' })).toHaveCount(0);
+  expect(state.calls.filter(call => call.path.startsWith('/api/control/apply') || call.path.startsWith('/api/control/dry-run'))).toHaveLength(0);
 });
 
 test('failed login retains username, clears password and permits safe retry', async ({ page }) => {
@@ -318,18 +232,28 @@ test('failed login retains username, clears password and permits safe retry', as
   await expect(page.locator('#connection-label')).toHaveText('Connected');
 });
 
-test('VPN HTTP API availability supports sign-in and new rule dialogs', async ({ page }) => {
+test('VPN HTTP origin opens owner dialogs without randomUUID and applies nothing', async ({ page }) => {
+  // WireGuard-only access is plain HTTP, where crypto.randomUUID is unavailable.
+  // Every dialog must still open and keep its heading association there; this
+  // used to be covered only through the removed permission rule editor.
   await page.addInitScript(() => Object.defineProperty(Crypto.prototype, 'randomUUID', { value: undefined }));
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
-  await fixture(page, { authenticated: false });
+  const { calls: recorded } = await fixture(page, { authenticated: false });
   await gotoOwner(page, '/#/permissions');
   await signInOwner(page);
-  await page.getByRole('button', { name:'Block', exact:true }).click();
-  const rule=page.getByRole('dialog', { name:'New permission rule' });
-  await rule.getByLabel('Absolute target path').fill('/fixtures/closed-export.log');
-  await rule.getByRole('button', { name:'Save draft rule' }).click();
-  await expect(rule).toHaveCount(0);
-  await expect(page.locator('[aria-label="Permission rules"]')).toContainText('/fixtures/closed-export.log');
+  await page.getByRole('button', { name:'Auto Detect', exact:true }).click();
+  const scan=page.getByRole('dialog', { name:'Auto Detect · review suggestions' });
+  const labelledBy=await scan.getAttribute('aria-labelledby');
+  expect(labelledBy).toBeTruthy();
+  await expect(page.locator(`#${labelledBy}`)).toHaveText('Auto Detect · review suggestions');
+  await scan.getByLabel('Scope (absolute path)').fill('/fixtures');
+  await scan.getByRole('button', { name:'Start scan' }).click();
+  await expect(scan).toContainText('/fixtures/.env');
+  await expect(scan).toContainText('no permission layer');
+  const scanRequests=recorded.filter(call=>call.path==='/api/control/scan');
+  expect(scanRequests).toHaveLength(1);
+  expect(scanRequests[0].body.mode).toBe('block');
+  expect(scanRequests[0].headers['x-h07p-csrf']).toBe('fixture-csrf');
   expect(errors).toEqual([]);
 });
 
@@ -352,30 +276,6 @@ test('NAS and Storage search scopes filenames and opens a result folder', async 
     await browser.getByRole('button',{name:'Open folder',exact:true}).click();
     await expect(browser.getByRole('textbox',{name:area==='nas'?'NAS path':'Host path',exact:true})).toHaveValue('/nested');
   }
-});
-
-test('worker scope changes only the selected settings and all-worker change clears overrides',async({page})=>{
-  const state=await fixture(page);
-  state.setPolicy({...state.getPolicy(),workers:[{name:'dsh-worker',preset:'none'},{name:'codex-worker',preset:'none'}]});
-  await gotoOwner(page,'/#/permissions');
-  await page.getByLabel('Configure worker',{exact:true}).selectOption('dsh-worker');
-  await page.getByLabel('Security Level',{exact:true}).selectOption('strict');
-  const review=page.getByRole('dialog',{name:'Review Security Level change'});
-  await review.getByRole('button',{name:'Keep custom rules'}).click();
-  await page.getByRole('button',{name:'Review impact',exact:true}).click();
-  const impact=page.getByRole('dialog',{name:'Review permission impact'});
-  await expect(impact).toContainText('Individual worker settings');
-  let call=state.calls.filter(c=>c.path==='/api/control/dry-run').at(-1);
-  expect(call.body.worker_settings).toEqual({'dsh-worker':{preset:'strict'}});
-  expect(call.body.preset).toBe('none');
-  await page.keyboard.press('Escape');
-  await page.getByLabel('Configure worker',{exact:true}).selectOption('*');
-  await page.getByLabel('Security Level',{exact:true}).selectOption('minimal');
-  await page.getByRole('dialog',{name:'Review Security Level change'}).getByRole('button',{name:'Keep custom rules'}).click();
-  await page.getByRole('button',{name:'Review impact',exact:true}).click();
-  await expect(page.getByRole('dialog',{name:'Review permission impact'})).toContainText('Individual worker settings');
-  call=state.calls.filter(c=>c.path==='/api/control/dry-run').at(-1);
-  expect(call.body.preset).toBe('minimal');expect(call.body.worker_settings['dsh-worker'].preset).toBeUndefined();
 });
 
 test('expired session clears private files and telemetry before prompting for sign-in', async ({ page }) => {
@@ -569,36 +469,6 @@ test('supported existing web password change requires confirmation and clears pa
   expect(changed).toEqual({source:'opencode-public',password:'synthetic-new-fixture-password'});
   await expect(d.getByLabel('New password',{exact:true})).toHaveValue('');
   expect(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).not.toContain('synthetic-new-fixture-password');
-});
-
-test('worker GUI detects without installing and reviews selected account maintenance',async({page})=>{
-  await fixture(page);const writes=[];
-  await page.route('**/api/setup/workers',route=>{
-    if(route.request().method()==='POST'){writes.push(route.request().postDataJSON());return route.fulfill({json:{id:'fixture-job',state:'running'}});}
-    return route.fulfill({json:{revision:7,workers:[{name:'dsh-worker',harness:'dsh',detected:true,account_exists:true,uid:995,enabled:true},{name:'codex-worker',harness:'codex',detected:true,account_exists:false,enabled:false}],job:{state:'idle'},note:'Shared apps are reused; retired identities keep their UID.'}});
-  });
-  await page.route('**/api/setup/workers/job',route=>route.fulfill({json:{id:'fixture-job',state:'completed',result:{revision:8,enforced_revision:8}}}));
-  await gotoOwner(page,'/#/settings');
-  await page.getByRole('button',{name:'Detect harnesses & manage workers'}).click();
-  const d=page.getByRole('dialog',{name:'Harness workers',exact:true});
-  await expect(d).toContainText('Harness detected');expect(writes).toHaveLength(0);
-  await d.getByRole('button',{name:'Select all workers',exact:true}).click();
-  await d.getByRole('button',{name:'Create selected accounts'}).click();
-  const review=page.getByRole('dialog',{name:'Review worker create'});
-  await expect(review).toContainText('stop managed worker tasks');expect(writes).toHaveLength(0);
-  await review.getByRole('button',{name:'Confirm create'}).click();
-  await expect(review).toContainText('Worker maintenance completed');
-  expect(writes[0]).toEqual({action:'create',workers:['dsh-worker','codex-worker'],expected_revision:7,confirmed:true});
-});
-
-test('all-worker launch toggle writes individual disabled settings into the reviewed policy',async({page})=>{
-  const state=await fixture(page);state.setPolicy({...state.getPolicy(),workers:[{name:'dsh-worker',preset:'none',state:'running'},{name:'codex-worker',preset:'none',state:'stopped'}]});
-  await gotoOwner(page,'/#/permissions');
-  await page.getByRole('checkbox',{name:'Enable worker launches'}).uncheck();
-  await page.getByRole('button',{name:'Review impact',exact:true}).click();
-  await expect(page.getByRole('dialog',{name:'Review permission impact'})).toBeVisible();
-  const body=state.calls.find(call=>call.path==='/api/control/dry-run').body;
-  expect(body.worker_settings).toEqual({'dsh-worker':{enabled:false},'codex-worker':{enabled:false}});
 });
 
 test('file and permission views do not poll unrelated telemetry collectors',async({page})=>{

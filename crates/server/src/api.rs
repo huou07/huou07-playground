@@ -187,8 +187,7 @@ async fn gate(State(app): State<App>, mut request: Request, next: Next) -> Respo
     next.run(request).await
 }
 pub async fn rpc(value: &Value) -> Result<Value, String> {
-    let socket =
-        std::env::var("H07P_HELPER_SOCKET").unwrap_or_else(|_| "/run/h07p/admin.sock".into());
+    let socket = crate::paths::admin_socket();
     let mut stream = UnixStream::connect(socket)
         .await
         .map_err(|_| "Protected control helper is unavailable")?;
@@ -335,7 +334,7 @@ async fn status() -> Response {
     rpc_response(rpc(&json!({"op":"status"})).await)
 }
 async fn control(Path(op): Path<String>, Json(mut v): Json<Value>) -> Response {
-    if !["dry-run", "apply", "rollback", "approve", "scan"].contains(&op.as_str()) {
+    if op != "scan" {
         return fail(StatusCode::NOT_FOUND, "Unknown control operation");
     }
     v["op"] = op.into();
@@ -363,19 +362,6 @@ async fn vpn_apps_get() -> Response {
 }
 async fn app_logins_get() -> Response {
     rpc_response(rpc(&json!({"op":"app_logins_status"})).await)
-}
-async fn workers_get() -> Response {
-    rpc_response(rpc(&json!({"op":"worker_setup_status"})).await)
-}
-async fn workers_job() -> Response {
-    rpc_response(rpc(&json!({"op":"worker_setup_job"})).await)
-}
-async fn workers_post(Json(mut v): Json<Value>) -> Response {
-    if !v.is_object() {
-        return fail(StatusCode::BAD_REQUEST, "Select supported workers");
-    }
-    v["op"] = "worker_setup_run".into();
-    rpc_response(rpc(&v).await)
 }
 async fn app_logins_post(Json(mut v): Json<Value>) -> Response {
     if !v.is_object() {
@@ -416,8 +402,7 @@ async fn file_search(Json(mut v): Json<Value>) -> Response {
     rpc_response(rpc(&v).await)
 }
 async fn file_stream(v: &Value) -> Result<(Value, BufReader<UnixStream>), String> {
-    let socket =
-        std::env::var("H07P_HELPER_SOCKET").unwrap_or_else(|_| "/run/h07p/admin.sock".into());
+    let socket = crate::paths::admin_socket();
     let mut s = UnixStream::connect(socket)
         .await
         .map_err(|_| "File adapter unavailable")?;
@@ -573,8 +558,7 @@ async fn upload(
     if length > 512 * 1024 * 1024 {
         return fail(StatusCode::PAYLOAD_TOO_LARGE, "Upload limit is 512 MiB");
     }
-    let socket =
-        std::env::var("H07P_HELPER_SOCKET").unwrap_or_else(|_| "/run/h07p/admin.sock".into());
+    let socket = crate::paths::admin_socket();
     let mut s = match UnixStream::connect(socket).await {
         Ok(s) => s,
         Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "File adapter unavailable"),
@@ -613,9 +597,7 @@ async fn upload(
     }
 }
 pub fn app(static_root: PathBuf) -> Result<Router, String> {
-    let state = std::env::var_os("H07P_STATE_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| "/var/lib/huou07-playground".into());
+    let state = crate::paths::state();
     std::fs::create_dir_all(&state).map_err(|e| e.to_string())?;
     {
         use std::os::unix::fs::PermissionsExt;
@@ -634,8 +616,6 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
         .route("/api/owner/logout", post(logout))
         .route("/api/control/status", get(status))
         .route("/api/setup/vpn/apps", get(vpn_apps_get))
-        .route("/api/setup/workers", get(workers_get).post(workers_post))
-        .route("/api/setup/workers/job", get(workers_job))
         .route(
             "/api/setup/logins",
             get(app_logins_get).post(app_logins_post),

@@ -1,32 +1,54 @@
-# Credential Guard
+# Credential Guard and log cleanup
 
-Credential Guard is an optional, bounded feature in the Rust Playground server.
-It monitors only owner-selected scopes, reports metadata and redacted reasons,
-and keeps content scanning as a separate explicit action.
+Open **Permissions → Credential Guard** after owner sign-in. Guard reports
+`PARTIAL`: the owner's requested own-harness credential access is preserved.
+Native authentication files, provider settings and ACP transport are unchanged.
 
-## Monitoring
+Register existing owner-owned log export folders under `/home/huou07/Projects`.
+Metadata monitoring and content scanning are separate opt-ins. Monitoring uses a
+single bounded inotify instance (512 directories, depth eight, 10,000 metadata
+entries per inventory, 512 pending paths). Credential root watches inspect
+metadata only. Closed registered exports may be scanned with the maintained
+Gitleaks subprocess running as the owner. No matching contents enter incidents.
+Unknown/unreadable files are not declared safe. New-file detection is reactive;
+it cannot prevent a same-UID harness reading a new secret copy in a shared folder.
 
-The watcher uses bounded inotify scopes and metadata inventories. It is reactive:
-it cannot prevent a worker from copying a new secret into a path that the worker
-can already access. Watch overflow, skipped paths, or missing roots are reported
-as degraded coverage, not a clean result. Detection never changes worker ACLs.
+For cleanup, enter a closed `.log`, `.jsonl`, `.out`, `.err` or `.txt` export,
+choose **Preview log cleanup**, review the counts, check confirmation and apply.
+Only UTF-8, single-link, owner-owned regular files up to 1 MiB are accepted.
+Aliases, protected stores and files open for writing are rejected. The five-minute
+single-use preview binds the file identity, ctime, policy and Guard revision.
+Recognized secret-bearing lines and private-key blocks are masked; if Gitleaks
+still detects signatures in the result, the entire export is suppressed. Scanner
+failure prevents cleanup. No scanner proves absence of unknown secrets.
 
-## Reviewed export cleanup
+Original bytes are fsynced into root-private
+`/var/lib/h07p-control/guard-quarantine` before atomic replacement. The cleaned
+export becomes owner-only (0600). Interrupted/ENOSPC replacement retains the
+original; incomplete recovery manifests remain visible. **Restore original to
+private NAS** writes a new private NAS file and retains the root backup. It never
+re-exposes the original in its shared location. Backups are not automatically
+deleted. Live journald files, active logs, databases and authentication stores
+are never rewritten or vacuumed by this feature.
 
-Cleanup applies only to an owner-reviewed, closed export. A preview binds the
-file identity and Guard revision and is single-use. Recognized credential
-material is masked; if scanning still detects a known signature, the entire
-export is withheld. Scanner failure prevents cleanup. Original bytes are kept in
-protected quarantine before atomic replacement, and restoration creates a new
-private NAS object. Live journals, active logs, databases, and authentication
-stores are not rewritten.
+Managed DSH/OpenCode web stdout/stderr pass through bounded line redaction before
+systemd receives them. Interactive CLI terminal behavior stays unchanged. The
+filter handles recognized headers, key assignments, token prefixes, URL userinfo,
+private-key blocks and oversized/binary lines; it is not a general secret oracle.
+An oversized line conservatively suppresses following output until a recognized
+private-key end marker, so some diagnostics can be lost. Native apps writing
+directly to other files are outside this source filter. Existing journal entries
+remain unchanged. Managed service core dumps are disabled with `LimitCORE=0`.
 
-The installed service redacts recognized sensitive output from managed web
-workers before journald. Native applications that write directly elsewhere are
-outside this filter. Large or binary lines can suppress diagnostics. Guard does
-not guarantee detection of unknown secret formats or isolate same-UID native
-authentication stores from their owner.
+Watcher gaps/overflow produce a degraded incident requiring an explicit scope
+review/Auto Detect scan and acknowledgment. Acknowledging records an owner
+decision, not proof of a complete scan. Missing protected roots or directory
+budgets keep the watcher degraded. Turning detection off does not alter DAC,
+root-private backups or native authentication.
 
-Source coverage is in `crates/server/src/guard.rs` and `redact.rs`; regression
-coverage is in `tests/native/guard.py` and the package sandbox fixtures. CI and
-production evidence must be reported separately.
+`tests/native/guard.py` exercises real helper/inotify/UID behavior with synthetic
+exports. `tests/package-sandbox.sh` also exercises web source redaction after
+permanent UID drop. Playwright CLI exercised mobile settings, preview,
+confirmation, cleanup, private restore and logout against real Rust/PAM.
+The proposal's fanotify, global MAC, memory/swap scanning and performance targets
+are not implemented or claimed. See [integration decisions](INTEGRATION.md).

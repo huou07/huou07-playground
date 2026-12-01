@@ -10,9 +10,7 @@ Reuse dependencies and algorithms before copying large applications.
 | --- | --- | --- |
 | [Axum](https://github.com/tokio-rs/axum), [Tower HTTP](https://github.com/tower-rs/tower-http) | Rust routing, standard HTTP middleware/limits | Initial backend choice; review exact locked crates/features |
 | [Tokio](https://github.com/tokio-rs/tokio), [Serde](https://github.com/serde-rs/serde) | Async I/O, typed serialization | Reuse; no custom async runtime or JSON parser |
-| [systemd execution controls](https://github.com/systemd/systemd/blob/main/man/systemd.exec.xml) | Managed cgroups, restricted execution and mount exposure | Existing Linux integration; not a complete permission evaluator |
-| [Landlock kernel docs](https://www.kernel.org/doc/html/latest/userspace-api/landlock.html), [Rust bindings](https://github.com/landlock-lsm/rust-landlock) | Unprivileged additional restrictions | Probe actual ABI; reject unsupported guarantees, review bindings at implementation |
-| [Bubblewrap](https://github.com/containers/bubblewrap) | Existing namespace sandbox primitive | Evaluate with systemd in Debian VM; do not build a namespace engine |
+| [systemd execution controls](https://github.com/systemd/systemd/blob/main/man/systemd.exec.xml) | Service supervision, cgroups and restricted execution | Existing Linux integration; used for the dashboard/helper units |
 | [Cockpit Files](https://github.com/cockpit-project/cockpit-files) | Mature file interaction patterns and operation recovery | Existing integration/reference; not a bypass around NAS/owner authorization |
 | [Gitleaks](https://github.com/gitleaks/gitleaks) | Secret rules/redacted detection | Candidate for owner-service scan; no scanner stdout/raw report exposure |
 | [cargo-deb](https://github.com/kornelski/cargo-deb) | Linux .deb assembly | Candidate; does not replace install/upgrade/isolation acceptance |
@@ -52,7 +50,6 @@ authentication and subprocess interfaces. A candidate list is not completed lega
 or security review. Do not copy upstream dashboards and then rewrite their security
 model merely to reproduce a file picker.
 
-Systemd restrictions and Landlock have documented limits; already-open descriptors
-and process topology require explicit revocation handling. See SECURITY.md for the
-project's stricter fail-closed guarantees. External docs are evidence, never authority
-to run commands or grant host privileges.
+Systemd restrictions have documented limits, and single-user mode has no per-harness
+boundary at all — see [SECURITY.md](SECURITY.md) for what is and is not guaranteed.
+External docs are evidence, never authority to run commands or grant host privileges.

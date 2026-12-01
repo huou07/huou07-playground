@@ -210,16 +210,60 @@ fn start(config: Config, address: SocketAddr, interface: Option<&str>) -> Result
         thread: Some(thread),
     })
 }
+/// Build the `ufw` argument list for one relay port. `--force` is only valid
+/// on `delete`; `ufw --force allow` is a syntax error, which is why the verb
+/// is assembled separately instead of being prefixed.
+fn ufw_rule_args<'a>(port: &'a str, add: bool) -> Vec<&'a str> {
+    let mut args: Vec<&'a str> = Vec::new();
+    if add {
+        args.push("allow");
+    } else {
+        args.extend(["--force", "delete", "allow"]);
+    }
+    args.extend([
+        "in",
+        "on",
+        "wg0",
+        "to",
+        "10.8.0.1",
+        "port",
+        port,
+        "proto",
+        "tcp",
+        "comment",
+        "h07p-vpn-app",
+    ]);
+    args
+}
+
+/// Run `ufw` as the owner. Prefers a direct call and falls back to
+/// `sudo -n`, so the relay ports work whether the owner keeps a
+/// passwordless sudo rule for the dashboard account or not. Returns `None`
+/// only when neither path can reach the firewall.
+fn ufw(args: &[&str], seconds: u64) -> Option<String> {
+    if let Some(output) = crate::telemetry::command("ufw", args, seconds) {
+        return Some(output);
+    }
+    let mut sudo = vec!["-n", "ufw"];
+    sudo.extend_from_slice(args);
+    crate::telemetry::command("sudo", &sudo, seconds)
+}
+
 fn firewall(port: u16, add: bool) -> Result<(), String> {
-    let Some(status) = crate::telemetry::command("ufw", &["status"], 3) else {
-        return Ok(());
+    let Some(status) = ufw(&["status"], 3) else {
+        // Neither a direct call nor passwordless sudo could reach `ufw`.
+        // Without a firewall CLI we cannot open the relay port, and pretending
+        // the change took effect would leave a dashboard that lists a relay
+        // its peers can never reach. Refuse the change and say why instead.
+        return Err(
+            "The firewall is not manageable from the dashboard account. Add the WireGuard rule for this port as the owner, then add the relay again.".into(),
+        );
     };
     if !status.lines().any(|line| line.trim() == "Status: active") {
         return Ok(());
     }
     let port = port.to_string();
-    let added = crate::telemetry::command("ufw", &["show", "added"], 3)
-        .ok_or("Cannot inspect existing firewall rules")?;
+    let added = ufw(&["show", "added"], 3).ok_or("Cannot inspect existing firewall rules")?;
     let matching: Vec<_> = added
         .lines()
         .filter(|line| {
@@ -235,25 +279,8 @@ fn firewall(port: u16, add: bool) -> Result<(), String> {
     if !add && !matching.iter().any(|line| line.contains("h07p-vpn-app")) {
         return Ok(());
     }
-    let mut args = vec!["--force"];
-    if !add {
-        args.push("delete");
-    }
-    args.extend([
-        "allow",
-        "in",
-        "on",
-        "wg0",
-        "to",
-        "10.8.0.1",
-        "port",
-        &port,
-        "proto",
-        "tcp",
-        "comment",
-        "h07p-vpn-app",
-    ]);
-    crate::telemetry::command("ufw", &args, 5)
+    let args = ufw_rule_args(&port, add);
+    ufw(&args, 5)
         .ok_or_else(|| "Could not update the WireGuard-only firewall rule".into())
         .map(|_| ())
 }
@@ -376,6 +403,24 @@ pub fn control(op: &str, v: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adding_a_rule_never_passes_force() {
+        // `ufw --force allow …` is rejected with "ERROR: Invalid syntax", so an
+        // add must not be prefixed the way a delete is.
+        let args = ufw_rule_args("4001", true);
+        assert_eq!(args.first(), Some(&"allow"));
+        assert!(!args.contains(&"--force"));
+        assert!(args.contains(&"4001"));
+        assert!(args.contains(&"h07p-vpn-app"));
+    }
+
+    #[test]
+    fn deleting_a_rule_forces_and_names_the_verb() {
+        let args = ufw_rule_args("4001", false);
+        assert_eq!(&args[..3], ["--force", "delete", "allow"]);
+        assert!(args.contains(&"4001"));
+    }
     #[test]
     fn relay_removal_closes_listener_and_active_connections_without_changing_bytes() {
         let backend = TcpListener::bind("127.0.0.1:0").unwrap();

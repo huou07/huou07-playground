@@ -90,10 +90,10 @@ fn read_limited(path: impl AsRef<Path>, cap: u64) -> std::io::Result<String> {
 fn read_json(path: impl AsRef<Path>) -> Value {
     serde_json::from_str(&read(path)).unwrap_or(Value::Null)
 }
-fn env_path(key: &str, fallback: &str) -> PathBuf {
+fn env_path_or(key: &str, fallback: impl FnOnce() -> PathBuf) -> PathBuf {
     std::env::var_os(key)
         .map(PathBuf::from)
-        .unwrap_or_else(|| fallback.into())
+        .unwrap_or_else(fallback)
 }
 fn entries(path: impl AsRef<Path>) -> Vec<PathBuf> {
     let mut v: Vec<_> = fs::read_dir(path)
@@ -746,10 +746,9 @@ fn reason(sample: &Value, fallback: &str) -> Value {
     )
 }
 fn power() -> Value {
-    let sample = read_json(env_path(
-        "POWER_FILE",
-        "/var/lib/huou07-playground-power/sample.json",
-    ));
+    let sample = read_json(env_path_or("POWER_FILE", || {
+        crate::paths::app_cache().join("power.json")
+    }));
     if !fresh(&sample, 60.) {
         return unavailable("No current CPU package-power sample is available.");
     }
@@ -789,10 +788,9 @@ fn gpu() -> Value {
         };
         return json!({"available":true,"model":fields[0].trim().chars().take(120).collect::<String>(),"usage_percent":number(1,100.),"memory_used":number(2,10_000_000.).map(|n|rounded(n*1048576.,0)),"memory_total":number(3,10_000_000.).map(|n|rounded(n*1048576.,0)),"temperature_c":number(4,150.)});
     }
-    let sample = read_json(env_path(
-        "GPU_FILE",
-        "/var/lib/huou07-playground-gpu/sample.json",
-    ));
+    let sample = read_json(env_path_or("GPU_FILE", || {
+        crate::paths::app_cache().join("gpu.json")
+    }));
     if !fresh(&sample, 75.) {
         return unavailable("No current Intel GPU sample is available.");
     }
@@ -1022,10 +1020,9 @@ fn http_client(milliseconds: u64) -> Option<reqwest::blocking::Client> {
         .ok()
 }
 fn wg_sample() -> Option<Value> {
-    let s = read_json(env_path(
-        "WG_STATUS_FILE",
-        "/var/lib/huou07-wg-easy-status/status.json",
-    ));
+    let s = read_json(env_path_or("WG_STATUS_FILE", || {
+        crate::paths::app_cache().join("wg-status.json")
+    }));
     if s["available"] != true
         || !fresh(&s, 90.)
         || s["peer_count"].as_u64().filter(|n| *n <= 65535).is_none()
@@ -1050,6 +1047,25 @@ fn wg_sample() -> Option<Value> {
     }
     Some(s)
 }
+// WireGuard Easy moved from a rootful Podman unit to Kiri during the
+// 2026-11-24 container migration. Both names are probed so an install that has
+// not been migrated still reports correctly, and the order puts the live unit
+// first so a leftover unit file cannot mask a running one.
+const WG_UNITS: [&str; 2] = ["kiri-wg-easy.service", "huou07-wg-easy.service"];
+
+fn wg_unit() -> Option<&'static str> {
+    WG_UNITS
+        .into_iter()
+        .find(|unit| Path::new(&format!("/etc/systemd/system/{unit}")).is_file())
+}
+
+fn wg_running() -> bool {
+    WG_UNITS
+        .into_iter()
+        .filter(|unit| Path::new(&format!("/etc/systemd/system/{unit}")).is_file())
+        .any(|unit| command("systemctl", &["is-active", "--quiet", unit], 2).is_some())
+}
+
 fn setup_required() -> bool {
     http_client(1000)
         .and_then(|c| c.get("http://127.0.0.1:51821/").send().ok())
@@ -1082,15 +1098,9 @@ fn collect_vpn() -> Value {
     } else {
         json!({"available":false,"connected":false,"state":"Unavailable"})
     };
-    let wg = if !Path::new("/etc/systemd/system/huou07-wg-easy.service").is_file() {
+    let wg = if wg_unit().is_none() {
         json!({"available":false,"connected":false,"state":"Not installed","peer_count":0})
-    } else if command(
-        "systemctl",
-        &["is-active", "--quiet", "huou07-wg-easy.service"],
-        2,
-    )
-    .is_none()
-    {
+    } else if !wg_running() {
         json!({"available":false,"connected":false,"state":"Stopped","peer_count":0})
     } else if let Some(s) = wg_sample() {
         let peers = s["peer_count"].as_u64().unwrap();
@@ -1238,7 +1248,7 @@ fn validate_apps(config: &Value) -> Result<Vec<Value>, ()> {
     Ok(out)
 }
 fn registry_path() -> PathBuf {
-    env_path("APPS_FILE", "/var/lib/huou07-playground/apps.json")
+    env_path_or("APPS_FILE", || crate::paths::state().join("apps.json"))
 }
 fn health(url: &str, method: &str) -> String {
     let Some(client) = http_client(1000) else {
@@ -1704,6 +1714,8 @@ fn launch_url(token: &str, host: &str, addresses: &[String]) -> Option<String> {
     } else {
         hostname.into()
     };
+    // WireGuard already encrypts the tunnel, so the link uses plain HTTP on
+    // both loopback and the VPN addresses.
     Some(format!("http://{host}:{}{token}", port("dsh", 3080)))
 }
 fn launch_format(query: &[(String, String)]) -> Option<bool> {
@@ -1744,7 +1756,7 @@ async fn launch(
     };
     let location = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let path = env_path("DSH_URL_FILE", "/run/huou07-dsh-link/url");
+        let path = crate::paths::dsh_url_file();
         if fs::symlink_metadata(&path)
             .map(|m| m.file_type().is_symlink())
             .unwrap_or(true)
@@ -1778,6 +1790,13 @@ async fn launch(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wireguard_probe_knows_the_kiri_unit_and_still_accepts_the_podman_one() {
+        // The 2026-11-24 migration renamed the unit; a stale probe made the
+        // dashboard report "Stopped" while wg0 was up.
+        assert_eq!(WG_UNITS[0], "kiri-wg-easy.service");
+        assert!(WG_UNITS.contains(&"huou07-wg-easy.service"));
+    }
     #[test]
     fn discovery_uses_only_valid_bounded_host_listeners() {
         let sample = "LISTEN 0 128 0.0.0.0:8765 0.0.0.0:*\nLISTEN 0 128 [::]:9090 [::]:*\nLISTEN 0 128 192.168.1.2:3000 0.0.0.0:*\nLISTEN 0 128 dns.invalid:80 0.0.0.0:*\nLISTEN 0 128 224.0.0.1:4000 0.0.0.0:*\nESTAB 0 0 127.0.0.1:1 127.0.0.1:2\nLISTEN 0 128 127.0.0.1:8765 0.0.0.0:*";
@@ -2106,7 +2125,10 @@ mod tests {
         assert!(launch_url(&token, "localhost:80", &[]).is_some());
         assert!(launch_url(&token, "127.0.0.1:8765@attacker.test", &[]).is_none());
         assert!(launch_url("/?token=short", "127.0.0.1:8765", &[]).is_none());
-        assert!(launch_url(&token, "10.20.0.1:8765", &["10.20.0.1".into()]).is_some());
+        assert_eq!(
+            launch_url(&token, "10.20.0.1:8765", &["10.20.0.1".into()]),
+            Some(format!("http://10.20.0.1:3080{token}"))
+        );
     }
     #[test]
     fn icon_parser_and_origin_reject_external_redirects() {

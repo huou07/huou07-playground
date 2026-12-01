@@ -50,7 +50,9 @@ def main() -> int:
     parser.add_argument("--dsh-token-file", type=Path, default=Path("/run/huou07-dsh-link/url"))
     parser.add_argument("--dsh-url", default="http://127.0.0.1:3080")
     parser.add_argument("--dashboard-url", default="http://127.0.0.1:8765/api/health")
-    parser.add_argument("--opencode-url", default="http://127.0.0.1:4096/global/health")
+    # 4097 is the OpenCode server itself; 4096 is the helper's authenticated
+    # forward, which answers 401 to any probe that is not the owner session.
+    parser.add_argument("--opencode-url", default="http://127.0.0.1:4097/global/health")
     parser.add_argument("--litellm-url", default="http://127.0.0.1:4000/health/readiness")
     parser.add_argument("--omniroute-url", default="http://127.0.0.1:20128/healthz")
     parser.add_argument("--timeout", type=int, default=120)

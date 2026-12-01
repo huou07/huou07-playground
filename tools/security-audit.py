@@ -30,7 +30,10 @@ STORES = {
     'shared': [HOME/'Projects/H07P', HOME/'Projects/H07P/AGENTS.md',
                HOME/'Projects/H07P/.agents/skills', HOME/'.local/bin', HOME/'.cargo/bin'],
 }
-UNITS = ['huou07-playground.service', 'h07p-helper.service', 'h07p-dsh.service', 'h07p-opencode.service']
+UNITS = ['huou07-playground.service', 'huou07-playground-helper.service', 'dsh.service', 'opencode-web.service']
+# Application containers and wg0 belong to these system units after the 2026-11-24 Kiri migration.
+SYSTEM_UNITS = ['kiri.service', 'kiri-wg-easy.service', 'kiri-litellm-db.service', 'kiri-litellm-proxy.service',
+                'kiri-omniroute.service', 'kiri-omniroute-redis.service']
 PROPERTIES = ['User','Group','SupplementaryGroups','MainPID','ActiveState','SubState',
               'NoNewPrivileges','CapabilityBoundingSet','LimitCORE','ProtectHome','ProtectSystem']
 
@@ -99,7 +102,7 @@ def main():
     for classification,items in STORES.items():
         for path in items:
             paths.append(dict(path=str(path),classification=classification,metadata=metadata(path)))
-    for p in ['/var/run/docker.sock', '/run/user/1000/podman/podman.sock', '/run/h07p/admin.sock','/run/h07p/broker.sock']:
+    for p in ['/run/kiri/docker.sock', '/run/h07p/admin.sock','/run/h07p/broker.sock']:
         path=Path(p);paths.append(dict(path=p,classification='socket',metadata=metadata(path)))
     matrix=[]
     identities={}

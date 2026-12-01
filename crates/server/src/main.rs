@@ -3,8 +3,6 @@ mod api;
 #[cfg(target_os = "linux")]
 mod app_logins;
 #[cfg(target_os = "linux")]
-mod broker;
-#[cfg(target_os = "linux")]
 mod files;
 #[cfg(target_os = "linux")]
 mod guard;
@@ -12,6 +10,7 @@ mod guard;
 mod helper;
 #[cfg(target_os = "linux")]
 mod native_proxy;
+mod paths;
 mod redact;
 #[cfg(target_os = "linux")]
 mod relays;
@@ -19,11 +18,11 @@ mod relays;
 mod sandbox;
 #[cfg(target_os = "linux")]
 mod scan;
+#[cfg(target_os = "linux")]
+mod sensitive;
 mod telemetry;
 #[cfg(target_os = "linux")]
 mod vpn_apps;
-#[cfg(target_os = "linux")]
-mod worker_setup;
 use std::{io::Read, path::PathBuf};
 pub fn now() -> u64 {
     std::time::SystemTime::now()
@@ -88,70 +87,8 @@ fn run() -> Result<(), String> {
             }
             return Ok(());
         }
-        Some("request") | Some("redeem") => {
-            use std::io::{BufRead, Write};
-            let v = if args[0] == "request" {
-                let first = args.get(1).ok_or(
-                    "Usage: request read|list|write|create|delete /absolute/path [--stdin]",
-                )?;
-                let (operation, path) = if first.starts_with('/') && args.len() == 2 {
-                    ("read", first)
-                } else {
-                    if !["read", "list", "write", "create", "delete"].contains(&first.as_str()) {
-                        return Err("Unsupported broker operation".into());
-                    }
-                    (
-                        first.as_str(),
-                        args.get(2).ok_or("Select an absolute target")?,
-                    )
-                };
-                let mut value =
-                    serde_json::json!({"op":"request","operation":operation,"path":path});
-                if ["write", "create"].contains(&operation) {
-                    if args.get(3).map(String::as_str) != Some("--stdin") || args.len() != 4 {
-                        return Err("Provide the exact UTF-8 write content through --stdin (at most 64 KiB)".into());
-                    }
-                    let mut content = String::new();
-                    std::io::stdin()
-                        .take(65537)
-                        .read_to_string(&mut content)
-                        .map_err(|_| "Write content must be UTF-8")?;
-                    if content.len() > 65536 {
-                        return Err("Write content exceeds 64 KiB".into());
-                    }
-                    value["content"] = content.into();
-                } else if args.len() > 3 {
-                    return Err("Unexpected broker arguments".into());
-                }
-                value
-            } else {
-                if args.len() != 2 {
-                    return Err("Usage: redeem APPROVAL_ID".into());
-                }
-                serde_json::json!({"op":"redeem","id":args.get(1).ok_or("Select an approval id")?})
-            };
-            let socket = std::env::var("H07P_BROKER_SOCKET")
-                .unwrap_or_else(|_| "/run/h07p/broker.sock".into());
-            let mut s = std::os::unix::net::UnixStream::connect(socket)
-                .map_err(|_| "Worker broker unavailable")?;
-            s.set_read_timeout(Some(std::time::Duration::from_secs(40)))
-                .map_err(|_| "Broker timeout unavailable")?;
-            writeln!(s, "{v}").map_err(|_| "Broker request failed")?;
-            let mut line = String::new();
-            std::io::BufReader::new(s)
-                .read_line(&mut line)
-                .map_err(|_| "Broker response failed")?;
-            print!("{line}");
-            if serde_json::from_str::<serde_json::Value>(&line)
-                .map(|v| v["ok"] != true)
-                .unwrap_or(true)
-            {
-                return Err("Broker operation was not authorized or did not complete".into());
-            }
-            return Ok(());
-        }
         Some("--help") => {
-            println!("H07P Linux owner dashboard\nWorker broker: request read|list|write|create|delete /absolute/path [--stdin]\nOwner decision appears in Permissions; then redeem APPROVAL_ID.\nWrites are UTF-8, at most 64 KiB, fixed at request time. Execute is unsupported.");
+            println!("H07P Linux owner dashboard\nRuns the owner dashboard and the native harness launcher. Run `h07p-server helper` for the control service.");
             return Ok(());
         }
         None => {}

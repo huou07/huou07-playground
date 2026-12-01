@@ -1,36 +1,41 @@
 ---
 name: h07p-isolation
-description: Implement or review H07P worker permission rules, approvals, secret detection and Linux isolation. Excludes ordinary telemetry and styling.
+description: Implement or review H07P owner authentication, secret detection, harness launching and the honest same-UID limits of single-user mode. Excludes ordinary telemetry and styling.
 ---
 
-# H07P isolation
+# H07P security boundary
 
 Read [security](../../../docs/SECURITY.md) and
 [architecture](../../../docs/ARCHITECTURE.md) for the scoped boundary.
 
+H07P runs in **single-user** mode: the dashboard, the control helper and every
+harness run as the owner (`huou07`). There are no worker accounts, no ACL policy,
+no broker approvals and no Landlock ruleset. Work that assumes those mechanisms
+is obsolete — say so instead of implementing against them.
+
 ## Procedure
 
-1. Identify the worker principal, managed launch tree and operation/object at risk,
-   including API/socket and same-UID bypass paths. Consult the current implementation
-   map before assuming a launcher/control service exists. Use synthetic fixtures.
-2. Specify expected allow/deny/ask behavior, conflict order and desired/enforced
-   revision. Map operations to Linux reality; reject unsupported combinations.
-3. Implement the smallest policy/control/launcher path. Keep owner authentication,
-   helper IPC, binaries, DB and writable parents outside worker control.
-4. Validate in a disposable real Debian guest: actual worker plus descendants,
-   direct syscalls, API/helper forgeries, aliases, inherited handles and revocation.
-   Include positive allows. The bounded local lab design and its current blockers
-   are in docs/VALIDATION.md; do not launch without its resource/isolation guards.
-   Hosted CI remains independent acceptance. Mock/container policy tests do not
-   prove kernel enforcement; never use live owner permissions as fixtures.
-5. For balance, use explicit scoped broker requests; for Auto Detect, redacted
-   proposals and owner selection only. Never introduce a generic sudo executor.
-6. Capture exact revision/run, applied policy and capability limits. On failure,
-   stop affected workers or preserve known protection; never silently weaken policy.
+1. Name the principal and the operation/object at risk. In single-user mode the
+   only principal is the owner, so the questions are: can an unauthenticated
+   caller reach this route, and can a harness mislead the owner?
+2. Check the four real gates before anything else: PAM owner login
+   (`helper.rs` `authenticate()`), the session+CSRF+Origin gate in `api.rs`
+   `gate()`/`origin_ok()`, the helper peer check (`helper.rs` `client()`), and
+   descriptor-relative path resolution with `O_NOFOLLOW` (`files.rs`).
+3. Keep detection honest. `guard.rs` and `scan.rs` detect and redact; they do not
+   prevent a same-UID read. Never write copy that implies otherwise, and never
+   report a same-UID copy as prevented.
+4. Preserve secrets handling: never print, log, serialize or test with real secret
+   values; use synthetic fixtures only. Owner-only responses must stay owner-only.
+5. When reviewing a relay or VPN app, remember relays add no authentication
+   (`relays.rs`, `vpn_apps.rs`): the relayed service must defend itself. Check
+   rate limits, TLS and app-level auth on the app, not on the relay.
+6. Report confirmed behavior, unverified assumptions and unsupported guarantees
+   separately. A passing unit test of detection logic cannot establish isolation.
 
 ## Completion and output
 
-The selected journey succeeds for owner and fails for unauthorized worker through
-all relevant paths. Report implementation, CI evidence, uncovered bypasses,
-unsupported backend rights and owner acceptance separately. If a required runtime
-capability is absent, name the discriminating next test; do not test the owner host.
+The selected owner journey works, unauthenticated access fails, and the documented
+limits match the code. Report enforcement, CI evidence, uncovered bypasses and
+owner acceptance separately. Do not test against the live owner host unless the
+owner has authorized that lane in [validation](../../../docs/VALIDATION.md).

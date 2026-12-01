@@ -1,7 +1,10 @@
 # H07P skill routing
 
 Choose the smallest matching procedure; a catalog does not preload skills.
-Canonical shared catalog: [system skills](/srv/agent-workbench/skills.md).
+Canonical shared catalog: the AEH control workspace's preserved catalog at
+`~/AEH/docs/writing-agents-md/shared-skills-catalog.md`, with bodies in
+`~/AEH/skills/` (host reference only; not a portable CI dependency and not
+proof of session discovery).
 Shared bodies remain system-owned; project bodies remain in this repository.
 System links are optional host references, not portable CI dependencies.
 
@@ -25,7 +28,7 @@ It describes routing candidates, not this session's exposed DSH skill names.
 
 | Skill / body | Use for | Exclude / neighboring route |
 | --- | --- | --- |
-| [h07p-isolation](.agents/skills/h07p-isolation/SKILL.md) | Worker rules, approval broker, detection and Linux enforcement | Ordinary telemetry or styling |
+| [h07p-isolation](.agents/skills/h07p-isolation/SKILL.md) | Owner authentication, secret detection, harness launch and same-UID limits | Ordinary telemetry or styling |
 | [h07p-files](.agents/skills/h07p-files/SKILL.md) | NAS/Storage operations, safe previews, transfer recovery and file UX | Generic navigation or isolation-only work |
 | [h07p-efficiency-ci](.agents/skills/h07p-efficiency-ci/SKILL.md) | Rust parity migration, resource costs, hosted CI and .deb acceptance | Routine docs/prompt edits |
 
@@ -60,8 +63,8 @@ this is not proof that a model selected or loaded them.
 | Request | Route |
 | --- | --- |
 | "Who calls the metrics collector?" | code-investigate |
-| "Make balance ask before outside writes" | h07p-isolation; security-review for the changed trust boundary |
-| "Write but prevent deletion in this folder" | h07p-isolation; validate actual supported Linux operation mapping |
+| "Stop a harness from reading my keys" | h07p-isolation; state the same-UID limit honestly, then security-review |
+| "Write but prevent deletion in this folder" | h07p-files; single-user mode has no per-harness operation mapping |
 | "Preview uploaded HTML safely" | h07p-files; security-review if preview trust changes |
 | "Cut across filesystems failed halfway" | h07p-files; verify-debug for observed check failure |
 | "Port health/static to Rust" | h07p-efficiency-ci |

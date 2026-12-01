@@ -33,7 +33,7 @@
   let session = null, csrf = '', loginDialog = null;
   const account = $('owner-account');
   const browsers = [];
-  let policy = null, draft = null, dirty = false, policyScope='*';
+  let policy = null;
   function dialog(title) {
     const previous = document.activeElement;
     const node = el('dialog', undefined, 'product-dialog');
@@ -63,7 +63,7 @@
     if (!publicEndpoint && requestSession !== session) throw new Error('Owner session changed. Retry after signing in.');
     if (response.status === 401 && !publicEndpoint) {
       session = null; csrf = ''; account.textContent = 'Owner sign in';
-      policy = draft = null; dirty = false; permissions.replaceChildren();
+      policy = null; permissions.replaceChildren();
       for (const browser of browsers) browser.clear();
       for (const open of document.querySelectorAll('.product-dialog')) open.close();
       window.dispatchEvent(new CustomEvent('h07p-owner-session', { detail: false }));
@@ -116,7 +116,7 @@
     if (!session) { signIn(); return; }
     try {
       await api('/api/owner/logout', { method: 'POST', body: {} });
-      session = null; csrf = ''; policy = draft = null; dirty = false;
+      session = null; csrf = ''; policy = null;
       account.textContent = 'Owner sign in'; $('permissions-panel').replaceChildren();
       window.dispatchEvent(new CustomEvent('h07p-owner-session', { detail: false }));
       for (const browser of browsers) browser.clear();
@@ -268,7 +268,7 @@
           capacity.append(grid,el('p','Free includes reserved blocks; available is usable by the browsing identity. Sampled ' + new Date().toLocaleTimeString() + '. 1 GiB = 1,073,741,824 bytes.','panel-note'));
         }
         if(area === 'nas') privacy.textContent=data.private === true ? 'Private · server confirmed' : 'Isolation unconfirmed';
-        render(); message(status, area === 'nas' ? (data.private === true ? 'Private owner NAS confirmed by the service. See Permissions for managed-worker coverage.' : 'The server has not confirmed NAS privacy. Refresh status before uploading private data.') : 'Listed with owner OS rights. Some host paths may be inaccessible.'); if(entries.some(entry=>entry.temporary)) status.textContent+=' Incomplete uploads were retained after interruption. Inspect or explicitly delete them; no automatic deletion occurs.';
+        render(); message(status, area === 'nas' ? (data.private === true ? 'Private owner NAS confirmed by the service.' : 'The server has not confirmed NAS privacy. Refresh status before uploading private data.') : 'Listed with owner OS rights. Some host paths may be inaccessible.'); if(entries.some(entry=>entry.temporary)) status.textContent+=' Incomplete uploads were retained after interruption. Inspect or explicitly delete them; no automatic deletion occurs.';
       } catch (error) { if(epoch===requestEpoch)message(status, error.message, true); }
       finally { if(epoch===requestEpoch){busy = false; update();} }
     }
@@ -360,91 +360,30 @@
   }
   const nas=fileBrowser($('nas-browser'),'nas'), storage=fileBrowser($('host-browser'),'storage');
   const permissions=$('permissions-panel');
-  function policyBody() { return {expected_revision:draft.revision,preset:draft.preset,workspace:draft.workspace,rules:draft.rules,worker_settings:draft.worker_settings||{}}; }
-  function ruleDescription(rule) {
-    return (rule.action === 'block' ? 'Private · Block' : rule.credential_override ? 'Allow · exact private-path exception' : 'Allow') + ' · ' + (rule.operations || []).join(', ') + ' · ' + (rule.worker || 'all managed workers') + (rule.recursive ? ' · recursive' : '') + (rule.expires_at ? ' · expires ' + displayDate(rule.expires_at) : '') + ' · ' + (rule.source || 'manual') + (rule.inherited ? ' · inherited' : '');
-  }
-  function markDirty() { dirty=true; renderPolicy(); }
   function renderPolicy() {
     permissions.replaceChildren();
-    if(!policy || !draft) { permissions.append(el('p','Sign in to manage worker access.','product-status')); return; }
+    if(!policy) { permissions.append(el('p','Sign in to view the owner audit history.','product-status')); return; }
     const panel=el('section',undefined,'panel');
     const summary=el('div',undefined,'product-summary');
-    const enforced=policy.enforced_revision != null && policy.enforced_revision === policy.revision;
-    summary.append(el('strong', 'Desired revision ' + policy.revision + ' · ' + (enforced ? 'Enforced revision ' + policy.enforced_revision : 'Enforcement pending / unavailable') + (dirty ? ' · Unapplied draft' : '')));
-    summary.append(el('span','Effective template: ' + policy.preset + (dirty ? ' · Draft: Custom (' + draft.preset + ')' : '')));
-    const workers=policy.workers || [];if(policyScope!=='*'&&!workers.some(w=>w.name===policyScope))policyScope='*';
-    summary.append(el('span',workers.length ? 'Managed workers: ' + workers.map(w=>w.name + ' (' + w.state + ', ' + w.preset + ')').join(', ') : 'No managed-worker coverage reported.'));
-    const warning=el('p','Coverage is limited to workers launched by H07P. Shared-home ACLs cannot independently isolate directory write/create/delete, or prevent an interpreter from reading a script. Unsupported rights must be rejected by the backend. Revocation cannot erase bytes already read.','product-warning');
-    const capabilities=el('details'), capTitle=el('summary','Enforcement capabilities and limitations'); capabilities.append(capTitle,el('pre',JSON.stringify(policy.capabilities || {},null,2)));
-    const scoped=policyScope==='*'?draft:{...draft,...(draft.worker_settings?.[policyScope]||{})};
-    const scope=select([['*','All managed workers'],...workers.map(w=>[w.name,w.name])],policyScope);scope.setAttribute('aria-label','Configure worker');scope.addEventListener('change',()=>{policyScope=scope.value;renderPolicy();});
-    const setScoped=(key,value)=>{draft.worker_settings ||= {};if(policyScope==='*'){if(key==='enabled'){for(const worker of workers){draft.worker_settings[worker.name] ||= {};draft.worker_settings[worker.name].enabled=value;}}else{draft[key]=value;for(const setting of Object.values(draft.worker_settings))delete setting[key];}}else{draft.worker_settings[policyScope] ||= {};draft.worker_settings[policyScope][key]=value;}};
-    const preset=select([['none','None · existing OS rights'],['minimal','Minimal · confirmed sensitive rules'],['balance','Balance · approval outside workspace'],['strict','Strict · no outside workspace data']],scoped.preset);
-    preset.setAttribute('aria-label','Security Level');
-    preset.addEventListener('change',()=>{
-      const choice=preset.value, d=dialog('Review Security Level change');
-      d.add(el('p','Change to ' + choice + '. This is a draft until Review impact and Apply.'),el('p',choice === 'none' ? 'None adds no privileges. Owner administration and NAS remain private.' : choice === 'minimal' ? 'Minimal protects only owner-confirmed sensitive rules. A scan has not been applied automatically.' : choice === 'strict' ? 'Strict denies outside-workspace data; declared runtime dependencies remain readable. Worker restart may stop tasks.' : 'Balance requires explicit broker approval outside the workspace. Direct OS access remains denied.','product-warning'));
-      d.actions.append(button('Keep custom rules',()=>{setScoped('preset',choice);d.close();markDirty();},'primary'),button('Reset draft rules',()=>{setScoped('preset',choice);draft.rules=policyScope==='*'?[]:draft.rules.filter(rule=>rule.worker!==policyScope);d.close();markDirty();},'danger'));
-      d.node.addEventListener('close',()=>{preset.value=scoped.preset;});
-    });
-    const workspace=input('workspace',scoped.workspace || '/'); workspace.setAttribute('aria-label','Worker workspace');
-    workspace.addEventListener('change',()=>{setScoped('workspace',workspace.value);markDirty();});
-    const workspaceRow=el('div',undefined,'product-toolbar');workspaceRow.append(label('Workspace (absolute path)',workspace),button('Browse workspace',()=>browsePath(value=>{workspace.value=value;setScoped('workspace',value);markDirty();},workspace.value || '/')));
-    const configuration=el('div',undefined,'product-toolbar');configuration.append(label('Configure',scope),label('Security Level',preset),workspaceRow);
-    const enabled=input('worker-enabled','','checkbox');enabled.checked=policyScope==='*'?workers.every(worker=>draft.worker_settings?.[worker.name]?.enabled!==false):scoped.enabled!==false;enabled.addEventListener('change',()=>{setScoped('enabled',enabled.checked);markDirty();});configuration.append(label('Enable worker launches',enabled));
-    const toolbar=el('div',undefined,'product-toolbar');
-    toolbar.append(button('Block',()=>editRule({action:'block',worker:policyScope})),button('Allow',()=>editRule({action:'allow',worker:policyScope})),button('Auto Detect',scan),button('Review impact',reviewPolicy,'primary'));
-    const discard=button('Discard draft',()=>{draft=structuredClone(policy);dirty=false;renderPolicy();});discard.disabled=!dirty;toolbar.append(discard);
-    const rules=el('div');rules.setAttribute('aria-label','Permission rules');
-    if(!draft.rules.length) rules.append(el('p','No custom rules. The selected preset and immutable owner/NAS boundary still apply.','panel-note'));
-    for(const rule of draft.rules.filter(rule=>policyScope==='*'||!rule.worker||rule.worker==='*'||rule.worker===policyScope)) {
-      const row=el('article',undefined,'product-rule'),head=el('div',undefined,'product-rule-head');
-      head.append(el('strong',rule.target),el('span',dirty?'Draft':enforced?'Enforced':'Desired','badge'),button('Edit',()=>editRule(rule)),button('Remove',()=>{draft.rules=draft.rules.filter(item=>item.id!==rule.id);markDirty();},'danger'));
-      row.append(head,el('p',ruleDescription(rule)));
-      if(rule.effective_rights) row.append(el('p','Effective rights: ' + JSON.stringify(rule.effective_rights)));
-      if(rule.conflict_reason) row.append(el('p','Conflict: ' + rule.conflict_reason,'product-warning'));
-      rules.append(row);
-    }
-    panel.append(summary,warning,capabilities,configuration,toolbar,rules);
-    const approvals=el('section',undefined,'panel');approvals.append(el('h2','Approval requests'));
-    if(!(policy.approvals || []).length) approvals.append(el('p','No pending approval requests. Workers request scoped access through the broker.','panel-note'));
-    for(const approval of policy.approvals || []) {
-      const row=el('article',undefined,'product-rule');
-      row.append(el('strong',approval.worker + ' · ' + approval.operation + ' · ' + approval.target),el('p','Workspace: ' + (approval.workspace || policy.workspace) + ' · Revision ' + (approval.revision ?? approval.policy_revision) + ' · Expires ' + displayDate(approval.expires_at)),el('p',approval.reason || 'No reason supplied.'));
-      const expired=!Number.isFinite(dateMs(approval.expires_at)) || dateMs(approval.expires_at) <= Date.now() || (approval.revision ?? approval.policy_revision) !== policy.revision || (approval.state && approval.state !== 'pending');
-      if(expired) row.append(el('p','Request is expired, stale, or already decided. The worker must request access again.','product-warning'));
-      const approve=button('Approve once',()=>decideApproval(approval,true),'primary');approve.disabled=expired;
-      const deny=button('Deny',()=>decideApproval(approval,false));deny.disabled=expired;
-      const actions=el('div',undefined,'product-toolbar');actions.append(approve,deny);row.append(actions);approvals.append(row);
-    }
-    const history=el('section',undefined,'panel');history.append(el('h2','Audit and rollback'));
-    for(const event of (policy.audit || []).slice().reverse().slice(0,30)) {
+    summary.append(el('strong','Revision ' + policy.revision + ' · single-user host'));
+    summary.append(el('span','Every harness runs as the owner account. There is no worker account, no ACL layer and no broker approval to configure.'));
+    const warning=el('p','One owner account means a harness can read anything the owner can read. Credential Guard detects and cleans known secret signatures, but it cannot stop a process running as the owner from copying credentials. Revocation cannot erase bytes already read.','product-warning');
+    const capabilities=el('details'),capTitle=el('summary','Reported capabilities');capabilities.append(capTitle,el('pre',JSON.stringify(policy.capabilities || {},null,2)));
+    const toolbar=el('div',undefined,'product-toolbar');toolbar.append(button('Auto Detect',scan,'primary'));
+    panel.append(summary,warning,capabilities,toolbar);
+    const history=el('section',undefined,'panel');history.append(el('h2','Audit history'));
+    for(const event of (policy.audit || []).slice(0,50)) {
       const row=el('article',undefined,'product-rule');
       row.append(el('p',(event.at || event.timestamp || event.time ? displayDate(event.at || event.timestamp || event.time) : '') + ' · ' + (event.action || event.event || 'Policy change') + (event.revision != null ? ' · Revision ' + event.revision : '')));
-      if(event.revision != null && event.revision !== policy.revision) row.append(button('Restore revision ' + event.revision,()=>rollback(event.revision)));
       history.append(row);
     }
     if(!(policy.audit || []).length) history.append(el('p','No audit entries reported.','panel-note'));
-    if(policy.revision > 0) {
-      const revisionForm=el('form',undefined,'product-toolbar'),revisionInput=input('rollback_revision',String(policy.revision-1),'number');
-      revisionInput.min='0';revisionInput.max=String(policy.revision-1);revisionInput.required=true;revisionInput.step='1';
-      const restore=el('button','Review rollback');restore.type='submit';
-      revisionForm.append(label('Revision to restore',revisionInput),restore);
-      revisionForm.addEventListener('submit',event=>{event.preventDefault();rollback(Number(revisionInput.value));});history.append(revisionForm);
-    }
-    history.append(el('p','Owner recovery is available through the installed host control plane. Worker sessions cannot use owner recovery.','panel-note'));
-    permissions.append(panel,approvals,history);
+    permissions.append(panel,history);
   }
-  async function loadPolicy({preserveDraft=false}={}) {
-    if(!session) { renderPolicy(); signIn(); return; }
-    if(dirty && !preserveDraft) {
-      const d=dialog('Refresh without losing the draft');
-      d.add(el('p','Your current draft is unapplied. Discard it to load current server policy.'));
-      d.actions.append(button('Discard and refresh',()=>{dirty=false;d.close();loadPolicy();},'danger')); return;
-    }
-    if(!preserveDraft) permissions.replaceChildren(el('p','Loading permission status…','product-status'));
-    try { const current=await api('/api/control/status');if(!session)return;policy=current;if(!dirty) draft=structuredClone(current);draft.rules ||= [];renderPolicy();return true; }
+  async function loadPolicy() {
+    if(!session) { renderPolicy(); signIn(); return false; }
+    permissions.replaceChildren(el('p','Loading status…','product-status'));
+    try { const current=await api('/api/control/status');if(!session)return false;policy=current;renderPolicy();return true; }
     catch(error) { const status=el('p',error.message,'product-status product-error');permissions.replaceChildren(status,button('Retry',()=>loadPolicy()));return false; }
   }
   async function browsePath(onSelect, initial='/') {
@@ -466,178 +405,34 @@
     }
     form.addEventListener('submit',event=>{event.preventDefault();listPath(path.value);});await listPath(initial);
   }
-  function editRule(existing={}) {
-    const d=dialog(existing.id?'Edit permission rule':'New permission rule'), form=el('form');
-    const target=input('target',existing.target || '');target.required=true;target.pattern='/.*';target.placeholder='/absolute/path';
-    const worker=select([['*','All managed workers'],...(policy.workers || []).map(item=>[item.name,item.name])],existing.worker || '*');
-    const action=select([['block','Block · Private'],['allow','Allow']],existing.action || 'block');
-    const allowPrivate=input('credential-override','','checkbox');allowPrivate.checked=existing.credential_override===true;
-    const privateOverrideLabel=label('Allow this exact private / credential target after the warning and second Apply click',allowPrivate);privateOverrideLabel.className='check';
-    const updateOverride=()=>{privateOverrideLabel.hidden=action.value!=='allow';if(action.value!=='allow')allowPrivate.checked=false;};
-    action.addEventListener('change',updateOverride);updateOverride();
-    const kind=select([['directory','Directory'],['file','File']],existing.kind || 'directory');
-    const recursive=input('recursive','','checkbox');recursive.checked=existing.recursive ?? true;
-    const expires=input('expires_at','','datetime-local');
-    if(existing.expires_at && Number.isFinite(dateMs(existing.expires_at))) { const date=new Date(dateMs(existing.expires_at)); expires.value=new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16); }
-    const operations=el('fieldset'), legend=el('legend','Concrete operations'), checks=el('div',undefined,'checks'), operationInputs=[];
-    for(const operation of ['list','read','write','create','delete','execute']) {
-      const checkbox=input(operation,'','checkbox');checkbox.checked=(existing.operations || ['list','read','write','create','delete','execute']).includes(operation);
-      checks.append(label(operation,checkbox));operationInputs.push(checkbox);
-    }
-    operations.append(legend,checks);
-    const browse=button('Browse',()=>browsePath(value=>{target.value=value;},target.value || '/'));
-    const pathRow=el('div',undefined,'product-toolbar');pathRow.append(browse);
-    const add=el('button','Save draft rule','primary');add.type='submit';
-    form.append(label('Absolute target path',target),pathRow,label('Target kind',kind),label('Worker scope',worker),label('Action',action),privateOverrideLabel,operations,label('Include descendants',recursive),label('Expiry (optional, local time)',expires),el('p','Linux directory ACLs couple write, create, and delete rights. Unsupported combinations are rejected by dry-run/apply; selecting an operation never claims independent OS enforcement. Execute does not stop an interpreter reading a script. A private-path exception applies only to this exact target; any Block rule still wins.','product-warning'),add);
-    d.add(form);
-    form.addEventListener('submit',event=>{
-      event.preventDefault();const selected=operationInputs.filter(box=>box.checked).map(box=>box.name);
-      if(!selected.length) {message(d.status,'Select at least one operation.',true);return;}
-      if(expires.value && Date.parse(expires.value)<=Date.now()) {message(d.status,'Expiry must be in the future.',true);return;}
-      const rule={...existing,id:existing.id || uniqueId(),worker:worker.value,target:target.value,kind:kind.value,action:action.value,credential_override:allowPrivate.checked && action.value==='allow',operations:selected,recursive:recursive.checked,source:existing.source || 'manual',expires_at:expires.value?Math.floor(Date.parse(expires.value)/1000):null};
-      const index=draft.rules.findIndex(item=>item.id===rule.id);
-      if(index<0) draft.rules.push(rule);else draft.rules[index]=rule;
-      d.close();markDirty();
-    });target.focus();
-  }
-  async function reviewPolicy() {
-    const d=dialog('Review permission impact');message(d.status,'Validating the draft against current revision…');
-    const controller=new AbortController();d.node.addEventListener('close',()=>controller.abort());
-    try {
-      const body=policyBody(), result=await api('/api/control/dry-run',{method:'POST',body,signal:controller.signal});
-      d.add(el('p','Preset: ' + draft.preset + ' · Workspace: ' + draft.workspace),el('p',draft.rules.length + ' draft rules · expected revision ' + body.expected_revision),el('p','Individual worker settings: '+JSON.stringify(body.worker_settings||{})));
-      for(const rule of draft.rules) d.add(el('p',rule.target + ' · ' + ruleDescription(rule)));
-      const impact=result.impact || {};d.add(el('pre',JSON.stringify(impact,null,2)));
-      const impactWarnings=Array.isArray(result.warnings)?result.warnings:[];
-      for(const warning of impactWarnings) d.add(el('p',warning,'product-warning'));
-      if(impact.restart_workers?.length) d.add(el('p','Applying will stop tasks and restart these workers: ' + impact.restart_workers.join(', ') + '. Cancel to keep them running.','product-warning'));
-      d.add(el('p','Blocks take precedence over overlapping allows. Broad parent-directory changes affect descendants. Revoked access does not erase existing copies.','product-warning'));
-      if(result.ok===false || result.valid===false || result.status==='rejected' || result.status==='failed') {message(d.status,result.error || 'The backend rejected this draft. Edit the rules and retry.',true);return;}
-      message(d.status,'Draft validated. Nothing has changed yet.');
-      let confirmed=false;
-      const apply=button('Apply changes',async()=>{
-        if(impactWarnings.length && !confirmed) {
-          confirmed=true;
-          apply.textContent='Confirm and apply anyway';
-          d.add(el('p','You chose to continue after reviewing these impact warnings:','product-warning'));
-          for(const warning of impactWarnings) d.add(el('p',warning,'product-warning'));
-          message(d.status,'Warning acknowledged. Press Confirm and apply anyway to enforce this draft. Nothing has changed yet.');
-          return;
-        }
-        apply.disabled=true;d.actions.firstChild.textContent='Close (apply continues)';message(d.status,'Applying… waiting for backend confirmation.');
-        try {
-          const response=await api('/api/control/apply',{method:'POST',body:{...body,review_id:result.review_id}});
-          if(response.ok===false || response.status==='failed') throw new Error(response.error || 'Apply failed. The draft is preserved.');
-          dirty=false; const loaded=await loadPolicy();message(d.status,loaded && policy?.enforced_revision===policy?.revision?'Backend confirmed enforced revision ' + policy.revision + '.':'Apply submitted. Enforcement could not be confirmed; refresh status to verify.'); apply.remove();d.actions.firstChild.textContent='Close';
-        }catch(error){message(d.status,error.message + ' Draft preserved; refresh status before retrying a stale revision.',true);apply.disabled=false;}
-      },'primary');d.actions.append(apply);
-    } catch(error) {if(error.name!=='AbortError') message(d.status,error.message,true);}
-  }
-  async function decideApproval(approval,allow) {
-    const d=dialog(allow?'Approve one operation':'Deny request');d.add(el('p',approval.worker + ' · ' + approval.operation + ' · ' + approval.target));
-    const confirm=button(allow?'Approve once':'Deny',async()=>{
-      confirm.disabled=true;
-      try {await api('/api/control/approve',{method:'POST',body:{id:approval.id,allow}});d.close();await loadPolicy({preserveDraft:true});}
-      catch(error){message(d.status,error.message,true);confirm.disabled=false;}
-    },allow?'primary':'danger');d.actions.append(confirm);
-  }
-  function rollback(revision) {
-    const d=dialog('Restore policy revision ' + revision);
-    d.add(el('p','The backend validates this revision before activation. Managed workers may restart and their current tasks may stop. Current expected revision: ' + policy.revision,'product-warning'));
-    const restore=button('Restore revision',async()=>{
-      restore.disabled=true;message(d.status,'Restoring…');
-      try{await api('/api/control/rollback',{method:'POST',body:{revision,expected_revision:policy.revision}});dirty=false;await loadPolicy();message(d.status,'Restore submitted. Review Desired / Enforced status for confirmation.');restore.remove();}
-      catch(error){message(d.status,error.message,true);restore.disabled=false;}
-    },'primary');d.actions.append(restore);
-  }
   function scan() {
-    const detectionScope=policyScope;
-    const d=dialog('Auto Detect · review suggestions'),form=el('form'),scope=input('scope',draft.workspace || '/'),mode=select([['block','Block sensitive candidates'],['allow','Allow ordinary candidates']],'block');
+    const d=dialog('Auto Detect · review suggestions'),form=el('form'),scope=input('scope','/'),content=input('content-scan','','checkbox'),contentLabel=label('Include bounded content scan (Gitleaks)',content);contentLabel.className='check';
     scope.required=true;scope.pattern='/.*';
-    const content=input('content-scan','','checkbox'), contentLabel=label('Include bounded content scan (Gitleaks)',content);contentLabel.className='check';
     const start=el('button','Start scan','primary');start.type='submit';
-    const results=el('div');form.append(label('Scope (absolute path)',scope),button('Browse scope',()=>browsePath(path=>{scope.value=path;},scope.value || '/')),label('Detection mode',mode),contentLabel,el('p','Metadata detection is the default. Content scanning runs only when selected, within this scope and server limits. Results include paths and reasons only; matching contents are never displayed. Allow means “No known sensitive marker”, never proven safe. Skipped and unreadable paths remain unknown.','product-warning'),start);
+    const results=el('div');
+    form.append(label('Scope (absolute path)',scope),button('Browse scope',()=>browsePath(path=>{scope.value=path;},scope.value || '/')),contentLabel,el('p','Metadata detection is the default. Content scanning runs only when selected, within this scope and server limits. Results include paths and reasons only; matching contents are never displayed. Skipped and unreadable paths remain unknown. Nothing is changed by a scan.','product-warning'),start);
     d.add(form,results);
-    let controller=null, findings=[],selected=new Set();
-    const cancel=button('Cancel scan',()=>{controller?.abort();message(d.status,'Scan canceled. No policy changed.');});cancel.hidden=true;d.actions.prepend(cancel);
+    let controller=null;
+    const cancel=button('Cancel scan',()=>{controller?.abort();message(d.status,'Scan canceled.');});cancel.hidden=true;d.actions.prepend(cancel);
     d.node.addEventListener('close',()=>controller?.abort());
     form.addEventListener('submit',async event=>{
-      event.preventDefault();controller=new AbortController();start.disabled=true;cancel.hidden=false;results.replaceChildren();findings=[];selected.clear();
-      for(const old of d.actions.querySelectorAll('[data-review]')) old.remove();
-      const scanMode=mode.value;message(d.status,'Scanning selected scope… no changes will be applied.');
+      event.preventDefault();controller=new AbortController();start.disabled=true;cancel.hidden=false;results.replaceChildren();
+      message(d.status,'Scanning selected scope… no changes will be applied.');
       try {
-        const data=await api('/api/control/scan',{method:'POST',body:{scope:scope.value,mode:scanMode,content:content.checked},signal:controller.signal});
-        findings=data.findings || [];
-        for(const [index,finding] of findings.entries()) {
-          const row=el('div',undefined,'product-scan-row'),check=input('finding','','checkbox');
-          check.addEventListener('change',()=>{if(check.checked)selected.add(index);else selected.delete(index);review.disabled=!selected.size;});
-          row.append(label(finding.path,check),el('small',finding.reason + ' · Confidence: ' + finding.confidence));results.append(row);
+        const data=await api('/api/control/scan',{method:'POST',body:{scope:scope.value,mode:'block',content:content.checked},signal:controller.signal});
+        const findings=data.findings || [];
+        for(const finding of findings) {
+          const row=el('div',undefined,'product-scan-row');
+          row.append(el('strong',finding.path),el('small',finding.reason + ' · Confidence: ' + finding.confidence));results.append(row);
         }
         if(data.skipped?.length) results.append(el('p','Skipped / unknown: ' + data.skipped.map(item=>typeof item==='string'?item:item.path + ': ' + (item.reason || item.error || 'skipped')).join('; '),'product-warning'));
-        message(d.status,(findings.length?'Select individual findings to add to the draft.':'No suggestions found.') + (data.partial?' Partial scan: coverage is incomplete.':'') + (data.content_scanned ? ' Bounded content scan completed.' : ' Metadata scan only.') + ' Nothing has changed.');
-        const review=button('Review selected',()=>{
-          const chosen=[...selected].map(index=>findings[index]),confirm=dialog('Review ' + chosen.length + ' selected suggestions');
-          confirm.add(el('p',chosen.map(finding=>finding.path).join('\n')),el('p','These ' + scanMode + ' rules will be added to the draft only. Review impact and Apply are required before enforcement.','product-warning'));
-          confirm.actions.append(button('Add selected to draft',()=>{
-            for(const finding of chosen) draft.rules.push({id:uniqueId(),worker:detectionScope,target:finding.path,action:scanMode,operations:['list','read','write','create','delete','execute'],recursive:true,source:'detection',expires_at:null});
-            confirm.close();d.close();markDirty();
-          },'primary'));
-        },'primary');review.dataset.review='true';review.disabled=true;d.actions.append(review);
-      }catch(error){if(error.name==='AbortError')message(d.status,'Scan canceled. No policy changed.');else message(d.status,error.message,true);}
+        results.append(el('p','Detection reports candidates for your own review. It does not grant, revoke or enforce anything, and this dashboard has no permission layer to apply the result to.','panel-note'));
+        message(d.status,(findings.length?'Review the listed paths yourself.':'No suggestions found.') + (data.partial?' Partial scan: coverage is incomplete.':'') + (data.content_scanned ? ' Bounded content scan completed.' : ' Metadata scan only.') + ' Nothing has changed.');
+      }catch(error){if(error.name==='AbortError')message(d.status,'Scan canceled.');else message(d.status,error.message,true);}
       finally{start.disabled=false;cancel.hidden=true;}
     });
   }
   $('policy-refresh').addEventListener('click',()=>loadPolicy());
-  $('workers-setup').addEventListener('click',async()=>{
-    const d=dialog('Harness workers'),list=el('div'),controller=new AbortController();let timer=null;
-    d.add(el('p','Reuse installed DSH, Codex and OpenCode with separate worker accounts and the owner’s shared home, apps, tools, project AGENTS.md and skills. Workers get no root or administrator groups. Peer credentials and owner private stores stay protected. Reset ACL restores the saved pre-worker ownership/ACL metadata without deleting project files, then leaves workers stopped until Repair reapplies protection.','panel-note'),list);
-    d.node.addEventListener('close',()=>{controller.abort();clearTimeout(timer);});
-    const load=async()=>{
-      const data=await api('/api/setup/workers',{signal:controller.signal});if(!d.node.isConnected)return;
-      list.replaceChildren();const selected=new Set();
-      for(const worker of data.workers||[]) {
-        const row=el('div',undefined,'product-scan-row'),check=input('selected-worker','','checkbox');
-        check.addEventListener('change',()=>{if(check.checked)selected.add(worker.name);else selected.delete(worker.name);});
-        row.append(label(worker.name,check),el('p',(worker.detected?'Harness detected':'Harness executable not detected')+' · '+(worker.account_exists?'Account UID '+worker.uid:'Account missing')+' · '+(worker.enabled?'Enabled':'Disabled'),'panel-note'));
-        if(worker.account_exists)row.append(button('Edit worker permissions',()=>{d.close();policyScope=worker.name;location.hash='/permissions';loadPolicy({preserveDraft:true});}));
-        list.append(row);
-      }
-      list.append(el('p',data.note,'panel-note'));
-      const actions=el('div',undefined,'product-toolbar');
-      const run=action=>{
-        if(!selected.size){message(d.status,'Select the workers to configure.',true);return;}
-        if(action==='reset-acl'&&(selected.size!==3||!data.acl_reset_available)){message(d.status,'Reset requires all three worker accounts and the saved pre-worker ACL baseline.',true);return;}
-        const names=[...selected].filter(name=>action!=='start-web'||name!=='codex-worker');if(!names.length){message(d.status,'Codex uses its installed CLI; it has no managed web service.',true);return;}const review=dialog('Review worker '+action);
-        const explanation=action==='reset-acl'?'Restore the saved pre-worker ACL and ownership metadata for existing home objects. This changes permissions only; it does not delete or overwrite project files. All managed services stop first and the policy stays pending until Repair reapplies peer-credential and private-store protection. Keep the rollback snapshot if recovery is needed.':action==='remove'?'Disable and remove the active worker names. Shared data stays. A locked retired system identity preserves each old UID so future accounts cannot inherit its file permissions.':action==='start-web'?'Start the existing managed web services for these enabled workers, using their existing native configuration.':'Account/ACL changes stop managed worker tasks. New accounts are enabled for managed launch; existing disabled settings are preserved. Shared home/apps are reused; known private stores remain protected. Custom permission rules are reapplied before workers can restart.';
-        review.add(el('p',names.join(', ')),el('p',explanation,'product-warning'));
-        const apply=button('Confirm '+action,async()=>{
-          apply.disabled=true;review.actions.firstChild.textContent='Close (maintenance continues)';
-          try{
-            const job=await api('/api/setup/workers',{method:'POST',body:{action,workers:names,expected_revision:data.revision,confirmed:true}});
-            message(review.status,'Maintenance started. You may close this dialog and return to check its result.');
-            apply.remove();
-            const poll=async()=>{
-              if(!d.node.isConnected)return;
-              try{const state=await api('/api/setup/workers/job',{signal:controller.signal});
-                if(state.id!==job.id){message(d.status,'A newer maintenance job is active. Refresh worker setup.',true);return;}
-                if(state.state==='running'){message(d.status,state.progress?state.progress.phase+' · '+state.progress.count+' entries processed':'Worker maintenance running…');timer=setTimeout(poll,1500);return;}
-                if(review.node.isConnected)message(review.status,state.state==='completed'?'Worker maintenance completed.':state.result?.error||'Maintenance failed; workers remain stopped.',state.state!=='completed');
-                await load();message(d.status,state.state==='completed'?'Worker maintenance completed.':state.result?.error||'Maintenance failed; use Repair.',state.state!=='completed');
-              }catch(error){if(error.name!=='AbortError')message(d.status,error.message,true);}
-            };await poll();
-          }catch(error){if(review.node.isConnected){message(review.status,error.message,true);apply.disabled=false;}}
-        },action==='remove'?'danger':'primary');review.actions.append(apply);
-      };
-      if(data.acl_reset_available)actions.append(button('Reset ACL to pre-worker baseline',()=>run('reset-acl'),'danger'));
-      for(const [action,title] of [['create','Create selected accounts'],['repair','Repair selected ACLs'],['remove','Remove selected workers'],['start-web','Start selected web services']])actions.append(button(title,()=>run(action)));
-      actions.append(button('Select all workers',()=>{for(const check of list.querySelectorAll('input[name="selected-worker"]')){check.checked=true;check.dispatchEvent(new Event('change'));}}));
-      list.append(actions);
-      if(data.job?.state==='running')message(d.status,'Existing maintenance is running. Close and reopen to check its result.');
-      else message(d.status,data.job?.state==='failed'?data.job.result?.error||'Previous maintenance failed. Use Repair.':'Review selected worker accounts before changing them.',data.job?.state==='failed');
-    };
-    d.actions.append(button('Refresh workers',()=>load().catch(error=>{if(error.name!=='AbortError'&&d.node.isConnected)message(d.status,error.message,true);})));
-    message(d.status,'Detecting supported harnesses and accounts…');try{await load();}catch(error){if(error.name!=='AbortError'&&d.node.isConnected)message(d.status,error.message,true);}
-  });
   $('apps-discover').addEventListener('click', async () => {
     const d=dialog('Detect web services'), results=el('div'), controller=new AbortController();
     d.add(el('p','Check web services listening on this server only. Detection reads no passwords and keeps each app’s authentication unchanged. Nothing is added automatically.','panel-note'),results);
@@ -756,7 +551,7 @@
     if(!session) { signIn(); return; }
     if(current==='files') await nas.load();
     if(current==='storage') await storage.load();
-    if(current==='permissions') await loadPolicy({preserveDraft:true});
+    if(current==='permissions') await loadPolicy();
   }
   window.addEventListener('h07p-route',()=>{route().catch(error=>{account.title=error.message;signIn();});});
   window.h07pSessionReady = loadSession(false);

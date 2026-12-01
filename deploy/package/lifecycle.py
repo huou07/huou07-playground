@@ -13,8 +13,8 @@ import urllib.request
 
 ROOT = Path(os.environ.get('DPKG_ROOT', '/') or '/')
 LIVE = ROOT == Path('/')
-DASHBOARD = ('huou07-playground.service', 'h07p-helper.service')
-WORKERS = ('h07p-dsh.service', 'h07p-opencode.service')
+DASHBOARD = ('huou07-playground.service', 'huou07-playground-helper.service')
+WORKERS = ('dsh.service', 'opencode-web.service')
 SERVICES = (*DASHBOARD, *WORKERS)
 WRAPPER = '/usr/local/sbin/h07p-harness'
 
@@ -116,9 +116,9 @@ def prepare():
     (backup / 'services.json').write_text(json.dumps(states))
     known = {
         'huou07-playground.service': ('ExecStart=/usr/bin/python3 /opt/huou07-playground/current/web/app.py', 'ExecStart=/opt/huou07-playground/current/bin/h07p-server'),
-        'h07p-helper.service': ('ExecStart=/opt/huou07-playground/current/bin/h07p-server helper',),
-        'h07p-dsh.service': ('ExecStart=/usr/bin/python3 /usr/local/libexec/h07p/dsh-dashboard-launcher.py', 'ExecStart=/opt/huou07-playground/current/bin/h07p-server worker dsh --web'),
-        'h07p-opencode.service': ('ExecStart=/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097', 'ExecStart=/opt/huou07-playground/current/bin/h07p-server worker opencode --web'),
+        'huou07-playground-helper.service': ('ExecStart=/opt/huou07-playground/current/bin/h07p-server helper',),
+        'dsh.service': ('ExecStart=/usr/bin/python3 /usr/local/libexec/h07p/dsh-dashboard-launcher.py', 'ExecStart=/opt/huou07-playground/current/bin/h07p-server worker dsh --web'),
+        'opencode-web.service': ('ExecStart=/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097', 'ExecStart=/opt/huou07-playground/current/bin/h07p-server worker opencode --web'),
     }
     for name in SERVICES:
         unit = path('/etc/systemd/system') / name
@@ -223,7 +223,7 @@ def rollback():
         service('enable' if states.get(name, {}).get('enabled') else 'disable', name, check=False)
     if release.is_dir():
         if (release / 'bin/h07p-server').exists():
-            service('start', 'h07p-helper.service', check=False)
+            service('start', 'huou07-playground-helper.service', check=False)
         service('start', 'huou07-playground.service', check=False)
     for name in WORKERS:
         if states.get(name, {}).get('active'):
@@ -266,7 +266,7 @@ def configure():
     try:
         service('daemon-reload')
         service('enable', *DASHBOARD)
-        service('restart', 'h07p-helper.service')
+        service('restart', 'huou07-playground-helper.service')
         service('restart', 'huou07-playground.service')
         if LIVE:
             backup = current_backup()

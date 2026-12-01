@@ -23,7 +23,6 @@
         <a class="nav-item" href="#/apps" data-route="apps"><span class="nav-icon" aria-hidden="true">▦</span>Apps</a>
         <a class="nav-item" href="#/system" data-route="system"><span class="nav-icon" aria-hidden="true">▣</span>System</a>
         <a class="nav-item" href="#/services" data-route="services"><span class="nav-icon" aria-hidden="true">⚙</span>Services</a>
-        <a class="nav-item" href="#/permissions" data-route="permissions"><span class="nav-icon" aria-hidden="true">◇</span>Permissions</a>
         <a class="nav-item" href="#/files" data-route="files"><span class="nav-icon" aria-hidden="true">▤</span>Files</a>
         <a class="nav-item" href="#/ssh" data-route="ssh"><span class="nav-icon" aria-hidden="true">›_</span>SSH</a>
         <a class="nav-item" href="#/network" data-route="network"><span class="nav-icon" aria-hidden="true">⌘</span>Network</a>
@@ -89,7 +88,7 @@
         </section>
 
         <section class="page-view product" id="page-permissions" data-view="permissions" aria-labelledby="permissions-title" hidden>
-          <div class="section-heading"><h1 id="permissions-title">Permissions</h1><button type="button" id="policy-refresh">Refresh status</button></div>
+          <div class="section-heading"><h1 id="permissions-title">Security</h1><span class="updated">Auto Detect and Credential Guard</span><button type="button" id="policy-refresh">Refresh status</button></div>
           <div id="permissions-panel"></div>
           <section class="panel" id="credential-guard"><h2>Credential Guard · Logs</h2><p class="product-status">Sign in to view Guard status.</p></section>
         </section>
@@ -113,7 +112,7 @@
         <section class="page-view" id="page-settings" data-view="settings" aria-labelledby="settings-title" hidden>
           <div class="section-heading"><h1 id="settings-title">Settings</h1><span class="updated">Saved in this browser</span></div>
           <div class="settings-grid">
-            <section class="panel"><div class="panel-heading"><h2>Set up playground</h2></div><p class="panel-note">Sign in with the server owner account, then detect installed harnesses and web apps. Review each change before applying it. Existing apps, files and login methods are reused.</p><button type="button" id="workers-setup" class="subtle-button">Detect harnesses &amp; manage workers</button><p class="panel-note">Next, use Detect web services in Application registry to add shortcuts and set up their VPN access. Use Detect passwords only for selected existing logins; apps without passwords need no entry.</p></section>
+            <section class="panel"><div class="panel-heading"><h2>Single-user install</h2></div><p class="panel-note">This machine runs the dashboard and every harness as <code>huou07</code>. There are no worker accounts and no separate permission layer. Data, apps and VPN relays live in your home directory.</p><p class="panel-note">Use Detect web services in Application registry to add shortcuts and set up their VPN access.</p></section>
             <section class="panel"><div class="panel-heading"><h2>Appearance</h2></div><label class="setting-row" for="theme-setting"><span id="theme-setting-label">Theme</span><select id="theme-setting" aria-labelledby="theme-setting-label"><option value="dark">Dark</option><option value="light">Light</option></select></label></section>
             <section class="panel"><div class="panel-heading"><h2>Application links</h2></div><label class="setting-row" for="application-link-setting"><span>Open links</span><select id="application-link-setting"><option value="new-tab">Request a new tab/window</option><option value="current">Current tab</option></select></label><p class="panel-note">Your browser decides whether a requested new tab opens as a tab or a window. Keyboard and middle-click link behavior stays native.</p></section>
             <section class="panel"><div class="panel-heading"><h2>System metrics</h2></div><label class="setting-row" for="refresh-interval"><span>Refresh interval</span><select id="refresh-interval"><option value="5000">5 seconds</option><option value="10000">10 seconds</option><option value="15000">15 seconds</option><option value="30000">30 seconds</option></select></label><p class="panel-note">This controls dashboard polling. CPU power updates every 15 seconds; Intel GPU samples update every 30 seconds.</p></section>

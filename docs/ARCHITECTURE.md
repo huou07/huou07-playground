@@ -1,58 +1,120 @@
-# Production architecture
+# Target architecture
 
-Huou07 Playground v0.3.7 uses one Rust server and a static browser UI. Rust
-modules own HTTP/API handling, telemetry, helper IPC, worker policy, file access,
-and app integrations. Static assets are under `web/static/`. Python sources and
-tests remain as compatibility/reference tooling; they are not the active
-dashboard backend.
+## Current and chosen direction
 
-## Runtime boundaries
+The legacy reference is Python stdlib HTTPServer plus static HTML/CSS/JS.
+The Rust workspace now serves static assets and the dashboard route groups
+(health, owner session, control, setup, filesystem, telemetry) on loopback; the
+preserved Python reference remains for parity checks and as the source of
+behaviour to compare against. See [IMPLEMENTATION.md](IMPLEMENTATION.md)
+for source coverage and [ROADMAP.md](ROADMAP.md) for dated CI evidence.
+The boundaries below are component responsibilities, not implemented isolation.
+Preserve static assets and migrate behavior in slices with parity fixtures.
+Existing third-party apps remain external integrations, not rewritten services.
 
-| Component | Responsibility and boundary |
+Use Rust with Tokio, Axum, Tower/tower-http, Serde and tracing as the initial
+backend components. The initial server uses Axum/Tokio/tower-http with a checked-in
+Cargo.lock; Serde/tracing and a policy store are still candidates. Review the locked
+features/licences before adding dependencies; do not regenerate the graph implicitly.
+Use SQLite for redacted audit history, sessions and file job metadata; choose one maintained Rust binding then. Files remain ordinary filesystem
+objects. Never put NAS bytes or credentials in a database/cache. Do not introduce
+PostgreSQL, microservices or a queue without a measured requirement.
+
+## Process boundaries
+
+| Component | Identity and responsibility |
 | --- | --- |
-| Dashboard server | Serves the UI and APIs as an unprivileged system service; authenticates owner requests and bounds telemetry/file work. |
-| Typed helper | Performs narrowly typed privileged operations after checking the local peer and request; it does not accept shell commands from HTTP. |
-| Managed worker launcher | Drops to the selected worker identity, clears supplementary groups and inherited descriptors, sets no-new-privileges, and applies supported OS restrictions. |
-| Broker | Handles explicit, scoped worker file requests and single-use owner approvals; it is separate from direct filesystem permissions. |
-| File service | Performs owner-authorized NAS/Storage operations with descriptor-relative paths, bounded streams, and atomic replacement. |
-| Browser UI | Presents owner sessions, policy controls, approvals, detection, files and monitoring; UI controls do not replace OS enforcement. |
+| Static UI / dashboard API | Owner account; telemetry and owner-authenticated API orchestration on loopback |
+| Control helper | Same owner account; peer-checked Unix socket, PAM authentication, relay/VPN-app/login/Guard/scan dispatch |
+| NAS / host file adapter | Owner account; descriptor-relative NAS and Storage access, private tickets |
+| Harness launcher | Owner account; cleared environment, redacted `--web` output |
 
-The helper, policy data, installed binaries, system units, owner sessions, and
-NAS storage are protected from worker modification. Worker policies use Linux
-DAC/ACLs and process restrictions; Landlock is used where available and required
-by the selected mode. Unsupported guarantees must be reported instead of
-silently widened. The exact rule model and limitations are in
-[SECURITY](SECURITY.md).
+These are components, not privilege boundaries: in single-user mode everything runs
+as `huou07`, so a harness can read anything the owner can read. That is the owner's
+deliberate 2026-10-15 choice; do not describe the host as worker-isolated.
+Authenticate owner sessions using an established maintained implementation (PAM via
+`crates/server/src/helper.rs`). A VPN/loopback listener and an Origin header are not
+owner authentication. Keep owner-only API state and session material out of
+telemetry endpoints. Authorize every request; deny before metadata or preview reads.
+Helper IPC checks kernel peer credentials and a narrow authenticated protocol; never
+accept command strings, arbitrary systemd unit text or shell fragments from a request.
 
-## Data and external integrations
+Owner API binaries, session DB, unit configuration, helper and all writable ancestor
+paths must stay outside anything a harness can rewrite, so a harness cannot replace
+the installed executable. Prefer authentication plus namespace/socket exposure
+controls over assuming the peer is friendly.
 
-Sessions and policy/audit metadata are stored locally with restrictive access.
-NAS bytes remain ordinary filesystem objects; no credentials or file contents
-are placed in a telemetry cache. Uploads stream to a temporary object and
-finalize atomically. Transfers and previews have explicit bounds.
+## Rust workspace evolution
 
-Playground can integrate with external harnesses, Cockpit, VPN services, and
-selected web applications. Those services, their databases, provider accounts,
-and native authentication stores are not Playground source and remain separately
-managed. Relays preserve an application's existing authentication behavior;
-Playground does not invent credentials for an app without a supported login.
+- crates/policy: pure typed rules, operation mapping, conflict decisions, revision.
+- crates/platform-linux: capability probes and enforcement compiler/adapters.
+- crates/server: existing health/static crate; grow API, owner sessions, telemetry
+  and file job orchestration only as callers need them.
+- crates/helper: narrow privileged IPC, only if integration proves it necessary.
+- web/static: preserved UI; split readable modules by feature as each is touched.
+- tests/fixtures and tests/integration: synthetic data and OS boundary scenarios.
 
-## Configuration and lifecycle
+Avoid empty crates and speculative traits. Add a boundary when the first real
+caller needs it. Keep the policy evaluator independent of HTTP and privileged code.
+Use typed errors for denied, approval-required, unavailable and unsupported;
+API errors must not reveal a sensitive filename or value to unauthorized callers.
 
-The Debian package provides generic defaults and reads owner configuration from
-the system configuration directory. Secret values must be supplied in
-owner-controlled files with restricted permissions. Package scripts preserve
-owner data and supported existing service state, save rollback snapshots, and
-provide update, repair, rollback, and data-retaining removal. See the
-[package guide](../deploy/package/README.md) for supported operations.
+## Launch and detection
 
-## Build and performance boundaries
+The harness launcher (`crates/server/src/sandbox.rs`) clears the environment, keeps
+owner identity, pins `HOME`/`DSH_HOME`/`CODEX_HOME`/`PATH`/`TMPDIR`, disables inherited
+Git config and pipes `--web` stdout/stderr through `crates/server/src/redact.rs`.
+It performs **no** UID drop, no Landlock ruleset and no ACL activation; the
+managed-worker enforcement half was removed with the worker arrangement.
 
-The Rust workspace and lockfile are pinned. Hosted CI runs formatting, Clippy,
-unit/source checks, release build, HTTP smoke, browser lanes, and package gates.
-The existing cache is bounded and process-local; no external cache is required.
-Performance observations must use the same workload and state their coverage.
-CPU time or a short host sample does not establish electricity savings.
+Credential Guard (`crates/server/src/guard.rs`) watches owner-selected paths and
+reports recognised secret signatures; Auto Detect (`crates/server/src/scan.rs`)
+produces advisory findings with paths and reasons only. Neither is a sandbox and
+neither claims to prevent a same-UID read. Detection must stay bounded (depth, bytes,
+time), redacted before serialization, and owner-only.
 
-See the [implementation map](IMPLEMENTATION.md) for component paths and
-[validation contract](VALIDATION.md) for exact evidence classes.
+Relays (`crates/server/src/relays.rs`, `native_proxy.rs`) bind `10.8.0.1` + `wg0` and
+forward to loopback listeners with no authentication of their own: a relayed port is
+a service that must defend itself. Keep that property when adding a relay.
+
+## Storage capacity semantics
+
+The host browser samples the selected mount with statvfs-equivalent values:
+total = blocks × fragment size, free = bfree × fragment size,
+available = bavail × fragment size, used = total − free. Return byte counts plus
+mount/sample identity; display explicit decimal GB or binary GiB. Available is
+subject to filesystem reservation, quotas and the service identity; do not imply
+it guarantees an upload will succeed or equals owner quota headroom. Record the
+identity/capability limitation when an adapter cannot observe owner availability.
+Do not substitute raw block-device capacity for mounted filesystem usage.
+
+## Caching, latency and energy
+
+First use bounded in-process TTL/single-flight caches for non-sensitive telemetry
+and app health, with timestamps and stale/error states. Collect on demand or with
+low-frequency shared collectors; request count must not multiply sampling work.
+Use streaming transfers, pagination and bounded blocking work off the async executor.
+UI polling is scoped to visible views, stops when hidden, avoids overlap and
+backs off on failures. Preserve configurable refresh intervals.
+
+Redis is optional. Do not reuse another application's Redis or assume its presence
+makes it safe. Add it only if multiple processes need shared non-sensitive cached
+data and CI comparison shows lower p95 latency or resource use after including
+Redis memory, CPU, wakeups and writes. Keep a working no-Redis path, bounded TTL,
+private connectivity and explicit license/version choice. Policy decisions and
+revocations always consult authoritative current state; no stale allow cache.
+
+No CPU governor, swap, GPU, filesystem or power-management host changes are part
+of optimization. Measure product idle/open/transfer cost before changing architecture.
+CPU package energy is not whole-machine electricity; CI cannot establish target-host
+watts. Hardware energy acceptance awaits owner-authorized measurement.
+
+## Migration and rollback
+
+Port health/static routes and safe read APIs first, then sessions, NAS/Storage and
+remaining parity. Preserve old behavior fixtures;
+security-sensitive routes may intentionally change only with a documented contract.
+Keep the Python reference executable in CI until replacement parity passes.
+No dual production listener or automated switch on the owner's host.
+Use schema versions, atomic migrations with backup/restore and stable .deb data paths.
+Only delete legacy source once its replacement has evidence and rollback is recorded.

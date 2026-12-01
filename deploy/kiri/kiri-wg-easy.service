@@ -1,0 +1,31 @@
+[Unit]
+Description=WireGuard Easy administration (Kiri)
+After=network-online.target kiri.service
+Wants=network-online.target
+Requires=kiri.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=DOCKER_HOST=unix:///run/kiri/docker.sock
+UMask=0077
+ExecStartPre=-/usr/libexec/kiri/docker rm --force huou07-wg-easy
+# Digest-pinned image. The save/load transfer to Kiri dropped the tag, so the
+# digest is written out in full here rather than relying on :latest.
+ExecStart=/usr/libexec/kiri/docker run -d --name huou07-wg-easy \
+  --network host \
+  --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
+  --security-opt no-new-privileges \
+  --memory 512m --cpus 1 \
+  --volume /var/lib/huou07-wg-easy:/etc/wireguard \
+  --volume /lib/modules:/lib/modules:ro \
+  --env HOST=127.0.0.1 --env PORT=51821 --env INSECURE=true \
+  --env DISABLE_IPV6=true --env WG_INTERFACE=wg0 \
+  ghcr.io/wg-easy/wg-easy@sha256:6b89677a396dc2831d3b5b74d720d6d50c38fd2cbe9071bc8419453f236a94b3
+ExecStartPost=/usr/local/libexec/huou07-wg-easy/wait-ready.sh
+ExecStop=/usr/libexec/kiri/docker stop --time 30 huou07-wg-easy
+TimeoutStartSec=120
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target
