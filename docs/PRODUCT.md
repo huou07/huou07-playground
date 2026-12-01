@@ -2,7 +2,7 @@
 
 ## Outcome and scope
 
-H07P is an open source, compact Linux web control panel for one owner to manage
+Turtle Shell is an open source, compact Linux web control panel for one owner to manage
 their machine, isolate coding agents and privately manage files. Keep the current
 design language. Ship Linux .deb first; other platforms display "Coming soon".
 Rust is the target implementation for backend and OS integration. Support customization through documented configuration,
@@ -19,7 +19,7 @@ password export/change is a separate explicit owner action for existing app logi
 
 The earlier preparation-only restriction is historical. The owner's 2026-10-16
 task explicitly authorizes implementation, deployment and acceptance on the real
-Debian host through the Playground GUI; see [VALIDATION.md](VALIDATION.md) and
+Debian host through the Turtle Shell GUI; see [VALIDATION.md](VALIDATION.md) and
 [ROADMAP.md](ROADMAP.md). No VM or synthetic credential is authorized for that
 live acceptance.
 

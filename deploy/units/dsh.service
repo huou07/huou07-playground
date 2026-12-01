@@ -1,11 +1,11 @@
 [Unit]
 Description=DeepSeek Harness web
-After=huou07-playground-helper.service
+After=turtle-shell-helper.service
 
 [Service]
 Type=simple
-EnvironmentFile=/home/huou07/.config/huou07-playground/dashboard.env
-ExecStart=/home/huou07/.local/lib/huou07-playground/current/bin/h07p-server worker dsh --web
+EnvironmentFile=/home/huou07/.config/turtle-shell/dashboard.env
+ExecStart=/home/huou07/.local/lib/turtle-shell/current/bin/ts-server worker dsh --web
 Restart=on-failure
 RestartSec=3
 UMask=0077

@@ -1,4 +1,4 @@
-# H07P documentation
+# Turtle Shell documentation
 
 Read this index, then the smallest relevant contract. The repository is the
 source of truth; the Hub contains its pointer only.
@@ -17,7 +17,7 @@ procedures or treat its reported state as current.
 | --- | --- | --- |
 | [WORKING.md](WORKING.md) | Scope, authority, task loop and evidence | Current |
 | [TOOLS.md](TOOLS.md) | Tools, commands, side effects and execution targets | Current |
-| [QUALITY.md](QUALITY.md) | H07P's definition of good, with measured gaps | Current |
+| [QUALITY.md](QUALITY.md) | Turtle Shell's definition of good, with measured gaps | Current |
 | [PRODUCT.md](PRODUCT.md) | Owner intent, journeys and acceptance | Current |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Rust boundaries, cache and migration | Current |
 | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Source-backed implementation and route coverage; not task state | Current |
@@ -33,7 +33,7 @@ procedures or treat its reported state as current.
 | [Credential Guard proposed spec](security/credential-guard/proposed-spec-v1.md) | Proposed v1 detection design and its provenance | Current |
 | [DSH boundary repair](security/DSH-BOUNDARY-REPAIR.md) | DSH native-store boundary and repair procedure | Current |
 | [Credential Guard P0 security audit](security/credential-guard/p0/security-audit.md) | Threat review behind the Guard design | Current |
-| [prompts/IMPLEMENT-H07P.md](prompts/IMPLEMENT-H07P.md) | Owner handoff prompt | Current |
+| [prompts/IMPLEMENT-TS.md](prompts/IMPLEMENT-TS.md) | Owner handoff prompt | Current |
 | [../skills.md](../skills.md) | Shared system and project skill routing | Current |
 
 ## Historical references
@@ -47,8 +47,8 @@ procedures or treat its reported state as current.
 | [history/SKILLS.md](history/SKILLS.md) | Pointer-only stub; `skills.md` is authoritative | Historical |
 | [history/STATUS.md](history/STATUS.md) | Dated deployment snapshot; superseded by ROADMAP.md | Historical |
 | [history/PERFORMANCE.md](history/PERFORMANCE.md) | Dated samples; no enforced budget | Historical |
-| [prompts/UPGRADE-H07P.md](prompts/UPGRADE-H07P.md) | Paused comprehensive upgrade plan; its worker/ACL sections are obsolete | Historical |
-| [prompts/NEXT-H07P.md](prompts/NEXT-H07P.md) | 2026-10-17 bounded task (reconcile, gates, tracker split); completed — see ROADMAP for the active task | Historical |
+| [prompts/UPGRADE-TS.md](prompts/UPGRADE-TS.md) | Paused comprehensive upgrade plan; its worker/ACL sections are obsolete | Historical |
+| [prompts/NEXT-TS.md](prompts/NEXT-TS.md) | 2026-10-17 bounded task (reconcile, gates, tracker split); completed — see ROADMAP for the active task | Historical |
 | [evidence/product-deployed-20261016.md](evidence/product-deployed-20261016.md) | Artifact identity and physical Debian checks | Historical |
 | [evidence/product-native-20261015.md](evidence/product-native-20261015.md) | Dated native/guest acceptance results | Historical |
 | [evidence/gui-deployed-20261016.md](evidence/gui-deployed-20261016.md) | Dated GUI deployment evidence | Historical |

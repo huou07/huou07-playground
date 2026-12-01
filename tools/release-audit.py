@@ -96,7 +96,7 @@ def generate(metadata, lock, repository):
         if node['id'] in refs:
             graph.append({'ref': refs[node['id']], 'dependsOn': sorted(refs[dependency] for dependency in node['dependencies'] if dependency in refs)})
     sbom = {'$schema': 'http://cyclonedx.org/schema/bom-1.6.schema.json', 'bomFormat': 'CycloneDX', 'specVersion': '1.6', 'version': 1,
-            'metadata': {'properties': [{'name': 'h07p:scope', 'value': 'Cargo Linux amd64 metadata graph, including build/dev dependencies; not a compiled binary inventory'}, {'name': 'h07p:lockfile-sha256', 'value': digest(repository / 'Cargo.lock')}]},
+            'metadata': {'properties': [{'name': 'ts:scope', 'value': 'Cargo Linux amd64 metadata graph, including build/dev dependencies; not a compiled binary inventory'}, {'name': 'ts:lockfile-sha256', 'value': digest(repository / 'Cargo.lock')}]},
             'components': components, 'dependencies': sorted(graph, key=lambda item: item['ref'])}
     return sbom, inventory, ''.join(notices), problems
 
@@ -166,7 +166,7 @@ def main():
               'limitations': ['First-party Cargo manifest omits license; repository README/LICENSE declare GPL-3.0.', 'Build/dev dependencies included; entries outside the Linux graph lack this metadata license inventory.', 'Cargo package checksums identify source archives, not compiled binary hashes.', 'Bundled C/assembly subcomponents are represented by enclosing crates and upstream notices.']}
     payload = json.dumps(report, indent=2) + '\n'
     for value in (payload, json.dumps(sbom), json.dumps(inventory), notices):
-        if any(prefix in value for prefix in ('/home/huou07', '/Users/', '/tmp/h07p')):
+        if any(prefix in value for prefix in ('/home/huou07', '/Users/', '/tmp/ts')):
             raise RuntimeError('A local path leaked into a distributable audit artifact')
     (output / 'report.json').write_text(payload)
     for name in ('sbom.cdx.json', 'licenses.json', 'THIRD_PARTY_LICENSES.txt', 'report.json'):

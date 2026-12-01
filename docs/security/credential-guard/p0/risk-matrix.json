@@ -10,7 +10,7 @@
     {
       "principal": "dsh-worker",
       "status": "DIRECTORY_METADATA_ONLY",
-      "path": "/etc/huou07-playground",
+      "path": "/etc/turtle-shell",
       "reason": "Public configuration directory permits enumeration; both known private OpenCode environment files deny every worker"
     },
     {
@@ -22,7 +22,7 @@
     {
       "principal": "codex-worker",
       "status": "DIRECTORY_METADATA_ONLY",
-      "path": "/etc/huou07-playground",
+      "path": "/etc/turtle-shell",
       "reason": "Public configuration directory permits enumeration; both known private OpenCode environment files deny every worker"
     },
     {
@@ -34,7 +34,7 @@
     {
       "principal": "opencode-worker",
       "status": "DIRECTORY_METADATA_ONLY",
-      "path": "/etc/huou07-playground",
+      "path": "/etc/turtle-shell",
       "reason": "Public configuration directory permits enumeration; both known private OpenCode environment files deny every worker"
     }
   ]

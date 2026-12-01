@@ -1,5 +1,5 @@
 {
-  "name": "huou07-playground-acceptance-tests",
+  "name": "turtle-shell-acceptance-tests",
   "private": true,
   "scripts": {
     "test:e2e": "node tests/e2e/run.mjs"

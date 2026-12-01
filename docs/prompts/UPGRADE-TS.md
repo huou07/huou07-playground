@@ -1,15 +1,15 @@
-# H07P comprehensive upgrade — owner plan and authority
+# Turtle Shell comprehensive upgrade — owner plan and authority
 
 Owner authority, 2026-10-17: you may commit, push to `origin`, open pull requests,
 merge after required checks, tag and publish a verified GitHub release without
-asking again. You may stop and restart the production Playground **only** through
+asking again. You may stop and restart the production Turtle Shell **only** through
 a documented, gated release of this project — never by hand. Inside the isolated
 guest VM, root is allowed; on the Debian host it is not. Do not read owner
 credentials, private NAS content or personal media.
 
 ## Verified host facts before you start (do not re-derive)
 
-- Production runs playground **0.3.7** installed through dpkg; all four units are
+- Production runs Turtle Shell **0.3.7** installed through dpkg; all four units are
   active and the GUI answers `{"ok":true}` on `127.0.0.1:8765`.
 - **This checkout is 7 commits behind `origin/codex/h07p-product`.** Those commits
   include `Fix recursive ACLs and publish gated Debian releases`, release Clippy
@@ -21,12 +21,12 @@ credentials, private NAS content or personal media.
   never discard either side.
 - **No VM exists yet**: `virsh list --all` is empty, this uid is in neither the
   `libvirt` nor the `kvm` group, `/dev/kvm` is `root:kvm 0660`, and
-  `/var/lib/h07p-security-lab/{base,fixtures,runs}` plus `/var/lib/h07p-lab-home`
+  `/var/lib/ts-security-lab/{base,fixtures,runs}` plus `/var/lib/ts-lab-home`
   are not readable to it. Expect to stop at the VM privilege boundary and request
   one narrowly scoped owner action; do not work around it on the host.
 - The published `v0.3.7` and `v0.3.8` GitHub releases already carry
-  `huou07-playground_<version>_amd64.deb`, its `.sha256`, `sbom.cdx.json`,
-  `report.json`, `licenses.json` and `h07p-install.sh`, so the packaging and
+  `turtle-shell_<version>_amd64.deb`, its `.sha256`, `sbom.cdx.json`,
+  `report.json`, `licenses.json` and `ts-install.sh`, so the packaging and
   release-audit path is real and CI-driven. `tools/build-deb.sh` additionally
   needs a pre-built ELF and the owner-only `deploy/package/dashboard.env`, so a
   worker cannot run it in place — that is by design, not a defect to paper over.
@@ -47,7 +47,7 @@ process groups.
 
 ---
 
-PROJECT: Huou07 Playground (H07P)
+PROJECT: Turtle Shell (TS)
 
 TASK:
 Comprehensive architecture hardening, security remediation,
@@ -67,7 +67,7 @@ Host:
 Dell OptiPlex Debian Linux server.
 
 Production:
-Huou07 Playground is already installed and actively used.
+Turtle Shell is already installed and actively used.
 
 CRITICAL OBJECTIVE:
 
@@ -78,7 +78,7 @@ All development, builds, integration tests, security tests,
 benchmarks, installation tests and acceptance testing MUST
 happen in an isolated, disposable Debian virtual machine.
 
-Do not modify the production Playground installation.
+Do not modify the production Turtle Shell installation.
 
 After local VM acceptance passes:
 
@@ -108,7 +108,7 @@ PRODUCTION MUST REMAIN UNCHANGED.
 
 Never:
 
-- Stop or restart production Playground services.
+- Stop or restart production Turtle Shell services.
 - Restart production DSH, OpenCode or Codex.
 - Modify production LiteLLM or OmniRoute.
 - Modify production ACLs.
@@ -166,7 +166,7 @@ Do not add unsafe Rust to bypass compiler errors.
 Do not suppress tests, warnings or CI failures.
 Do not weaken security checks to make tests pass.
 
-Use the existing H07P AGENTS.md, skills and development
+Use the existing Turtle Shell AGENTS.md, skills and development
 contracts where they do not conflict with these requirements.
 
 ============================================================
@@ -267,7 +267,7 @@ Use a pinned Debian image and verify its origin/checksum.
 
 Suggested VM identity:
 
-h07p-lab
+ts-lab
 
 Use a dedicated qcow2 disk.
 
@@ -276,10 +276,10 @@ Do not reuse any production VM, container, image or volume.
 Do not mount:
 
 /home/huou07
-/opt/huou07-playground
-/var/lib/huou07-playground
-/var/lib/h07p-control
-/var/lib/h07p-private
+/opt/turtle-shell
+/var/lib/turtle-shell
+/var/lib/ts-control
+/var/lib/ts-private
 /run/docker.sock
 /run/podman/podman.sock
 
@@ -348,7 +348,7 @@ Build the existing v0.3.7 source inside the VM.
 
 Run all currently supported tests.
 
-Create synthetic H07P installations.
+Create synthetic Turtle Shell installations.
 
 Use at least two owner identities:
 
@@ -521,7 +521,7 @@ Investigate separation between:
 - Harness authentication.
 - Provider credentials.
 - Credential broker or API gateway.
-- Privileged H07P services.
+- Privileged Turtle Shell services.
 
 Prefer separation through existing operating-system
 identities, services and supported provider interfaces.
@@ -956,7 +956,7 @@ Fix the hardcoded ACL snapshot dependency.
 
 Known historical path:
 
-/var/backups/h07p-harness-workers/20261015-220803/acl.restore
+/var/backups/ts-harness-workers/20261015-220803/acl.restore
 
 Replace it with a validated, versioned snapshot registry
 or another auditable recovery mechanism.
@@ -1298,7 +1298,7 @@ No real host data or services are involved.
 16. FRONTEND AND UX ACCEPTANCE
 ============================================================
 
-Preserve the current H07P visual design.
+Preserve the current Turtle Shell visual design.
 
 Do not introduce unnecessary frontend frameworks.
 
@@ -1650,6 +1650,6 @@ Do not stop merely because the task is long.
 
 Preserve checkpoints and resume from verified state.
 
-Never modify the production Playground installation.
+Never modify the production Turtle Shell installation.
 
 Start now.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wait for local playground app health without invoking any model."""
+"""Wait for local Turtle Shell app health without invoking any model."""
 
 from __future__ import annotations
 

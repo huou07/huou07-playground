@@ -1,6 +1,6 @@
 import http from 'node:http';
 
-const port = Number(process.env.HUOU07_E2E_APP_PORT);
+const port = Number(process.env.TS_E2E_APP_PORT);
 const server = http.createServer((request, response) => {
   if (request.url === '/favicon.svg') {
     response.writeHead(200, { 'content-type': 'image/svg+xml' });

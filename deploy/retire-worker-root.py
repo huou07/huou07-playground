@@ -44,7 +44,7 @@ RETIRE = [
     '/usr/local/libexec/huou07-dsh', '/usr/local/libexec/huou07-opencode',
     '/usr/local/libexec/huou07-litellm', '/usr/local/libexec/huou07-omniroute',
     '/var/lib/huou07-dsh', '/var/lib/huou07-opencode', '/var/lib/huou07-litellm', '/var/lib/huou07-omniroute',
-    '/etc/huou07-playground/opencode-web.env',
+    '/etc/turtle-shell/opencode-web.env',
 ]
 RETIRE += ['/etc/systemd/system/' + u for u in UNITS if u.startswith('huou07-')]
 
@@ -90,8 +90,8 @@ def quiesce():
     # Save system configuration before changing the running services.
     paths = [str(p).lstrip('/') for p in [Path('/etc/agent-workbench'),
              Path('/etc/tmpfiles.d/huou07-dsh-link.conf'),
-             Path('/etc/huou07-playground/opencode-proxy.env'),
-             Path('/etc/systemd/system/huou07-playground.service')]
+             Path('/etc/turtle-shell/opencode-proxy.env'),
+             Path('/etc/systemd/system/turtle-shell.service')]
              if p.exists()]
     paths += [str(p).lstrip('/') for p in Path('/etc/systemd/system').glob('*agent-workbench*')]
     paths += [str(p).lstrip('/') for p in Path('/etc/systemd/system').glob('dsh-acp*')]
@@ -229,27 +229,27 @@ def resume_quiesce():
 
 def connect():
     assert marker('quiesced').exists()
-    assert (HOME / '.local/share/huou07-playground/readiness.json').is_file()
-    source = HOME / '.config/huou07-playground/opencode-web.env'
+    assert (HOME / '.local/share/turtle-shell/readiness.json').is_file()
+    source = HOME / '.config/turtle-shell/opencode-web.env'
     assert source.is_file() and not source.is_symlink() and source.stat().st_uid == 1000
     values = dict(line.split('=', 1) for line in source.read_text().splitlines() if '=' in line)
     user, password = values['OPENCODE_SERVER_USERNAME'], values['OPENCODE_SERVER_PASSWORD']
     assert re.fullmatch(r'[A-Za-z0-9_-]+', user) and re.fullmatch(r'[A-Za-z0-9_-]{32,}', password)
-    target = Path('/etc/huou07-playground/opencode-proxy.env')
+    target = Path('/etc/turtle-shell/opencode-proxy.env')
     assert not target.is_symlink()
     target.write_text(f'OPENCODE_PUBLIC_USERNAME={user}\nOPENCODE_PUBLIC_PASSWORD={password}\n'
                       f'OPENCODE_BACKEND_USERNAME={user}\nOPENCODE_BACKEND_PASSWORD={password}\n')
     target.chmod(0o600)
     # A browser that already has its DSH cookie must reach DSH's page rather
     # than repeatedly entering the LAN token -> cookie -> / redirect loop.
-    app = Path('/opt/huou07-playground/current/web/app.py')
+    app = Path('/opt/turtle-shell/current/web/app.py')
     source_text = app.read_text()
     candidate = dashboard_candidate(source_text)
     shutil.copy2(app, BACKUP / 'dashboard-app.before.py')
     app.write_text(candidate)
-    run('systemctl', 'restart', 'huou07-playground.service')
+    run('systemctl', 'restart', 'turtle-shell.service')
     marker('connected').write_text('{"dashboard_restarted": true}\n')
-    print('Playground authentication connected to the fresh owner OpenCode backend; VPN routes retained.')
+    print('Turtle Shell authentication connected to the fresh owner OpenCode backend; VPN routes retained.')
 
 def retire():
     assert marker('connected').exists()
@@ -268,7 +268,7 @@ def retire():
             record = pwd.getpwnam(account)
         except KeyError:
             continue
-        assert record.pw_uid != 1000 and record.pw_name != 'huou07-playground'
+        assert record.pw_uid != 1000 and record.pw_name != 'turtle-shell'
         subprocess.run(['loginctl', 'disable-linger', account], check=False)
         run('userdel', account)
     for group in ['agent-skills', 'huou07-opencode-workspaces']:

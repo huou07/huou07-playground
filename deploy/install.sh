@@ -1,15 +1,15 @@
 #!/bin/sh
 set -eu
 
-ROOT=/opt/huou07-playground
-SERVICE=huou07-playground.service
-POWER_SERVICE=huou07-playground-power.service
-POWER_TIMER=huou07-playground-power.timer
-GPU_SERVICE=huou07-playground-gpu.service
-GPU_TIMER=huou07-playground-gpu.timer
-ACCOUNT=huou07-playground
-CONFIG_DIR=/etc/huou07-playground
-STATE_DIR=/var/lib/huou07-playground
+ROOT=/opt/turtle-shell
+SERVICE=turtle-shell.service
+POWER_SERVICE=turtle-shell-power.service
+POWER_TIMER=turtle-shell-power.timer
+GPU_SERVICE=turtle-shell-gpu.service
+GPU_TIMER=turtle-shell-gpu.timer
+ACCOUNT=turtle-shell
+CONFIG_DIR=/etc/turtle-shell
+STATE_DIR=/var/lib/turtle-shell
 LEGACY_APPS_FILE=$CONFIG_DIR/apps.json
 APPS_FILE=$STATE_DIR/apps.json
 SOURCE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -21,14 +21,14 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 if [ ! -f "$SOURCE/web/app.py" ] || [ ! -f "$SOURCE/deploy/private-services.json" ] || [ ! -f "$SOURCE/deploy/private_firewall.py" ] || [ ! -f "$SOURCE/deploy/systemd/$SERVICE" ] || [ ! -f "$SOURCE/deploy/power.py" ] || [ ! -f "$SOURCE/deploy/systemd/$POWER_SERVICE" ] || [ ! -f "$SOURCE/deploy/systemd/$POWER_TIMER" ] || [ ! -f "$SOURCE/deploy/gpu.py" ] || [ ! -f "$SOURCE/deploy/systemd/$GPU_SERVICE" ] || [ ! -f "$SOURCE/deploy/systemd/$GPU_TIMER" ]; then
-  echo "Run the installer from a complete huou07-playground checkout." >&2
+  echo "Run the installer from a complete turtle-shell checkout." >&2
   exit 1
 fi
-if [ -e "/etc/systemd/system/$SERVICE" ] && ! grep -Fq 'ExecStart=/usr/bin/python3 /opt/huou07-playground/current/web/app.py' "/etc/systemd/system/$SERVICE"; then
+if [ -e "/etc/systemd/system/$SERVICE" ] && ! grep -Fq 'ExecStart=/usr/bin/python3 /opt/turtle-shell/current/web/app.py' "/etc/systemd/system/$SERVICE"; then
   echo "An unrelated $SERVICE unit already exists; refusing to replace it." >&2
   exit 1
 fi
-if [ -e "/etc/systemd/system/$POWER_SERVICE" ] && ! grep -Fq 'ExecStart=/usr/bin/python3 /opt/huou07-playground/current/deploy/power.py' "/etc/systemd/system/$POWER_SERVICE"; then
+if [ -e "/etc/systemd/system/$POWER_SERVICE" ] && ! grep -Fq 'ExecStart=/usr/bin/python3 /opt/turtle-shell/current/deploy/power.py' "/etc/systemd/system/$POWER_SERVICE"; then
   echo "An unrelated $POWER_SERVICE unit already exists; refusing to replace it." >&2
   exit 1
 fi
@@ -36,7 +36,7 @@ if [ -e "/etc/systemd/system/$POWER_TIMER" ] && ! grep -Fq "Unit=$POWER_SERVICE"
   echo "An unrelated $POWER_TIMER unit already exists; refusing to replace it." >&2
   exit 1
 fi
-if [ -e "/etc/systemd/system/$GPU_SERVICE" ] && ! grep -Fq 'ExecStart=/usr/bin/python3 /opt/huou07-playground/current/deploy/gpu.py' "/etc/systemd/system/$GPU_SERVICE"; then
+if [ -e "/etc/systemd/system/$GPU_SERVICE" ] && ! grep -Fq 'ExecStart=/usr/bin/python3 /opt/turtle-shell/current/deploy/gpu.py' "/etc/systemd/system/$GPU_SERVICE"; then
   echo "An unrelated $GPU_SERVICE unit already exists; refusing to replace it." >&2
   exit 1
 fi

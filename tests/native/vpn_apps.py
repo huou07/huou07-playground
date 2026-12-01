@@ -25,13 +25,13 @@ def main():
     subprocess.run(['ip', 'link', 'add', 'wg0', 'type', 'dummy'], check=True)
     subprocess.run(['ip', 'address', 'add', '10.8.0.1/32', 'dev', 'wg0'], check=True)
     subprocess.run(['ip', 'link', 'set', 'wg0', 'up'], check=True)
-    with tempfile.TemporaryDirectory(prefix='h07p-relay-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='ts-relay-') as temporary:
         root = Path(temporary)
         (root/'control').mkdir(mode=0o700)
         control = str(root/'admin.sock')
         env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', LANG='C.UTF-8',
-                   H07P_CONTROL_DIR=str(root/'control'), H07P_HELPER_SOCKET=control,
-                   H07P_PRIVATE_SERVICES=str(root/'empty.json'),
+                   TS_CONTROL_DIR=str(root/'control'), TS_HELPER_SOCKET=control,
+                   TS_PRIVATE_SERVICES=str(root/'empty.json'),
                    OPENCODE_PUBLIC_USERNAME='fixture-web',OPENCODE_PUBLIC_PASSWORD='synthetic-old-web-password',
                    OPENCODE_BACKEND_USERNAME='fixture-native',OPENCODE_BACKEND_PASSWORD='synthetic-native-password')
         (root/'empty.json').write_text('{"services":[]}')
@@ -96,7 +96,7 @@ def main():
             else:raise AssertionError('changed login must survive helper restart')
             # Absent original credentials must not create an authentication layer.
             empty=root/'noauth';empty.mkdir(mode=0o700)
-            noauth=dict(env,H07P_CONTROL_DIR=str(empty),H07P_HELPER_SOCKET=str(root/'noauth.sock'),H07P_RELAYS='false')
+            noauth=dict(env,TS_CONTROL_DIR=str(empty),TS_HELPER_SOCKET=str(root/'noauth.sock'),TS_RELAYS='false')
             for key in tuple(noauth):
                 if key.startswith('OPENCODE_'):del noauth[key]
             noauth_helper=subprocess.Popen([binary,'helper'],env=noauth,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)

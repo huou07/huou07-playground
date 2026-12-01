@@ -2,22 +2,22 @@
 
 ## One arrangement: single-user
 
-H07P runs in exactly one arrangement on this host: **single-user**. Every harness
+Turtle Shell runs in exactly one arrangement on this host: **single-user**. Every harness
 (the DSH, Codex and OpenCode coding agents), the dashboard and the control helper
 all run as the owner account (`huou07`, uid 1000). There are no worker accounts,
 no ACL policy layer, no per-harness UID boundary and no broker approval queue.
 
 The managed-worker arrangement that earlier revisions of this document described
-(Landlock confinement, `setfacl` policy, `h07p-dsh.service`/`h07p-opencode.service`
+(Landlock confinement, `setfacl` policy, `ts-dsh.service`/`ts-opencode.service`
 worker units, typed peer-checked IPC, approval-gated broker operations) was
 deliberately removed by the owner. Its code is gone: `crates/server/src/broker.rs`,
-`crates/server/src/worker_setup.rs`, the `h07p-server request|redeem` CLI, the
+`crates/server/src/worker_setup.rs`, the `ts-server request|redeem` CLI, the
 `/api/setup/workers` endpoints and the ACL half of `crates/server/src/sandbox.rs`
 no longer exist. Do not reintroduce worker-isolation claims in docs, UI copy or
 acceptance tests without also reintroducing the enforcement code.
 
-What still exists is the **harness launcher**: `h07p-server worker dsh --web` and
-`h07p-server worker opencode --web` (see `crates/server/src/sandbox.rs`) start the
+What still exists is the **harness launcher**: `ts-server worker dsh --web` and
+`ts-server worker opencode --web` (see `crates/server/src/sandbox.rs`) start the
 agent processes with a cleared environment, owner identity, and, for `--web`,
 stdout/stderr piped through the redacting stream in `crates/server/src/redact.rs`.
 
@@ -27,10 +27,10 @@ Guaranteed by the control plane:
 
 - Only the owner can authenticate to the dashboard, and only through PAM
   (`crates/server/src/helper.rs` `authenticate()`); the app stores no password.
-- Private APIs require a live session row plus a matching `X-H07P-CSRF` header and
+- Private APIs require a live session row plus a matching `X-TS-CSRF` header and
   an accepted Origin (`crates/server/src/api.rs` `gate()`, `origin_ok()`).
-- Sessions are 32 random bytes, stored only as SHA-256, cookie `h07p_owner` with
-  `HttpOnly; SameSite=Strict; Path=/` and `Secure` when `H07P_HTTPS=true`.
+- Sessions are 32 random bytes, stored only as SHA-256, cookie `ts_owner` with
+  `HttpOnly; SameSite=Strict; Path=/` and `Secure` when `TS_HTTPS=true`.
 - File downloads and previews use single-use, identity-bound tickets with a TTL;
   the general owner credential is not placed in a URL.
 - Path resolution is descriptor-relative with `O_NOFOLLOW` and rejects `..`
@@ -41,7 +41,7 @@ Guaranteed by the control plane:
 **Not** guaranteed, by design:
 
 - A harness process running as `huou07` can read every file `huou07` can read,
-  including `~/.config/huou07-playground/*.env`, `~/.config/litellm/*`,
+  including `~/.config/turtle-shell/*.env`, `~/.config/litellm/*`,
   `~/.config/omniroute/omniroute.env` and the owner NAS.
 - A harness can copy those bytes anywhere it can write. Revocation cannot erase
   copies already made; do not promise retroactive confidentiality.
@@ -64,7 +64,7 @@ Even though policy editing is gone, the helper keeps a compiled registry of
 locations it always treats as sensitive (`crates/server/src/sensitive.rs`,
 `immutable_roots()`/`private_roots()`/`readonly_roots()` in `helper.rs`). Guard and
 Auto Detect use it so detection cannot be talked out of protecting
-`/etc/huou07-playground`, `/var/lib/h07p-control`, the owner NAS and known
+`/etc/turtle-shell`, `/var/lib/ts-control`, the owner NAS and known
 credential file names. It is a detection input, not an enforcement mechanism.
 
 ## Auto Detect
@@ -107,7 +107,7 @@ same day. Terminating TLS required every client device to trust a private CA
 before the browser would stop warning, and the alternative — plain HTTP — was
 already encrypted by WireGuard. The cost of the terminator was a trust-store
 dependency on each of the owner's devices, not a meaningful security gain
-against anyone who cannot already read the tunnel. `H07P_HTTPS` therefore stays
+against anyone who cannot already read the tunnel. `TS_HTTPS` therefore stays
 unset, and the session cookie travels without `Secure`.
 
 The residual risk is explicit: a party that can read decrypted traffic inside

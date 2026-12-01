@@ -2,16 +2,16 @@
 # One bounded synthetic systemd unit. Never starts/stops the owner's native services.
 set -eu
 [ "$(id -u)" = 0 ] || { echo 'Run this synthetic systemd test as root.' >&2; exit 1; }
-binary=$(realpath "${1:-target/release/h07p-server}")
-fixture=$(mktemp -d /tmp/h07p-cgroup-fixture.XXXXXX)
-unit="h07p-worker-fixture-$(date +%s%N)-$$.service"
+binary=$(realpath "${1:-target/release/ts-server}")
+fixture=$(mktemp -d /tmp/ts-cgroup-fixture.XXXXXX)
+unit="ts-worker-fixture-$(date +%s%N)-$$.service"
 cleanup() {
     systemctl stop "$unit" >/dev/null 2>&1 || true
     systemctl reset-failed "$unit" >/dev/null 2>&1 || true
     rm -rf "$fixture"
 }
 trap cleanup EXIT HUP INT TERM
-mkdir -p "$fixture/usr" "$fixture/proc" "$fixture/dev" "$fixture/etc" "$fixture/tmp" "$fixture/var/lib/h07p-control" "$fixture/home/huou07/Projects" "$fixture/home/huou07/.local/bin" "$fixture/home/huou07/.dsh"
+mkdir -p "$fixture/usr" "$fixture/proc" "$fixture/dev" "$fixture/etc" "$fixture/tmp" "$fixture/var/lib/ts-control" "$fixture/home/huou07/Projects" "$fixture/home/huou07/.local/bin" "$fixture/home/huou07/.dsh"
 chmod 0755 "$fixture" "$fixture/home" "$fixture/home/huou07"
 chmod 1777 "$fixture/tmp"
 for directory in bin sbin lib lib64; do
@@ -21,10 +21,10 @@ done
 printf 'root:x:0:0:root:/root:/bin/sh\ndsh-worker:x:65001:65001:fixture:/home/huou07:/bin/sh\n' > "$fixture/etc/passwd"
 printf 'root:x:0:\ndsh-worker:x:65001:\n' > "$fixture/etc/group"
 printf 'passwd: files\ngroup: files\n' > "$fixture/etc/nsswitch.conf"
-printf '{"preset":"none","workspace":"/home/huou07/Projects","rules":[]}\n' > "$fixture/var/lib/h07p-control/policy.json"
+printf '{"preset":"none","workspace":"/home/huou07/Projects","rules":[]}\n' > "$fixture/var/lib/ts-control/policy.json"
 chown 65001:65001 "$fixture/home/huou07/Projects" "$fixture/home/huou07/.dsh"
 chmod 0700 "$fixture/home/huou07/.dsh"
-cp "$binary" "$fixture/h07p-server"
+cp "$binary" "$fixture/ts-server"
 cat > "$fixture/home/huou07/.local/bin/dsh" <<'PY'
 #!/usr/bin/python3
 import json
@@ -47,7 +47,7 @@ systemd-run --quiet --collect --service-type=exec --unit="$unit" \
     --property=PrivateTmp=yes --property=ProtectKernelTunables=yes --property=ProtectKernelModules=yes \
     --property=Group=root --property=LimitCORE=0 --property=AmbientCapabilities= \
     '--property=CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH' \
-    /h07p-server worker dsh fixture
+    /ts-server worker dsh fixture
 attempt=0
 while [ ! -s "$fixture/home/huou07/Projects/identity.json" ]; do
     attempt=$((attempt + 1))

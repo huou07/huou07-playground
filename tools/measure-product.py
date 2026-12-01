@@ -62,12 +62,12 @@ def fixture_session(fixture):
     with sqlite3.connect(fixture / 'state/owner.db') as db:
         db.execute('CREATE TABLE sessions(token TEXT PRIMARY KEY,username TEXT,csrf TEXT,expires INTEGER)')
         db.execute('INSERT INTO sessions VALUES(?,?,?,?)', (hashlib.sha256(token.encode()).hexdigest(), 'synthetic-owner', csrf, int(time.time()) + 600))
-    return {'Cookie': 'h07p_owner=' + token, 'X-H07P-CSRF': csrf}
+    return {'Cookie': 'ts_owner=' + token, 'X-TS-CSRF': csrf}
 
 
 def run(command, base, endpoints, idle, count, fixture, wall_deadline, interval):
     environment = dict(os.environ)
-    environment.update(HOST='127.0.0.1', PORT=str(urllib.parse.urlsplit(base).port), H07P_STATE_DIR=str(fixture / 'state'), H07P_CONTROL_DIR=str(fixture / 'control'), H07P_HELPER_SOCKET=str(fixture / 'helper.sock'), H07P_NAS_DIR=str(fixture / 'nas'), APPS_FILE=str(fixture / 'apps.json'))
+    environment.update(HOST='127.0.0.1', PORT=str(urllib.parse.urlsplit(base).port), TS_STATE_DIR=str(fixture / 'state'), TS_CONTROL_DIR=str(fixture / 'control'), TS_HELPER_SOCKET=str(fixture / 'helper.sock'), TS_NAS_DIR=str(fixture / 'nas'), APPS_FILE=str(fixture / 'apps.json'))
     headers = fixture_session(fixture)
     process = subprocess.Popen(command, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     try:
@@ -166,7 +166,7 @@ def main():
     if args.python_reference:
         report['python_source_sha256'] = hashlib.sha256(args.python_reference.read_bytes()).hexdigest()
     wall_deadline = time.monotonic() + 300
-    with tempfile.TemporaryDirectory(prefix='h07p-measure-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='ts-measure-') as temporary:
         for repeat in range(args.repeats):
             # Alternate order to reduce systematic warmup/order bias.
             labels = ['python', 'rust'] if repeat % 2 == 0 else ['rust', 'python']
@@ -192,7 +192,7 @@ if __name__ == '__main__':
         from http.server import HTTPServer
         source = Path(sys.argv[2])
         sys.path.insert(0, str(source.parent))
-        spec = importlib.util.spec_from_file_location('h07p_reference', source)
+        spec = importlib.util.spec_from_file_location('ts_reference', source)
         reference = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(reference)
         HTTPServer(('127.0.0.1', int(os.environ['PORT'])), reference.Handler).serve_forever()

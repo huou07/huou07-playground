@@ -1,6 +1,6 @@
-# H07P Credential Guard — Technical Specification v1.0
+# Turtle Shell Credential Guard — Technical Specification v1.0
 
-**Project:** Huou07 Playground (H07P)
+**Project:** Turtle Shell (TS)
 **Target:** Debian Linux, x86_64
 **Core language:** Rust
 **Status:** DESIGN / NOT IMPLEMENTED
@@ -16,7 +16,7 @@ Hệ thống phải:
 1. Ngăn agent đọc credentials nằm ngoài phạm vi được cấp quyền, trước khi dữ liệu bị đọc.
 2. Giám sát file mới, file thay đổi, log và các khu vực có nguy cơ rò rỉ credentials.
 3. Phát hiện, phân loại, cách ly và cảnh báo mà không lưu nội dung secret.
-4. Tích hợp với hệ thống ACL và GUI bảo mật đang có trong Playground.
+4. Tích hợp với hệ thống ACL và GUI bảo mật đang có trong Turtle Shell.
 5. Không làm mất khả năng hoạt động bình thường của DSH, OpenCode CLI/ACP, Codex CLI/ACP, LiteLLM và OmniRoute.
 6. Hoạt động liên tục với mức tiêu thụ CPU/RAM thấp.
 7. Cho phép tắt riêng scanner mà không làm mất các chính sách chặn bắt buộc.
@@ -28,7 +28,7 @@ Hệ thống phải:
 - Tự viết kernel module.
 - Tự viết eBPF LSM hoặc thay thế AppArmor.
 - Giải mã credentials của các harness.
-- Đọc hoặc sao chép API key thật vào Playground.
+- Đọc hoặc sao chép API key thật vào Turtle Shell.
 - Tự động revoke API key trên các nhà cung cấp.
 - Tự ý thay đổi kiến trúc ACP, provider routing hoặc đăng nhập của các harness.
 
@@ -40,14 +40,14 @@ Chưa viết cơ chế chặn hoặc sửa systemd trước khi hoàn thành aud
 
 ### 2.1. Kiểm tra repository
 
-Repository tham chiếu: `/home/huou07/Projects/H07P`.
+Repository tham chiếu: `/home/huou07/Projects/TurtleShell`.
 
 Theo thông tin dự án gần đây:
 
 - Backend Python `web/app.py` đang là bản tham chiếu đầy đủ chức năng.
 - Rust backend nằm tại `crates/server`, sử dụng Axum/Tokio và đang trong quá trình migration.
 - Frontend hiện có tại `web/static`, dùng HTML/CSS/JS thuần.
-- Playground đã có các chức năng quản lý users, permissions và ACL.
+- Turtle Shell đã có các chức năng quản lý users, permissions và ACL.
 
 Phải xác minh lại HEAD, đường dẫn và code thực tế. Không được mặc định rằng chức năng scanner hoặc API bảo mật có sẵn dưới một tên cụ thể.
 
@@ -60,7 +60,7 @@ Thu thập metadata, không đọc giá trị credentials:
 | Nhóm | Nội dung phải kiểm tra |
 |---|---|
 | Identity | UID, GID, supplementary groups, quyền sudo |
-| Processes | UID thực của DSH, OpenCode, Codex, Playground |
+| Processes | UID thực của DSH, OpenCode, Codex, Turtle Shell |
 | Filesystem | POSIX ACL, default ACL, mount options, symlink |
 | Authentication | Đường dẫn chứa credential, owner, mode, khả năng đọc |
 | Process security | Yama ptrace, capabilities, NoNewPrivileges, namespaces |
@@ -188,7 +188,7 @@ Không chạy toàn bộ scanner với root.
 
 - `credential-guard`: daemon riêng với quyền tối thiểu, đọc được những thư mục monitoring đã cấp rõ ràng.
 - `credential-guard-policy`: helper đặc quyền rất nhỏ, chỉ xử lý những thao tác ACL/chính sách đã được phê duyệt.
-- `huou07-playground`: control plane và giao diện owner.
+- `turtle-shell`: control plane và giao diện owner.
 - `agents-worker`: không được truy cập socket điều khiển hoặc dữ liệu riêng của guard.
 
 Policy helper phải kiểm tra peer identity, đường dẫn, inode và phạm vi được cấp. Không chấp nhận shell command tự do, tham số tùy ý cho `sudo`, hoặc đường dẫn nằm ngoài allowlist.
@@ -199,7 +199,7 @@ Giao tiếp nội bộ sử dụng Unix domain socket với kiểm tra `SO_PEERC
 
 Không tạo thêm một ACL engine độc lập.
 
-Credential Guard phải sử dụng chung policy store, quy tắc ownership, transaction lock và cơ chế rollback của Playground nếu đã tồn tại.
+Credential Guard phải sử dụng chung policy store, quy tắc ownership, transaction lock và cơ chế rollback của Turtle Shell nếu đã tồn tại.
 
 Thứ tự ưu tiên:
 
@@ -227,7 +227,7 @@ Có thể bao gồm:
 - LiteLLM master key, salt key, database credentials.
 - OmniRoute authentication material.
 - SSH private keys.
-- Secret stores của Playground.
+- Secret stores của Turtle Shell.
 
 Không dùng regex đường dẫn chung chung để tự động khóa toàn bộ `.config` hoặc toàn bộ HOME.
 
@@ -378,7 +378,7 @@ Mặc định:
 
 Các quy tắc tự động phải idempotent và có cooldown để tránh vòng lặp cảnh báo.
 
-## 8. Tích hợp GUI Playground
+## 8. Tích hợp GUI Turtle Shell
 
 Không viết lại frontend bằng framework mới.
 
@@ -542,7 +542,7 @@ Kiểm thử việc dừng scanner trong khi:
 - Log đang ghi.
 - ACL transaction đang chạy.
 - Event queue đang đầy.
-- Playground backend restart.
+- Turtle Shell backend restart.
 - DSH/OpenCode/Codex ACP đang làm việc.
 
 Khi scanner crash, mandatory DENY phải tiếp tục hoạt động. Tình trạng detection phải hiển thị `DEGRADED` hoặc `OFFLINE`, không giả báo hệ thống đang bảo vệ đầy đủ.
@@ -578,7 +578,7 @@ Các bài acceptance bắt buộc:
 - Cancellation và session lifecycle.
 - Không lộ authentication files.
 
-**Playground**
+**Turtle Shell**
 
 - Security GUI cũ hoạt động.
 - ACL deny/allow cũ giữ nguyên.
@@ -599,7 +599,7 @@ Không sửa authentication, provider, ACP transport hoặc quyền workspace ch
 
 ## 12. CI và validation
 
-Giữ nguyên quy tắc của H07P: **Debian production không phải máy chạy stress test hoặc destructive test.**
+Giữ nguyên quy tắc của Turtle Shell: **Debian production không phải máy chạy stress test hoặc destructive test.**
 
 Toàn bộ build, integration, security simulation và benchmark phải chạy trên môi trường GitHub runner hoặc VM dùng một lần, với kernel/capabilities đủ phù hợp cho chức năng được thử nghiệm.
 
@@ -684,7 +684,7 @@ Phải công khai những giới hạn chưa thể khắc phục, đặc biệt 
 
 **Phase 3 — Response:** Policy helper, quarantine có điều kiện, notification.
 
-**Phase 4 — Playground integration:** API adapter và GUI.
+**Phase 4 — Turtle Shell integration:** API adapter và GUI.
 
 **Phase 5 — Acceptance:** Security adversarial tests, performance A/B, harness regression.
 
@@ -707,7 +707,7 @@ Credential Guard chỉ được chấp nhận khi:
 - Toàn bộ Rust/Python/frontend CI đạt.
 - Có kết quả benchmark p50/p95/p99 và so sánh baseline.
 - Rollback được thử nghiệm trên môi trường dùng một lần.
-- Chủ máy có thể điều khiển chính sách qua Playground mà agent không nhận được quyền quản trị tương đương.
+- Chủ máy có thể điều khiển chính sách qua Turtle Shell mà agent không nhận được quyền quản trị tương đương.
 - Không có thay đổi không cần thiết tới các service khác.
 
 **Quy tắc cuối cùng:** Không đánh đổi tính bảo mật để đạt benchmark đẹp, và không đánh đổi chức năng thực tế của các harness chỉ để đạt một checklist bảo mật mang tính hình thức. Mọi giới hạn còn lại phải được báo cáo chính xác.

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "project": "H07P",
+  "project": "Turtle Shell",
   "product_type": "linux-web-control-panel",
   "supported_platforms": ["linux-x64"],
   "required_gates": ["source-integrity", "admission"],

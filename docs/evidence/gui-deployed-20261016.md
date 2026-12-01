@@ -1,4 +1,4 @@
-# H07P 0.3.0 — Dell GUI deployment evidence
+# Turtle Shell 0.3.0 — Dell GUI deployment evidence
 
 This amendment was implemented solo under the owner's authorization to build,
 test and deploy on Dell Debian. Human Android acceptance remains unverified.
@@ -19,7 +19,7 @@ test and deploy on Dell Debian. Human Android acceptance remains unverified.
 Guided update actually upgraded 0.2.2 to 0.3.0. Its APT plan removed no packages
 and installed no unrelated dependency upgrades. Lintian was subsequently installed
 as a validation tool. Doctor reports 0.3.0, clean package database and all four
-services active. `current` resolves to `/opt/huou07-playground/releases/0.3.0`.
+services active. `current` resolves to `/opt/turtle-shell/releases/0.3.0`.
 The Mac and Dell project checkouts were synchronized to the runtime source;
 subsequent evidence-only commits do not alter the deployed binary.
 

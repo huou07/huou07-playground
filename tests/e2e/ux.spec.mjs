@@ -48,7 +48,7 @@ test('slow collectors cannot overlap when refresh triggers arrive together', asy
   await expect.poll(() => active.get('/api/vpn') === 1).toBe(true);
   await page.evaluate(() => {
     for (let i = 0; i < 4; i++) {
-      window.dispatchEvent(new CustomEvent('h07p-owner-session', { detail: true }));
+      window.dispatchEvent(new CustomEvent('ts-owner-session', { detail: true }));
       window.dispatchEvent(new CustomEvent('metrics-refresh-change', { detail: 5000 }));
     }
   });

@@ -27,25 +27,25 @@ pub(crate) fn cache() -> PathBuf {
     env_path("XDG_CACHE_HOME").unwrap_or_else(|| home().join(".cache"))
 }
 
-/// `$XDG_DATA_HOME/huou07-playground` (override with `H07P_STATE_DIR`).
+/// `$XDG_DATA_HOME/turtle-shell` (override with `TS_STATE_DIR`).
 pub(crate) fn state() -> PathBuf {
-    env_path("H07P_STATE_DIR").unwrap_or_else(|| data().join("huou07-playground"))
+    env_path("TS_STATE_DIR").unwrap_or_else(|| data().join("turtle-shell"))
 }
 
-/// `$XDG_CONFIG_HOME/huou07-playground`.
+/// `$XDG_CONFIG_HOME/turtle-shell`.
 pub(crate) fn app_config() -> PathBuf {
-    config().join("huou07-playground")
+    config().join("turtle-shell")
 }
 
-/// `$XDG_CACHE_HOME/huou07-playground`.
+/// `$XDG_CACHE_HOME/turtle-shell`.
 pub(crate) fn app_cache() -> PathBuf {
-    cache().join("huou07-playground")
+    cache().join("turtle-shell")
 }
 
-/// `$XDG_RUNTIME_DIR/h07p` when available, else the state directory.
+/// `$XDG_RUNTIME_DIR/ts` when available, else the state directory.
 pub(crate) fn run_dir() -> PathBuf {
     env_path("XDG_RUNTIME_DIR")
-        .map(|dir| dir.join("h07p"))
+        .map(|dir| dir.join("ts"))
         .unwrap_or_else(|| state().join("run"))
 }
 
@@ -56,13 +56,13 @@ pub(crate) fn single_user() -> bool {
 
 /// Control-socket location shared by the helper and the dashboard.
 pub(crate) fn admin_socket() -> PathBuf {
-    if let Some(path) = env_path("H07P_HELPER_SOCKET") {
+    if let Some(path) = env_path("TS_HELPER_SOCKET") {
         return path;
     }
     if single_user() {
         run_dir().join("admin.sock")
     } else {
-        "/run/h07p/admin.sock".into()
+        "/run/ts/admin.sock".into()
     }
 }
 
@@ -73,11 +73,11 @@ pub(crate) fn dsh_url_file() -> PathBuf {
 
 /// Native web launcher script used by the dsh web service.
 pub(crate) fn dsh_launcher() -> PathBuf {
-    env_path("H07P_DSH_LAUNCHER")
-        .unwrap_or_else(|| home().join(".local/lib/huou07-playground/dsh-dashboard-launcher.py"))
+    env_path("TS_DSH_LAUNCHER")
+        .unwrap_or_else(|| home().join(".local/lib/turtle-shell/dsh-dashboard-launcher.py"))
 }
 
-/// Installed release root (`~/.local/lib/huou07-playground`).
+/// Installed release root (`~/.local/lib/turtle-shell`).
 pub(crate) fn install_dir() -> PathBuf {
-    env_path("H07P_INSTALL_DIR").unwrap_or_else(|| home().join(".local/lib/huou07-playground"))
+    env_path("TS_INSTALL_DIR").unwrap_or_else(|| home().join(".local/lib/turtle-shell"))
 }

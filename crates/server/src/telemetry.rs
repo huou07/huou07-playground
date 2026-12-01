@@ -236,7 +236,7 @@ pub(crate) fn listening_targets(sample: &str) -> (Vec<std::net::SocketAddr>, boo
     (targets.into_iter().collect(), partial)
 }
 fn probe_web(client: &reqwest::blocking::Client, address: std::net::SocketAddr) -> Option<Value> {
-    // Never offer the unprotected native backend behind H07P's existing auth bridge.
+    // Never offer the unprotected native backend behind TS's existing auth bridge.
     if address.port() == 4097 {
         return None;
     }
@@ -617,6 +617,119 @@ fn temperature() -> Option<f64> {
     }
     None
 }
+/// Collect the bounded fan inputs of one hwmon device.
+///
+/// Some drivers expose `fan*_label` as an error-only attribute, so an unreadable
+/// label is normal and never a reason to drop a real RPM sample.
+fn fan_entry(hw: &Path) -> Option<Value> {
+    let name = read(hw.join("name"))
+        .trim()
+        .chars()
+        .take(40)
+        .collect::<String>();
+    let mut fans = Vec::new();
+    for p in entries(hw) {
+        let file = p
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let Some(stem) = file.strip_suffix("_input") else {
+            continue;
+        };
+        if !stem.starts_with("fan") || !stem[3..].chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let Some(rpm) = num(&read(&p)) else { continue };
+        // 0 means "the driver has no reading" on many ECs; a stopped fan is
+        // reported by the kernel as 0 as well, so keep it but never invent one.
+        if rpm > 40_000 {
+            continue;
+        }
+        let label = read(hw.join(format!("{stem}_label")))
+            .trim()
+            .chars()
+            .take(40)
+            .collect::<String>();
+        let label: String = if label.is_empty() {
+            stem.to_string()
+        } else {
+            label
+        };
+        fans.push(
+            json!({"label":label,"rpm":rpm,"sensor":name.chars().take(40).collect::<String>()}),
+        );
+    }
+    fans.sort_by(|a, b| {
+        a["label"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(b["label"].as_str().unwrap_or_default())
+    });
+    if fans.is_empty() {
+        None
+    } else {
+        Some(json!({"sensor":name,"fans":fans}))
+    }
+}
+/// Fan tachometer sample. Returns `None` when the host exposes no fan input at
+/// all, which is the normal case for most VMs and many laptops.
+fn fans() -> Option<Value> {
+    fans_from(Path::new("/sys/class/hwmon"))
+}
+fn fans_from(root: &Path) -> Option<Value> {
+    let found: Vec<Value> = entries(root)
+        .iter()
+        .filter_map(|hw| fan_entry(hw))
+        .collect();
+    if found.is_empty() {
+        return None;
+    }
+    // `dell_smm` and `dell_ddv` can both expose the same physical fan. Report one
+    // reading per (label, RPM) pair and prefer a driver that names its fan, so
+    // `CPU Fan` wins over the generic `fan1` from the duplicate driver.
+    let mut seen = BTreeSet::new();
+    let mut fans: Vec<Value> = Vec::new();
+    for group in &found {
+        let sensor = group["sensor"].as_str().unwrap_or_default().to_string();
+        for fan in group["fans"].as_array().into_iter().flatten() {
+            let Some(rpm) = fan["rpm"].as_u64() else {
+                continue;
+            };
+            let label = fan["label"].as_str().unwrap_or_default().to_string();
+            let duplicate = (fan["sensor"].as_str().unwrap_or_default().to_string(), rpm);
+            if seen.contains(&duplicate) {
+                continue;
+            }
+            seen.insert(duplicate);
+            if let Some(existing) = fans.iter_mut().find(|f| f["rpm"].as_u64() == Some(rpm)) {
+                let generic =
+                    |v: &Value| v["label"].as_str().unwrap_or_default().starts_with("fan");
+                if generic(existing) && !generic(fan) {
+                    existing["label"] = json!(label);
+                    existing["sensor"] = json!(sensor);
+                }
+                continue;
+            }
+            fans.push(json!({"label":label,"rpm":rpm,"sensor":sensor}));
+        }
+    }
+    fans.sort_by(|a, b| {
+        a["label"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(b["label"].as_str().unwrap_or_default())
+    });
+    fans.truncate(16);
+    let maximum = fans.iter().filter_map(|f| f["rpm"].as_u64()).max();
+    Some(json!({
+        "available": true,
+        "fans": fans,
+        "max_rpm": maximum,
+        "count": fans.len(),
+        "measurement": "Fan tachometer",
+    }))
+}
 fn collect_metrics(api: &Api) -> Value {
     if !cfg!(target_os = "linux") {
         return json!({"supported":false,"reason":"Linux host metrics are available when deployed on Linux."});
@@ -721,7 +834,7 @@ fn collect_metrics(api: &Api) -> Value {
     }
     let kernel = read("/proc/sys/kernel/osrelease").trim().to_string();
     let os = format!("Linux-{kernel}-{}", std::env::consts::ARCH);
-    json!({"supported":true,"sampled_at":now(),"cpu":{"usage_percent":cpu_pct,"logical_cores":logical_cores(),"physical_cores":if pairs.is_empty(){None}else{Some(pairs.len())},"frequency_mhz":frequency,"temperature_c":temperature(),"model":model,"load":load},"memory":{"used":used,"total":total,"available":available,"percent":percent(used,total,0)},"storage":disk_usage(),"storage_devices":physical_devices(Path::new("/sys/block")),"swap":swap,"zram":zram,"network":{"interfaces":net.iter().map(|(n,(rx,tx))|json!({"name":n,"received_total":rx,"sent_total":tx})).collect::<Vec<_>>(),"download_bytes_per_second":rx,"upload_bytes_per_second":tx},"system":{"os":os,"kernel":kernel,"uptime_seconds":read("/proc/uptime").split_whitespace().next().and_then(|v|v.parse::<f64>().ok()).unwrap_or(0.).max(0.)},"gpu":gpu(),"power":power()})
+    json!({"supported":true,"sampled_at":now(),"cpu":{"usage_percent":cpu_pct,"logical_cores":logical_cores(),"physical_cores":if pairs.is_empty(){None}else{Some(pairs.len())},"frequency_mhz":frequency,"temperature_c":temperature(),"model":model,"load":load},"memory":{"used":used,"total":total,"available":available,"percent":percent(used,total,0)},"storage":disk_usage(),"storage_devices":physical_devices(Path::new("/sys/block")),"swap":swap,"zram":zram,"network":{"interfaces":net.iter().map(|(n,(rx,tx))|json!({"name":n,"received_total":rx,"sent_total":tx})).collect::<Vec<_>>(),"download_bytes_per_second":rx,"upload_bytes_per_second":tx},"system":{"os":os,"kernel":kernel,"uptime_seconds":read("/proc/uptime").split_whitespace().next().and_then(|v|v.parse::<f64>().ok()).unwrap_or(0.).max(0.)},"gpu":gpu(),"power":power(),"fans":fans()})
 }
 fn fresh(sample: &Value, maximum: f64) -> bool {
     sample["sampled_at"]
@@ -996,10 +1109,10 @@ fn collect_files() -> Value {
         .iter()
         .any(|r| {
             Path::new(r)
-                .join("huou07-move-files/manifest.json")
+                .join("turtle-shell-move-files/manifest.json")
                 .is_file()
         })
-        && Path::new("/usr/libexec/huou07-move-files").is_file();
+        && Path::new("/usr/libexec/turtle-shell-move-files").is_file();
     if !installed {
         return json!({"available":false,"installed":false,"move_available":moves,"reason":"Cockpit Files is not installed."});
     }
@@ -1015,7 +1128,7 @@ fn http_client(milliseconds: u64) -> Option<reqwest::blocking::Client> {
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .resolve("localhost", std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
-        .user_agent("huou07-playground/0.1")
+        .user_agent("turtle-shell/0.1")
         .build()
         .ok()
 }
@@ -1867,6 +1980,68 @@ mod tests {
         ));
         fs::create_dir(&p).unwrap();
         p
+    }
+    #[test]
+    fn fan_labels_keep_real_readings_and_survive_an_unreadable_label() {
+        // `dell_smm` exposes fan1_label as an error-only attribute (EINVAL) while
+        // fan1_input still reads; dropping the sample would hide a real fan.
+        let root = fixture();
+        let smm = root.join("hwmon1");
+        fs::create_dir(&smm).unwrap();
+        fs::write(smm.join("name"), "dell_smm\n").unwrap();
+        fs::write(smm.join("fan1_input"), "2585\n").unwrap();
+        let labeled = root.join("hwmon2");
+        fs::create_dir(&labeled).unwrap();
+        fs::write(labeled.join("name"), "dell_ddv\n").unwrap();
+        fs::write(labeled.join("fan1_input"), "2585\n").unwrap();
+        fs::write(labeled.join("fan1_label"), "CPU Fan\n").unwrap();
+        let smm = fan_entry(&smm).unwrap();
+        assert_eq!(smm["sensor"], "dell_smm");
+        assert_eq!(smm["fans"][0]["label"], "fan1");
+        assert_eq!(smm["fans"][0]["rpm"], 2585);
+        let labeled = fan_entry(&labeled).unwrap();
+        assert_eq!(labeled["fans"][0]["label"], "CPU Fan");
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn fan_entries_ignore_non_fan_attributes_and_impossible_readings() {
+        let root = fixture();
+        let hw = root.join("hwmon0");
+        fs::create_dir(&hw).unwrap();
+        fs::write(hw.join("name"), "acpi\n").unwrap();
+        fs::write(hw.join("fan1_input"), "not-a-number\n").unwrap();
+        fs::write(hw.join("pwm1"), "128\n").unwrap();
+        fs::write(hw.join("fan1_max"), "4000\n").unwrap();
+        fs::write(hw.join("temp1_input"), "45000\n").unwrap();
+        // Above any plausible tachometer value; a broken driver must not win the
+        // headline number.
+        fs::write(hw.join("fan2_input"), "99999\n").unwrap();
+        assert!(fan_entry(&hw).is_none());
+        fs::write(hw.join("fan2_input"), "900\n").unwrap();
+        let fans = fan_entry(&hw).unwrap();
+        assert_eq!(fans["fans"].as_array().unwrap().len(), 1);
+        assert_eq!(fans["fans"][0]["label"], "fan2");
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn duplicate_physical_fans_report_one_reading_and_absence_is_explicit() {
+        // One physical fan reached through two drivers must not look like two
+        // fans, and a host with no tachometer reports absence rather than 0 RPM.
+        let root = fixture();
+        for (hw, name) in [("hwmon1", "dell_smm"), ("hwmon2", "dell_ddv")] {
+            let dir = root.join(hw);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("name"), format!("{name}\n")).unwrap();
+            fs::write(dir.join("fan1_input"), "1800\n").unwrap();
+        }
+        let report = fans_from(&root).unwrap();
+        assert_eq!(report["count"], 1);
+        assert_eq!(report["max_rpm"], 1800);
+        assert_eq!(report["available"], true);
+        fs::remove_dir_all(&root).unwrap();
+        let empty = fixture();
+        assert!(fans_from(&empty).is_none());
+        fs::remove_dir_all(empty).unwrap();
     }
     #[test]
     fn launch_json_requires_exact_format_and_one_harness_name() {

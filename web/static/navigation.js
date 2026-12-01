@@ -30,7 +30,7 @@ function showRoute(route) {
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
-  document.title = `${routeTitles[route]} · huou07 playground`;
+  document.title = `${routeTitles[route]} · Turtle Shell`;
   const search = document.getElementById('search');
   if (search.value) {
     search.value = '';
@@ -38,7 +38,7 @@ function showRoute(route) {
   }
   closeNavigation();
   window.scrollTo(0, 0);
-  window.dispatchEvent(new CustomEvent('h07p-route', { detail: route }));
+  window.dispatchEvent(new CustomEvent('ts-route', { detail: route }));
 }
 
 function readRoute() {

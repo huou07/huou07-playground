@@ -9,7 +9,7 @@
 > on this host, and installing these drop-ins is pointless. See
 > [docs/SECURITY.md](../../docs/SECURITY.md) for the current single-user model.
 
-Patch set for the two (now removed) worker-owned systemd units on the H07P host,
+Patch set for the two (now removed) worker-owned systemd units on the Turtle Shell host,
 plus the host-wide ptrace scope. Prepared by an agent session for owner review;
 **not applied** — the agent principal cannot and must not edit service units.
 
@@ -127,7 +127,7 @@ The acknowledgement flag is required because restarting
 `agent-workbench-dsh@3080.service` terminates the DSH session. `apply.sh`
 verifies unit state, `LimitCORE=0`, `ptrace_scope=1` and `HTTP 302` on
 `127.0.0.1:3080`, and rolls back automatically if verification fails. Backups
-land in `/var/backups/h07p-security-hardening/`.
+land in `/var/backups/ts-security-hardening/`.
 
 Before trusting the seccomp line on the owner host, validate it in the
 disposable Debian guest: the codex-acp path uses rootless bubblewrap, and the

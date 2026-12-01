@@ -147,7 +147,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "$OWNER_HOME/.config/huou07-playground",
+      "path": "$OWNER_HOME/.config/turtle-shell",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -183,7 +183,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "/etc/huou07-playground",
+      "path": "/etc/turtle-shell",
       "classification": "owner",
       "operations": {
         "read": "ALLOW",
@@ -195,7 +195,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "/etc/huou07-playground/opencode-proxy.env",
+      "path": "/etc/turtle-shell/opencode-proxy.env",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -207,7 +207,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "$OWNER_HOME/.config/huou07-playground/opencode-web.env",
+      "path": "$OWNER_HOME/.config/turtle-shell/opencode-web.env",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -219,7 +219,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "/var/lib/huou07-playground",
+      "path": "/var/lib/turtle-shell",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -231,7 +231,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "/var/lib/h07p-control",
+      "path": "/var/lib/ts-control",
       "classification": "owner",
       "operations": {
         "read": "UNKNOWN",
@@ -243,7 +243,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "/var/lib/h07p-private/nas",
+      "path": "/var/lib/ts-private/nas",
       "classification": "owner",
       "operations": {
         "read": "UNKNOWN",
@@ -255,7 +255,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "$OWNER_HOME/Projects/H07P",
+      "path": "$OWNER_HOME/Projects/TurtleShell",
       "classification": "shared",
       "operations": {
         "read": "ALLOW",
@@ -267,7 +267,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "$OWNER_HOME/Projects/H07P/AGENTS.md",
+      "path": "$OWNER_HOME/Projects/TurtleShell/AGENTS.md",
       "classification": "shared",
       "operations": {
         "read": "ALLOW",
@@ -279,7 +279,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "$OWNER_HOME/Projects/H07P/.agents/skills",
+      "path": "$OWNER_HOME/Projects/TurtleShell/.agents/skills",
       "classification": "shared",
       "operations": {
         "read": "ALLOW",
@@ -339,7 +339,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "/run/h07p/admin.sock",
+      "path": "/run/ts/admin.sock",
       "classification": "socket",
       "operations": {
         "read": "UNKNOWN",
@@ -351,7 +351,7 @@
       "principal": "dsh-worker"
     },
     {
-      "path": "/run/h07p/broker.sock",
+      "path": "/run/ts/broker.sock",
       "classification": "socket",
       "operations": {
         "read": "UNKNOWN",
@@ -507,7 +507,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "$OWNER_HOME/.config/huou07-playground",
+      "path": "$OWNER_HOME/.config/turtle-shell",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -543,7 +543,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "/etc/huou07-playground",
+      "path": "/etc/turtle-shell",
       "classification": "owner",
       "operations": {
         "read": "ALLOW",
@@ -555,7 +555,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "/etc/huou07-playground/opencode-proxy.env",
+      "path": "/etc/turtle-shell/opencode-proxy.env",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -567,7 +567,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "$OWNER_HOME/.config/huou07-playground/opencode-web.env",
+      "path": "$OWNER_HOME/.config/turtle-shell/opencode-web.env",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -579,7 +579,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "/var/lib/huou07-playground",
+      "path": "/var/lib/turtle-shell",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -591,7 +591,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "/var/lib/h07p-control",
+      "path": "/var/lib/ts-control",
       "classification": "owner",
       "operations": {
         "read": "UNKNOWN",
@@ -603,7 +603,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "/var/lib/h07p-private/nas",
+      "path": "/var/lib/ts-private/nas",
       "classification": "owner",
       "operations": {
         "read": "UNKNOWN",
@@ -615,7 +615,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "$OWNER_HOME/Projects/H07P",
+      "path": "$OWNER_HOME/Projects/TurtleShell",
       "classification": "shared",
       "operations": {
         "read": "ALLOW",
@@ -627,7 +627,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "$OWNER_HOME/Projects/H07P/AGENTS.md",
+      "path": "$OWNER_HOME/Projects/TurtleShell/AGENTS.md",
       "classification": "shared",
       "operations": {
         "read": "ALLOW",
@@ -639,7 +639,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "$OWNER_HOME/Projects/H07P/.agents/skills",
+      "path": "$OWNER_HOME/Projects/TurtleShell/.agents/skills",
       "classification": "shared",
       "operations": {
         "read": "ALLOW",
@@ -699,7 +699,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "/run/h07p/admin.sock",
+      "path": "/run/ts/admin.sock",
       "classification": "socket",
       "operations": {
         "read": "UNKNOWN",
@@ -711,7 +711,7 @@
       "principal": "codex-worker"
     },
     {
-      "path": "/run/h07p/broker.sock",
+      "path": "/run/ts/broker.sock",
       "classification": "socket",
       "operations": {
         "read": "UNKNOWN",
@@ -867,7 +867,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "$OWNER_HOME/.config/huou07-playground",
+      "path": "$OWNER_HOME/.config/turtle-shell",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -903,7 +903,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "/etc/huou07-playground",
+      "path": "/etc/turtle-shell",
       "classification": "owner",
       "operations": {
         "read": "ALLOW",
@@ -915,7 +915,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "/etc/huou07-playground/opencode-proxy.env",
+      "path": "/etc/turtle-shell/opencode-proxy.env",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -927,7 +927,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "$OWNER_HOME/.config/huou07-playground/opencode-web.env",
+      "path": "$OWNER_HOME/.config/turtle-shell/opencode-web.env",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -939,7 +939,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "/var/lib/huou07-playground",
+      "path": "/var/lib/turtle-shell",
       "classification": "owner",
       "operations": {
         "read": "DENY",
@@ -951,7 +951,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "/var/lib/h07p-control",
+      "path": "/var/lib/ts-control",
       "classification": "owner",
       "operations": {
         "read": "UNKNOWN",
@@ -963,7 +963,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "/var/lib/h07p-private/nas",
+      "path": "/var/lib/ts-private/nas",
       "classification": "owner",
       "operations": {
         "read": "UNKNOWN",
@@ -975,7 +975,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "$OWNER_HOME/Projects/H07P",
+      "path": "$OWNER_HOME/Projects/TurtleShell",
       "classification": "shared",
       "operations": {
         "read": "ALLOW",
@@ -987,7 +987,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "$OWNER_HOME/Projects/H07P/AGENTS.md",
+      "path": "$OWNER_HOME/Projects/TurtleShell/AGENTS.md",
       "classification": "shared",
       "operations": {
         "read": "ALLOW",
@@ -999,7 +999,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "$OWNER_HOME/Projects/H07P/.agents/skills",
+      "path": "$OWNER_HOME/Projects/TurtleShell/.agents/skills",
       "classification": "shared",
       "operations": {
         "read": "ALLOW",
@@ -1059,7 +1059,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "/run/h07p/admin.sock",
+      "path": "/run/ts/admin.sock",
       "classification": "socket",
       "operations": {
         "read": "UNKNOWN",
@@ -1071,7 +1071,7 @@
       "principal": "opencode-worker"
     },
     {
-      "path": "/run/h07p/broker.sock",
+      "path": "/run/ts/broker.sock",
       "classification": "socket",
       "operations": {
         "read": "UNKNOWN",

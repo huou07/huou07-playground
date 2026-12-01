@@ -6,7 +6,7 @@
   const button = (text, action) => { const b=node('button',text);b.type='button';b.addEventListener('click',action);return b; };
   const field = (text, input) => { const label=node('label',text);label.append(input);return label; };
   async function api(op, body) {
-    const response=await window.h07pFetch('/api/security/credential-guard/'+op,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const response=await window.tsFetch('/api/security/credential-guard/'+op,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const data=await response.json();if(!response.ok)throw new Error(data.error||'Guard request failed');return data;
   }
   async function load() {
@@ -69,10 +69,10 @@
     }catch(e){if(epoch===generation)panel.replaceChildren(node('h2','Credential Guard'),node('p',e.message,'product-status product-error'),button('Retry Guard',()=>load()));}
     finally{busy=false;}
   }
-  window.addEventListener('h07p-owner-session',event=>{
+  window.addEventListener('ts-owner-session',event=>{
     signedIn=!!event.detail;generation++;
     if(!signedIn){panel.replaceChildren(node('h2','Credential Guard'),node('p','Sign in to view Guard status.','product-status'));busy=false;}
     else load();
   });
-  window.addEventListener('h07p-route',()=>load());
+  window.addEventListener('ts-route',()=>load());
 })();

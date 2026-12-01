@@ -40,7 +40,7 @@ fn cookie(headers: &HeaderMap) -> Option<&str> {
         .to_str()
         .ok()?
         .split(';')
-        .find_map(|s| s.trim().strip_prefix("h07p_owner="))
+        .find_map(|s| s.trim().strip_prefix("ts_owner="))
 }
 fn session(app: &App, headers: &HeaderMap) -> Option<(String, String)> {
     let token = cookie(headers)?;
@@ -178,7 +178,7 @@ async fn gate(State(app): State<App>, mut request: Request, next: Next) -> Respo
     if !origin_ok(request.headers())
         || request
             .headers()
-            .get("X-H07P-CSRF")
+            .get("X-TS-CSRF")
             .and_then(|h| h.to_str().ok())
             != Some(&csrf)
     {
@@ -280,8 +280,8 @@ async fn login(State(app): State<App>, headers: HeaderMap, Json(value): Json<Val
             response.headers_mut().insert(
                 header::SET_COOKIE,
                 HeaderValue::from_str(&format!(
-                    "h07p_owner={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800{}",
-                    if std::env::var("H07P_HTTPS").as_deref() == Ok("true") {
+                    "ts_owner={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800{}",
+                    if std::env::var("TS_HTTPS").as_deref() == Ok("true") {
                         "; Secure"
                     } else {
                         ""
@@ -297,7 +297,7 @@ async fn login(State(app): State<App>, headers: HeaderMap, Json(value): Json<Val
 async fn owner_session(State(app): State<App>, headers: HeaderMap) -> Json<Value> {
     Json(
         match session(&app, &headers).filter(|(_, csrf)| {
-            headers.get("X-H07P-CSRF").and_then(|h| h.to_str().ok()) == Some(csrf)
+            headers.get("X-TS-CSRF").and_then(|h| h.to_str().ok()) == Some(csrf)
         }) {
             Some((user, csrf)) => json!({"authenticated":true,"username":user,"csrf":csrf}),
             None => json!({"authenticated":false}),
@@ -313,7 +313,7 @@ async fn logout(State(app): State<App>, headers: HeaderMap) -> Response {
     let mut r = Json(json!({"ok":true})).into_response();
     r.headers_mut().insert(
         header::SET_COOKIE,
-        HeaderValue::from_static("h07p_owner=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"),
+        HeaderValue::from_static("ts_owner=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"),
     );
     r
 }
@@ -503,7 +503,7 @@ async fn download(
                     ),
                 );
             if meta["truncated"] == true {
-                r = r.header("X-H07P-Truncated", "true");
+                r = r.header("X-TS-Truncated", "true");
             }
             if partial {
                 let start = meta["start"].as_u64().unwrap_or(0);

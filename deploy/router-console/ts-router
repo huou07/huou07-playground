@@ -3,24 +3,24 @@
 #
 # The firmware rejects the first login submit of a session and only accepts the
 # second one, so a plain URL + password is not enough for repeatable access.
-# This keeps a verified session in /var/lib/h07-router/state.json and can open
+# This keeps a verified session in /var/lib/ts-router/state.json and can open
 # the console, hand over the credentials, or report what the router is doing.
 #
-#   h07-router            show address, credentials and reachability
-#   h07-router login      refresh the stored session cookies
-#   h07-router open       open the console in a browser (needs a display)
-#   h07-router nat        list the IPv4 port-forward rules
-#   h07-router wan        print the WAN table
-#   h07-router --help     this text
+#   ts-router            show address, credentials and reachability
+#   ts-router login      refresh the stored session cookies
+#   ts-router open       open the console in a browser (needs a display)
+#   ts-router nat        list the IPv4 port-forward rules
+#   ts-router wan        print the WAN table
+#   ts-router --help     this text
 set -u
-ENVF=/etc/huou07-playground/router.env
-STATE=/var/lib/h07-router/state.json
-LOGIN=/usr/local/libexec/h07-router/login.mjs
-PAGE=/usr/local/libexec/h07-router/page.mjs
+ENVF=/etc/turtle-shell/router.env
+STATE=/var/lib/ts-router/state.json
+LOGIN=/usr/local/libexec/ts-router/login.mjs
+PAGE=/usr/local/libexec/ts-router/page.mjs
 
-die() { echo "h07-router: $*" >&2; exit 1; }
+die() { echo "ts-router: $*" >&2; exit 1; }
 
-[ "$(id -u)" = 0 ] || die "run with sudo (sudo -n h07-router)" 
+[ "$(id -u)" = 0 ] || die "run with sudo (sudo -n ts-router)" 
 [ -r "$ENVF" ] || die "missing $ENVF"
 # shellcheck disable=SC1090
 . "$ENVF"
@@ -56,7 +56,7 @@ case "$cmd" in
     echo "admin pass : $ROUTER_PASS"
     echo "credentials: $ENVF (0600 root)"
     echo "session    : $(session_state)"
-    echo "note       : the firmware needs two submits; use 'h07-router login' to refresh"
+    echo "note       : the firmware needs two submits; use 'ts-router login' to refresh"
     [ "$code" = 200 ] || echo "warning: router not answering the login page" >&2
     ;;
   login)

@@ -20,10 +20,10 @@ USER_UNITS="$HOME_DIR/.config/systemd/user"
 SYSTEM_UNITS=/etc/systemd/system
 KIRI_SOCKET=/run/kiri/docker.sock
 KIRI_DOCKER=/usr/libexec/kiri/docker
-APP_CONFIG="$HOME_DIR/.config/huou07-playground"
+APP_CONFIG="$HOME_DIR/.config/turtle-shell"
 LITELLM_CONFIG="$HOME_DIR/.config/litellm"
 OMNIROUTE_CONFIG="$HOME_DIR/.config/omniroute"
-APP_DATA="$HOME_DIR/.local/share/huou07-playground"
+APP_DATA="$HOME_DIR/.local/share/turtle-shell"
 TOOLS_DIR="$APP_DATA/tools"
 READY_FILE="$APP_DATA/readiness.json"
 PORTS="3080 4097 4000 20128 20129 20132"
@@ -131,7 +131,7 @@ install_cli_packages() {
   pnpm_pkg="$TOOLS_DIR/node_modules/pnpm/package.json"
   if [ -f "$pnpm_pkg" ]; then
     actual=$(node -e 'process.stdout.write(require(process.argv[1]).version)' "$pnpm_pkg")
-    [ "$actual" = "$PNPM_VERSION" ] || fail "The playground's scoped pnpm runtime is $actual, expected $PNPM_VERSION."
+    [ "$actual" = "$PNPM_VERSION" ] || fail "The Turtle Shell's scoped pnpm runtime is $actual, expected $PNPM_VERSION."
   else
     as_owner npm install --prefix "$TOOLS_DIR" --no-audit --no-fund "pnpm@$PNPM_VERSION"
   fi

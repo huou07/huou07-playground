@@ -19,7 +19,7 @@ install -o root -g root -m 0755 "$REPO/deploy/boot-check/verify.sh" "$LIB/verify
 
 cat >/etc/systemd/system/huou07-boot-check.service <<'UNIT'
 [Unit]
-Description=Record post-boot evidence for the huou07 playground and its tunnel
+Description=Record post-boot evidence for the Turtle Shell and its tunnel
 After=network-online.target huou07-ddns.service
 Wants=network-online.target
 
@@ -32,7 +32,7 @@ UNIT
 
 cat >/etc/systemd/system/huou07-boot-check.timer <<'UNIT'
 [Unit]
-Description=Capture the playground state once, 90 s after every boot
+Description=Capture the Turtle Shell state once, 90 s after every boot
 
 [Timer]
 OnBootSec=90s

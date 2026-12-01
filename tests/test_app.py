@@ -199,6 +199,39 @@ class DashboardApiTests(unittest.TestCase):
         self.assertEqual(zram["swap_total"], 512 * 1024)
         self.assertEqual(zram["swap_used"], 128 * 1024)
 
+    def test_fan_metrics_reads_rpm_and_falls_back_to_the_sensor_stem(self):
+        with tempfile.TemporaryDirectory() as root:
+            device = Path(root) / "hwmon1"
+            device.mkdir()
+            (device / "name").write_text("dell_smm\n")
+            (device / "fan1_input").write_text("2585\n")
+            metrics = app.fan_metrics(Path(root))
+        self.assertEqual(metrics["fans"], [{"label": "fan1", "rpm": 2585, "sensor": "dell_smm"}])
+        self.assertEqual(metrics["max_rpm"], 2585)
+        self.assertEqual(metrics["count"], 1)
+
+    def test_fan_metrics_prefers_a_labeled_driver_over_a_duplicate(self):
+        with tempfile.TemporaryDirectory() as root:
+            for index, (name, label) in enumerate((("dell_smm", None), ("dell_ddv", "CPU Fan"))):
+                device = Path(root) / f"hwmon{index + 1}"
+                device.mkdir()
+                (device / "name").write_text(name + "\n")
+                (device / "fan1_input").write_text("1800\n")
+                if label:
+                    (device / "fan1_label").write_text(label + "\n")
+            metrics = app.fan_metrics(Path(root))
+        self.assertEqual(metrics["count"], 1)
+        self.assertEqual(metrics["fans"][0]["label"], "CPU Fan")
+
+    def test_fan_metrics_reports_absence_instead_of_zero_rpm(self):
+        with tempfile.TemporaryDirectory() as root:
+            device = Path(root) / "hwmon0"
+            device.mkdir()
+            (device / "name").write_text("acpi\n")
+            (device / "fan1_input").write_text("99999\n")
+            (device / "pwm1").write_text("128\n")
+            self.assertIsNone(app.fan_metrics(Path(root)))
+
     def test_nvidia_gpu_metrics_parse_utilization_vram_and_temperature(self):
         result = app.subprocess.CompletedProcess([], 0, stdout="NVIDIA GeForce RTX 4090, 38, 4096, 8192, 55\n", stderr="")
         with patch("web.app.platform.system", return_value="Linux"), patch("web.app.shutil.which", return_value="/usr/bin/nvidia-smi"), patch("web.app.subprocess.run", return_value=result) as run:
@@ -541,7 +574,7 @@ class DashboardApiTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertIn("default-src 'self'", response.headers["Content-Security-Policy"])
             html = response.read().decode()
-            self.assertIn("<title>Home · huou07 playground</title>", html)
+            self.assertIn("<title>Home · Turtle Shell</title>", html)
             self.assertIn('src="/navigation.js"', html)
             for route in ("home", "apps", "system", "services", "files", "ssh", "network", "storage", "settings"):
                 self.assertIn(f'data-view="{route}"', html)

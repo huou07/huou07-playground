@@ -52,6 +52,7 @@ test('navigation, browser preferences, and app launch work end to end', async ({
   await expect(brand).toHaveAttribute('src', '/branding.png');
   await expect.poll(() => brand.evaluate(image => image.complete && image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('.metric-card[data-metric="swap"]')).toContainText('Swap');
+  await expect(page.locator('.metric-card[data-metric="fans"]')).toContainText('Fan');
   await page.locator('#sidebar [data-route="system"]').click();
   await expect(page.locator('#page-system')).toContainText('Total active swap');
   await expect(page.locator('#page-system')).toContainText('Disk-backed swap');
@@ -128,13 +129,13 @@ test('navigation, browser preferences, and app launch work end to end', async ({
   await expect(page.locator('#refresh-interval')).toHaveValue('15000');
   await expect(page.locator('#theme-setting')).toHaveValue('light');
   await page.locator('#metrics-reset').click();
-  await expect(page.locator('.metric-card:not([hidden])')).toHaveCount(6);
+  await expect(page.locator('.metric-card:not([hidden])')).toHaveCount(7);
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.locator('#app-form input[name="name"]').fill('Browser Acceptance App');
-  await page.locator('#app-form input[name="url"]').fill(process.env.HUOU07_E2E_APP_URL);
+  await page.locator('#app-form input[name="url"]').fill(process.env.TS_E2E_APP_URL);
   await page.locator('#app-form input[name="description"]').fill('Temporary local app used by browser acceptance tests.');
-  await page.locator('#app-form input[name="health_url"]').fill(process.env.HUOU07_E2E_APP_HEALTH_URL);
+  await page.locator('#app-form input[name="health_url"]').fill(process.env.TS_E2E_APP_HEALTH_URL);
   await page.locator('#app-save').click();
   await expect(page.locator('#app-registry-list .app-registry-row').filter({ hasText: 'Browser Acceptance App' })).toHaveCount(1);
 
@@ -160,9 +161,9 @@ test('navigation, browser preferences, and app launch work end to end', async ({
 
   await page.locator('#sidebar [data-route="settings"]').click();
   await page.locator('#app-form input[name="name"]').fill('Setup Acceptance App');
-  await page.locator('#app-form input[name="url"]').fill(`${process.env.HUOU07_E2E_APP_URL}setup/1`);
+  await page.locator('#app-form input[name="url"]').fill(`${process.env.TS_E2E_APP_URL}setup/1`);
   await page.locator('#app-form input[name="description"]').fill('Temporary application with a first-run setup wizard.');
-  await page.locator('#app-form input[name="health_url"]').fill(`${process.env.HUOU07_E2E_APP_URL}setup-health`);
+  await page.locator('#app-form input[name="health_url"]').fill(`${process.env.TS_E2E_APP_URL}setup-health`);
   await page.locator('#app-save').click();
   await page.locator('#sidebar [data-route="apps"]').click();
   const setupCard = page.locator('.app-card').filter({ hasText: 'Setup Acceptance App' });

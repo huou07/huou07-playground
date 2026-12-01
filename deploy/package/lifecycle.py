@@ -13,10 +13,10 @@ import urllib.request
 
 ROOT = Path(os.environ.get('DPKG_ROOT', '/') or '/')
 LIVE = ROOT == Path('/')
-DASHBOARD = ('huou07-playground.service', 'huou07-playground-helper.service')
+DASHBOARD = ('turtle-shell.service', 'turtle-shell-helper.service')
 WORKERS = ('dsh.service', 'opencode-web.service')
 SERVICES = (*DASHBOARD, *WORKERS)
-WRAPPER = '/usr/local/sbin/h07p-harness'
+WRAPPER = '/usr/local/sbin/ts-harness'
 
 
 def path(value):
@@ -62,10 +62,10 @@ def service_state():
 
 def stop_transient_workers():
     if LIVE and path('/run/systemd/system').is_dir():
-        result = subprocess.run(['systemctl', 'list-units', '--type=service', '--state=active,activating', '--plain', '--no-legend', 'h07p-worker-*'], check=True, capture_output=True, text=True)
+        result = subprocess.run(['systemctl', 'list-units', '--type=service', '--state=active,activating', '--plain', '--no-legend', 'ts-worker-*'], check=True, capture_output=True, text=True)
         for line in result.stdout.splitlines():
             name = line.split()[0] if line.split() else ''
-            if name.startswith('h07p-worker-') and name.endswith('.service'):
+            if name.startswith('ts-worker-') and name.endswith('.service'):
                 service('stop', name)
 
 
@@ -78,8 +78,8 @@ def restore_workers(backup):
             shutil.copy2(backup / name, unit)
     wrapper = path(WRAPPER)
     wrapper.unlink(missing_ok=True)
-    if (backup / 'h07p-harness').exists():
-        shutil.copy2(backup / 'h07p-harness', wrapper)
+    if (backup / 'ts-harness').exists():
+        shutil.copy2(backup / 'ts-harness', wrapper)
     service('daemon-reload', check=False)
     for name in WORKERS:
         if states.get(name, {}).get('enabled'):
@@ -95,7 +95,7 @@ def current_backup():
     name = json.loads(pointer.read_text())['backup']
     if not name.isdigit():
         raise RuntimeError('Invalid package backup identifier')
-    return path('/var/backups/huou07-playground') / name
+    return path('/var/backups/turtle-shell') / name
 
 
 def prepare():
@@ -103,7 +103,7 @@ def prepare():
     pending = path('/var/lib/huou07-package/pending.json')
     if pending.exists():
         rollback()
-    base = protected('/var/backups/huou07-playground', 0o700)
+    base = protected('/var/backups/turtle-shell', 0o700)
     backup = base / str(time.time_ns())
     backup.mkdir(mode=0o700)
     states = service_state()
@@ -115,10 +115,10 @@ def prepare():
         restored.unlink()
     (backup / 'services.json').write_text(json.dumps(states))
     known = {
-        'huou07-playground.service': ('ExecStart=/usr/bin/python3 /opt/huou07-playground/current/web/app.py', 'ExecStart=/opt/huou07-playground/current/bin/h07p-server'),
-        'huou07-playground-helper.service': ('ExecStart=/opt/huou07-playground/current/bin/h07p-server helper',),
-        'dsh.service': ('ExecStart=/usr/bin/python3 /usr/local/libexec/h07p/dsh-dashboard-launcher.py', 'ExecStart=/opt/huou07-playground/current/bin/h07p-server worker dsh --web'),
-        'opencode-web.service': ('ExecStart=/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097', 'ExecStart=/opt/huou07-playground/current/bin/h07p-server worker opencode --web'),
+        'turtle-shell.service': ('ExecStart=/usr/bin/python3 /opt/turtle-shell/current/web/app.py', 'ExecStart=/opt/turtle-shell/current/bin/ts-server'),
+        'turtle-shell-helper.service': ('ExecStart=/opt/turtle-shell/current/bin/ts-server helper',),
+        'dsh.service': ('ExecStart=/usr/bin/python3 /usr/local/libexec/ts/dsh-dashboard-launcher.py', 'ExecStart=/opt/turtle-shell/current/bin/ts-server worker dsh --web'),
+        'opencode-web.service': ('ExecStart=/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097', 'ExecStart=/opt/turtle-shell/current/bin/ts-server worker opencode --web'),
     }
     for name in SERVICES:
         unit = path('/etc/systemd/system') / name
@@ -134,17 +134,17 @@ def prepare():
                     raise RuntimeError('A native service drop-in overrides the managed launcher; reconcile it before installation')
     wrapper = path(WRAPPER)
     if wrapper.exists() or wrapper.is_symlink():
-        if wrapper.is_symlink() or ('harness-worker' not in wrapper.read_text() and '/opt/huou07-playground/current/bin/h07p-server worker' not in wrapper.read_text()):
+        if wrapper.is_symlink() or ('harness-worker' not in wrapper.read_text() and '/opt/turtle-shell/current/bin/ts-server worker' not in wrapper.read_text()):
             raise RuntimeError('Refusing to adopt an unrelated native owner entry point')
-        shutil.copy2(wrapper, backup / 'h07p-harness')
-    old = path('/opt/huou07-playground/current')
+        shutil.copy2(wrapper, backup / 'ts-harness')
+    old = path('/opt/turtle-shell/current')
     if old.exists() or old.is_symlink():
         if old.is_symlink():
             link = os.readlink(old)
             resolved = (path(link) if link.startswith('/') else old.parent / link).resolve()
         else:
             resolved = old.resolve()
-        releases = path('/opt/huou07-playground/releases').resolve()
+        releases = path('/opt/turtle-shell/releases').resolve()
         if resolved.parent != releases or not resolved.is_dir():
             raise RuntimeError('Current release is outside protected release directory')
         copy_tree(resolved, backup / 'release')
@@ -154,7 +154,7 @@ def prepare():
         for name in SERVICES:
             if states.get(name, {}).get('active'):
                 service('stop', name)
-        for name, value in [('state', '/var/lib/huou07-playground'), ('control', '/var/lib/h07p-control')]:
+        for name, value in [('state', '/var/lib/turtle-shell'), ('control', '/var/lib/ts-control')]:
             source = path(value)
             if source.is_symlink():
                 raise RuntimeError('Refusing symbolic link state directory')
@@ -175,7 +175,7 @@ def prepare():
 
 
 def activate(target):
-    parent = protected('/opt/huou07-playground')
+    parent = protected('/opt/turtle-shell')
     temporary = parent / 'current.new'
     temporary.unlink(missing_ok=True)
     temporary.symlink_to(target)
@@ -192,12 +192,12 @@ def rollback():
     release = backup / 'release'
     if release.is_dir():
         # A durable release copy survives dpkg removing files from an older version.
-        restored = protected('/opt/huou07-playground/releases') / ('rollback-' + backup.name)
+        restored = protected('/opt/turtle-shell/releases') / ('rollback-' + backup.name)
         if not restored.exists():
             copy_tree(release, restored)
-        activate('/opt/huou07-playground/releases/' + restored.name)
+        activate('/opt/turtle-shell/releases/' + restored.name)
     else:
-        path('/opt/huou07-playground/current').unlink(missing_ok=True)
+        path('/opt/turtle-shell/current').unlink(missing_ok=True)
     for name in SERVICES:
         unit = path('/etc/systemd/system') / name
         unit.unlink(missing_ok=True)
@@ -205,9 +205,9 @@ def rollback():
             shutil.copy2(backup / name, unit)
     wrapper = path(WRAPPER)
     wrapper.unlink(missing_ok=True)
-    if (backup / 'h07p-harness').exists():
-        shutil.copy2(backup / 'h07p-harness', wrapper)
-    for name, value in [('state', '/var/lib/huou07-playground'), ('control', '/var/lib/h07p-control')]:
+    if (backup / 'ts-harness').exists():
+        shutil.copy2(backup / 'ts-harness', wrapper)
+    for name, value in [('state', '/var/lib/turtle-shell'), ('control', '/var/lib/ts-control')]:
         saved = backup / name
         if saved.is_dir():
             destination = path(value)
@@ -222,9 +222,9 @@ def rollback():
     for name in SERVICES:
         service('enable' if states.get(name, {}).get('enabled') else 'disable', name, check=False)
     if release.is_dir():
-        if (release / 'bin/h07p-server').exists():
-            service('start', 'huou07-playground-helper.service', check=False)
-        service('start', 'huou07-playground.service', check=False)
+        if (release / 'bin/ts-server').exists():
+            service('start', 'turtle-shell-helper.service', check=False)
+        service('start', 'turtle-shell.service', check=False)
     for name in WORKERS:
         if states.get(name, {}).get('active'):
             service('start', name, check=False)
@@ -235,44 +235,44 @@ def configure():
     if LIVE:
         if subprocess.run(['getent', 'group', 'huou07-dsh-link'], stdout=subprocess.DEVNULL).returncode:
             subprocess.run(['addgroup', '--system', 'huou07-dsh-link'], check=True, stdout=subprocess.DEVNULL)
-        result = subprocess.run(['getent', 'passwd', 'huou07-playground'], capture_output=True, text=True)
+        result = subprocess.run(['getent', 'passwd', 'turtle-shell'], capture_output=True, text=True)
         if result.returncode:
-            subprocess.run(['adduser', '--system', '--group', '--no-create-home', '--home', '/nonexistent', 'huou07-playground'], check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(['adduser', '--system', '--group', '--no-create-home', '--home', '/nonexistent', 'turtle-shell'], check=True, stdout=subprocess.DEVNULL)
         else:
             fields = result.stdout.strip().split(':')
             if int(fields[2]) >= 1000 or fields[5] != '/nonexistent' or fields[6] != '/usr/sbin/nologin':
                 raise RuntimeError('Existing dashboard account is not a dedicated service identity')
-    state = protected('/var/lib/huou07-playground', 0o750)
-    protected('/var/lib/h07p-control', 0o700)
-    protected('/var/lib/h07p-private', 0o711)
-    nas = protected('/var/lib/h07p-private/nas', 0o700)
+    state = protected('/var/lib/turtle-shell', 0o750)
+    protected('/var/lib/ts-control', 0o700)
+    protected('/var/lib/ts-private', 0o711)
+    nas = protected('/var/lib/ts-private/nas', 0o700)
     if LIVE:
         import pwd
-        account = pwd.getpwnam('huou07-playground')
+        account = pwd.getpwnam('turtle-shell')
         os.chown(state, account.pw_uid, account.pw_gid)
         os.chown(nas, account.pw_uid, account.pw_gid)
-    version = path('/usr/lib/huou07-playground/version').read_text().strip()
+    version = path('/usr/lib/turtle-shell/version').read_text().strip()
     if not version or '/' in version or version in ('.', '..'):
         raise RuntimeError('Invalid installed release version')
     preserve_native_network(current_backup())
     for name in SERVICES:
         path('/etc/systemd/system').mkdir(parents=True, exist_ok=True)
         path('/etc/systemd/system/' + name).unlink(missing_ok=True)
-    activate('/opt/huou07-playground/releases/' + version)
-    destination = protected('/usr/local/sbin') / 'h07p-harness'
-    shutil.copy2(path('/usr/lib/huou07-playground/h07p-harness'), destination)
+    activate('/opt/turtle-shell/releases/' + version)
+    destination = protected('/usr/local/sbin') / 'ts-harness'
+    shutil.copy2(path('/usr/lib/turtle-shell/ts-harness'), destination)
     if LIVE:
         os.chown(destination, 0, 0)
     try:
         service('daemon-reload')
         service('enable', *DASHBOARD)
-        service('restart', 'huou07-playground-helper.service')
-        service('restart', 'huou07-playground.service')
+        service('restart', 'turtle-shell-helper.service')
+        service('restart', 'turtle-shell.service')
         if LIVE:
             backup = current_backup()
             states = json.loads((backup / 'services.json').read_text()) if backup else {}
             for name in WORKERS:
-                harness = name.removeprefix('h07p-').removesuffix('.service')
+                harness = name.removeprefix('ts-').removesuffix('.service')
                 if subprocess.run(['getent', 'passwd', harness + '-worker'], stdout=subprocess.DEVNULL).returncode == 0:
                     previous = states.get(name, {})
                     if previous.get('enabled'):
@@ -283,7 +283,7 @@ def configure():
                         service('is-active', '--quiet', name)
         if LIVE and path('/run/systemd/system').is_dir():
             port = '8765'
-            for line in path('/etc/huou07-playground/dashboard.env').read_text().splitlines():
+            for line in path('/etc/turtle-shell/dashboard.env').read_text().splitlines():
                 if line.startswith('PORT='):
                     port = str(int(line[5:]))
             for _ in range(40):
@@ -303,12 +303,12 @@ def configure():
 
 def preserve_native_network(backup):
     """Copy only public listener metadata from the adopted unit, never its auth."""
-    destination = path('/etc/huou07-playground/native-network.env')
+    destination = path('/etc/turtle-shell/native-network.env')
     if destination.is_symlink():
         raise RuntimeError('Refusing symbolic link native network settings')
     if destination.exists() or backup is None:
         return
-    unit = backup / 'huou07-playground.service'
+    unit = backup / 'turtle-shell.service'
     if not unit.is_file():
         return
     settings = {}
@@ -330,7 +330,7 @@ def preserve_native_network(backup):
 
 
 def main():
-    script = os.environ.get('H07P_MAINT_SCRIPT', Path(sys.argv[0]).name)
+    script = os.environ.get('TS_MAINT_SCRIPT', Path(sys.argv[0]).name)
     for name in ('preinst', 'postinst', 'prerm', 'postrm'):
         if script.endswith('.' + name):
             script = name
@@ -362,7 +362,7 @@ def main():
             name = json.loads(adoption.read_text())['backup']
             if not name.isdigit():
                 raise RuntimeError('Invalid native service adoption snapshot')
-            restore_workers(path('/var/backups/huou07-playground') / name)
+            restore_workers(path('/var/backups/turtle-shell') / name)
         # Owner state, NAS, native CLI stores and rollback snapshots are intentionally retained.
     elif script == 'lifecycle.py' and action == 'rollback':
         rollback()
@@ -372,5 +372,5 @@ if __name__ == '__main__':
     try:
         main()
     except Exception as error:
-        print('H07P package operation failed: ' + str(error), file=sys.stderr)
+        print('TS package operation failed: ' + str(error), file=sys.stderr)
         sys.exit(1)

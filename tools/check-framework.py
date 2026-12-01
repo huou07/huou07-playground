@@ -11,14 +11,14 @@ REQUIRED = (
     "AGENTS.md", "docs/README.md", "docs/PRODUCT.md", "docs/ARCHITECTURE.md",
     "docs/IMPLEMENTATION.md", "docs/SECURITY.md", "docs/UX.md", "docs/VALIDATION.md",
     "docs/ROADMAP.md", "docs/REUSE.md", "docs/AUDIT-2026-10-15.md",
-    "docs/prompts/IMPLEMENT-H07P.md", "skills.md", "docs/WORKING.md", "docs/TOOLS.md",
+    "docs/prompts/IMPLEMENT-TS.md", "skills.md", "docs/WORKING.md", "docs/TOOLS.md",
 )
 # Snapshot of canonical catalog reviewed 2026-10-15; no host paths required in CI.
 SHARED = {
     "code-investigate", "project-bootstrap", "project-steward", "verify-debug",
     "sustained-repair", "security-review", "skill-maintainer", "ui-ux-review",
 }
-PROJECT = {"h07p-isolation", "h07p-files", "h07p-efficiency-ci"}
+PROJECT = {"ts-isolation", "ts-files", "ts-efficiency-ci"}
 errors = []
 for name in (*REQUIRED, "README.md", "tools/framework-routing.json"):
     if not (ROOT / name).is_file():

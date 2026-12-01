@@ -2,7 +2,7 @@
 //! Known signatures/headers only: this is not proof that arbitrary text is safe.
 use std::io::{Read, Write};
 const MAX_LINE: usize = 16 * 1024;
-const MASK: &[u8] = b"[H07P: secret-bearing log line redacted]\n";
+const MASK: &[u8] = b"[TS: secret-bearing log line redacted]\n";
 
 #[derive(Default, Clone, Copy)]
 pub struct Counts {

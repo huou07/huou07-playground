@@ -7,7 +7,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "tools" / "huou07-ssh-tunnel"
+SCRIPT = ROOT / "tools" / "turtle-shell-ssh-tunnel"
 
 
 class SshTunnelTests(unittest.TestCase):

@@ -42,7 +42,7 @@ The default Debian compiler is 1.85.0; the owner account's existing rustup insta
 currently lists only 1.98.0. Neither establishes a validated 1.90.0 build.
 Keep the project pin and lockfile; use the existing hosted CI, which installs
 1.90.0 explicitly, rather than changing the pin to match an incidental host SDK.
-No local H07P tests, installation, services or deployment were executed for this
+No local Turtle Shell tests, installation, services or deployment were executed for this
 inspection; the execution boundary remains in [WORKING.md](WORKING.md).
 
 After moving a checkout between operating systems, retain source and lockfiles

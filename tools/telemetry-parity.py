@@ -63,7 +63,7 @@ def native_http(binary, output):
     icon_thread.start()
     snapshots = {}
     try:
-        with tempfile.TemporaryDirectory(prefix='h07p-native-parity-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='ts-native-parity-') as temporary:
             root = Path(temporary)
             app_url = f'http://127.0.0.1:{icon_server.server_port}/'
             for label in ('python', 'rust'):
@@ -79,7 +79,7 @@ def native_http(binary, output):
                     probe.bind(('127.0.0.1', 0))
                     port = probe.getsockname()[1]
                 base = f'http://127.0.0.1:{port}'
-                environment = dict(os.environ, HOST='127.0.0.1', PORT=str(port), STATIC_DIR=str(ROOT / 'web/static'), H07P_STATE_DIR=str(fixture / 'state'), H07P_HELPER_SOCKET=str(fixture / 'absent.sock'), APPS_FILE=str(fixture / 'apps.json'), POWER_FILE=str(fixture / 'power.json'), GPU_FILE=str(fixture / 'gpu.json'), WG_STATUS_FILE=str(fixture / 'wg.json'))
+                environment = dict(os.environ, HOST='127.0.0.1', PORT=str(port), STATIC_DIR=str(ROOT / 'web/static'), TS_STATE_DIR=str(fixture / 'state'), TS_HELPER_SOCKET=str(fixture / 'absent.sock'), APPS_FILE=str(fixture / 'apps.json'), POWER_FILE=str(fixture / 'power.json'), GPU_FILE=str(fixture / 'gpu.json'), WG_STATUS_FILE=str(fixture / 'wg.json'))
                 command = [sys.executable, str(ROOT / 'tools/measure-product.py'), '--serve-reference', str(ROOT / 'web/app.py')] if label == 'python' else [str(binary)]
                 process = subprocess.Popen(command, env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
                 try:

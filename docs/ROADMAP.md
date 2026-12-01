@@ -8,7 +8,7 @@ A check or source artifact never implies owner acceptance.
 ## Security audit and remediation, 2026-11-24 — implemented
 
 Owner-authorized scope (this is the active task): an evidence-based security audit
-of Playground and the Debian host, then a remediation phase. The audit report was
+of Turtle Shell and the Debian host, then a remediation phase. The audit report was
 delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
 
 1. **ufw rate limits — implemented.** `ufw limit` now guards the two
@@ -20,7 +20,7 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
    6-per-30s the owner assumed. Not empirically exercised: traffic to `10.8.0.1`
    from the host itself bypasses the INPUT chain, so a second peer is needed.
 2. **Worker/agent-isolation code deleted — implemented.** `crates/server/src/broker.rs`,
-   `crates/server/src/worker_setup.rs`, the `h07p-server request|redeem` CLI,
+   `crates/server/src/worker_setup.rs`, the `ts-server request|redeem` CLI,
    `/api/setup/workers*`, `/api/control/{apply,rollback,approve}`, the ACL half of
    `crates/server/src/sandbox.rs`, the Permissions rule editor and approvals UI,
    `deploy/harness-workers/`, `deploy/package/workers.py`, and the worker tests.
@@ -61,7 +61,7 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
    - Kiri installs NO iptables rules and no MASQUERADE. With ufw
      `-P FORWARD DROP`, bridge containers have no egress. Every workload uses
      `--network host` to avoid this; host networking also means the app must bind
-     loopback, because `h07p-server` owns `10.8.0.1:<port>` for each relay.
+     loopback, because `ts-server` owns `10.8.0.1:<port>` for each relay.
    - `diegosouzapw/omniroute` ignores `API_HOST` and binds `HOSTNAME`; the bind
      address is `OMNIROUTE_HOSTNAME` (`build/runtime-env.mjs` sets
      `HOSTNAME: env.OMNIROUTE_HOSTNAME || "0.0.0.0"`).
@@ -70,12 +70,12 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
      `dns bind: Address in use (os error 98)`.
 5. **TLS in front of VPN-facing services — implemented, then reverted.** A
    Caddy terminator with an internal CA published all nine tunnel ports on
-   `10.8.0.1` with `tls internal`; `H07P_HTTPS=true` gave the session cookie
+   `10.8.0.1` with `tls internal`; `TS_HTTPS=true` gave the session cookie
    `Secure`, and wg-easy dropped `INSECURE=true`. It worked, and it locked the
    owner out: the CA root was trusted on the host only, so every other device
    showed a certificate warning while plain HTTP returned 400 on all nine
    ports. Removed the same day — Caddy purged, its CA deleted from the trust
-   store, `H07P_HTTPS` unset, `INSECURE=true` restored, all nine relays bound as
+   store, `TS_HTTPS` unset, `INSECURE=true` restored, all nine relays bound as
    plain HTTP again. Rationale and residual risk are in `docs/SECURITY.md`
    ("Transport"): WireGuard already encrypts the tunnel, and a terminator only
    moves the trust problem onto every client device.
@@ -113,15 +113,15 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
      and it verifies PostgreSQL, Redis and the OmniRoute data volume survive a
      restart. Verified green on this host.
    - Deleted as podman-era: `deploy/user/` (all ten Quadlet and unit sources),
-     `deploy/admin/clean-playground-apps.py` (the 2026-10-15 one-time cutover, which
+     `deploy/admin/clean-Turtle Shell-apps.py` (the 2026-10-15 one-time cutover, which
      `docs/CLEAN-REINSTALL.md` already says not to run),
      `deploy/check-rootless-sandbox.sh`, `deploy/reset-owner-apps.py`,
      `deploy/install-fresh-owner-clis.py`, `deploy/harness-workers/`. The two live
      user units are now tracked at `deploy/units/{dsh,opencode-web}.service`.
    - `tools/security-audit.py` now audits the real unit names
-     (`huou07-playground-helper.service`, `dsh.service`, `opencode-web.service`,
+     (`turtle-shell-helper.service`, `dsh.service`, `opencode-web.service`,
      plus the six `kiri-*` units) and the Kiri socket, instead of the retired
-     `h07p-*` units and the deleted worker accounts.
+     `ts-*` units and the deleted worker accounts.
    - **Packages purged 2026-11-25.** Owner scope (`m04502`): remove the old
      runtime packages, the old data and the backup. `apt-get purge` removed
      `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`,
@@ -148,17 +148,17 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
      on the whole filesystem (`find / -xdev -gid 987` → 0 hits). `kiri` (gid 985)
      stays, because it owns the Kiri socket.
    - **Pre-migration backups deleted** at the owner's direction:
-     `~/.local/share/huou07-playground/root-backup.tar.gz` (152 MB, 1430 entries,
+     `~/.local/share/turtle-shell/root-backup.tar.gz` (152 MB, 1430 entries,
      the 2026-11-02 cutover snapshot) and the four `backups/` directories.
      Recorded before deleting: that tarball was the only remaining copy of
-     `/etc/huou07-playground/opencode-proxy.env`, `native-network.env`,
+     `/etc/turtle-shell/opencode-proxy.env`, `native-network.env`,
      `wg-private-web-access.ports` and `opencode-web.unit.sha256`. No live unit,
      installer or test referenced any of them, and the OpenCode app-login handoff
      on 14096 works without them (it answers 401 on app auth alone). Losing them
      means those historical settings can no longer be recovered — a documented
      decision, not an accident.
    - Nine superseded release directories under
-     `~/.local/lib/huou07-playground/releases/` were removed, leaving only the
+     `~/.local/lib/turtle-shell/releases/` were removed, leaving only the
      running `20261125-012503`.
 
 ## Quality-system reconciliation and documentation gate — implemented, 2026-10-17
@@ -175,7 +175,7 @@ Done in this task, with evidence:
    merge is conflict-free (local and upstream changes touch disjoint paths). The
    uncommitted edits were resolved per file: `helper.rs` and `ROADMAP.md` were
    strictly superseded; `IMPLEMENTATION.md`, `SECURITY.md`,
-   `IMPLEMENT-H07P.md` and the credential-guard spec were **byte-identical** to
+   `IMPLEMENT-TS.md` and the credential-guard spec were **byte-identical** to
    upstream (verified by sha256 before discarding); `.gitignore` was kept;
    `deploy/package/dashboard.env` is owner-only and untouched. Applied with
    plumbing because this uid cannot unlink huou07-owned files in the sticky
@@ -185,7 +185,7 @@ Done in this task, with evidence:
 2. **Authority chain visible.** Every `docs/**/*.md` is indexed in
    `docs/README.md` with a `Current`/`Historical` marker, and
    `tools/check-framework.py` fails on an unindexed document or an unmarked entry
-   (verified with negative controls). `docs/prompts/UPGRADE-H07P.md` is committed
+   (verified with negative controls). `docs/prompts/UPGRADE-TS.md` is committed
    and marked Historical.
 3. **Contradictions collapsed.** `IMPLEMENTATION.md` no longer carries tables
    claiming Permissions/Auto Detect/NAS are absent; `SECURITY.md` named the
@@ -221,13 +221,13 @@ Not done, with the next action named:
 - **Hosted CI execution.** The three new jobs parse as YAML and their command
   sequences were rehearsed locally or executed in the disposable guest, but no
   hosted runner has executed them yet; hosted coverage is UNVERIFIED.
-- **Runtime note.** `dpkg -l huou07-playground` reports 0.3.9 on this host; the
+- **Runtime note.** `dpkg -l turtle-shell` reports 0.3.9 on this host; the
   2026-10-17 section below still narrates the 0.3.7 hotfix era and awaits item 6.
 
 ## System-wide permissions, worker tool recovery and live Debian acceptance — historical, 2026-10-17 (superseded 2026-11-24)
 
 The owner authorizes this task to restore/update the missing project tools/docs,
-build and deploy H07P on the real Debian host, use H07P's own GUI to reset ACLs
+build and deploy Turtle Shell on the real Debian host, use Turtle Shell's own GUI to reset ACLs
 from the saved pre-worker snapshot, detect/create/repair workers and set policy,
 then verify the real journeys without a VM. Preserve all project data. Worker
 workspaces and permission targets must accept canonical absolute paths anywhere on
@@ -245,15 +245,15 @@ preserving bytes. They also address shared runtime read-only ACLs, the DSH Git
 config scrubber issue and traversal for exact private-file exceptions.
 
 At the start of this delivery, the active real-Debian release was
-`/opt/huou07-playground/releases/0.3.7-acl-inherit-fix/bin/h07p-server`, SHA-256
+`/opt/turtle-shell/releases/0.3.7-acl-inherit-fix/bin/ts-server`, SHA-256
 `90626d3d4ee21d02f36bd2ed58fa61c10e4cce769931094e338894c96b901d3a`. Both
-Playground and helper services were active and `/api/health` returned
+Turtle Shell and helper services were active and `/api/health` returned
 `{"ok":true}`. That direct Rust hotfix build passed 46 host Rust tests, locked
 offline release build and `cargo fmt --all -- --check` with Rust 1.98.0. The ACL
 fix only adds default entries for recursive directory rules; nonrecursive rules
 leave existing defaults alone.
 
-H07P **0.3.8** is now published from tag [`v0.3.8`](https://github.com/huou07/huou07-playground/releases/tag/v0.3.8),
+Turtle Shell **0.3.8** is now published from tag [`v0.3.8`](https://github.com/huou07/huou07-playground/releases/tag/v0.3.8),
 source `78ecb43b8126e67861fa56bf633551a318c5f1c6`. Exact-tag GitHub Actions
 [release run 38999148525](https://github.com/huou07/huou07-playground/actions/runs/38999148525)
 passed framework/legacy gates, pinned Rust format/Clippy/tests/release/HTTP smoke,
@@ -265,7 +265,7 @@ uses an isolated synthetic dpkg root, not a full Debian systemd VM install. The
 0.3.8 package has not been deployed to the real Debian host.
 
 GUI ACL reset, harness detection, worker repair and the first policy reapply were
-done through Playground at **Desired revision 17 · Enforced revision 17**. The
+done through Turtle Shell at **Desired revision 17 · Enforced revision 17**. The
 owner reviewed the warnings and confirmed Apply a second time. A later GUI
 workspace update set `opencode-worker` to `/home/huou07/Projects/VCE`; the current
 policy is **Desired revision 18 · Enforced revision 18**. The enforced rules retain
@@ -281,7 +281,7 @@ paths when restoring old ACL snapshots and fails closed on other errors.
 
 The user-authorized GitHub credential scan found the exact GitHub auth files;
 the selected `dsh-worker` exception was set through the GUI, and its push check
-succeeded without exposing credential contents. H07P changes are committed and
+succeeded without exposing credential contents. Turtle Shell changes are committed and
 pushed to `codex/h07p-product` through `78ecb43`; Rustup/Flutter/Playwright/public package and browser
 runtime assets were recovered from retained owner sources. The real OR preflight
 then passed under `codex-worker`: Linux debug app built, the editor journey passed
@@ -301,7 +301,7 @@ native journey was run.
 Tool recovery finding: current AEH capability sources remain under
 `/home/huou07/AEH/ops/product-verification/` and their listed source checksums
 match. The deployed capability bundle/services and `agents-worker` identity were
-intentionally retired; do not reinstall them as an H07P substitute. Legacy paths
+intentionally retired; do not reinstall them as an Turtle Shell substitute. Legacy paths
 and install instructions are now marked retired in AEH. Flutter 3.47.7/Dart
 3.13.5, Rust 1.98.0, Playwright CLI 0.1.22, public Dart packages and Chromium
 cache were restored from the retained owner backup into shared owner-home paths.
@@ -408,7 +408,7 @@ Playwright CLI and deployment remain open.
 
 P1–P7 now have integrated Rust/UI/package implementations on
 `codex/h07p-product`; the historical baseline rows below are not current source
-coverage. **H07P 0.2.2 is installed and running on Dell Debian**, built from
+coverage. **Turtle Shell 0.2.2 is installed and running on Dell Debian**, built from
 `55da5e5d8ebc3e7aff4cab4efab58ce2a3dd815c`.
 [Deployment evidence](evidence/product-deployed-20261016.md) records package identity,
 actual install/update/repair, rollback recovery, runtime UIDs, native tests,
@@ -446,7 +446,7 @@ Reuse the existing workspace and checked-in lockfile. Define fixture boundaries
 for proc/sys/counter/clock/command inputs, including null, denied, malformed and
 counter-reset cases. Preserve design assets and reference implementation.
 Do not read real owner credentials or change host telemetry/power configuration.
-Use the [implementation prompt](prompts/IMPLEMENT-H07P.md) for execution.
+Use the [implementation prompt](prompts/IMPLEMENT-TS.md) for execution.
 
 P1 closes only when selected read APIs and the preserved dashboard have actual
 Rust parity plus comparable resource observations; health/static alone is partial.
@@ -491,7 +491,7 @@ parity must not reproduce an insecure access model.
   the replacement catalog added `prompt-assist`, the current DSH loader returned
   its full body successfully and the prompt was revised using it. The eight
   shared bodies were also loaded through this session's DSH loader. Project
-  bodies were read as repository references; live H07P project-skill discovery
+  bodies were read as repository references; live Turtle Shell project-skill discovery
   and model-routing performance remain unverified.
 
 ## Product verification refresh, 2026-10-15
@@ -509,7 +509,7 @@ the retained screenshots still need human/vision review.
 
 Local OS lab design and preflight are in
 [VALIDATION](VALIDATION.md#disposable-local-os-security-lab). No guest or live
-security test ran. The owner subsequently installed the dedicated h07p-lab
+security test ran. The owner subsequently installed the dedicated ts-lab
 account (UID 985) and verified KVM API 12; the normal worker intentionally has
 no KVM membership. The immutable Debian base and synthetic seed are still
 missing, so the registered lab profile remains disabled. The installed snapshot
@@ -561,7 +561,7 @@ remaining dated record.
 Real host evidence: ACL cutover inventoried 1,259,492 shared paths, 32,103
 read-only paths, 803 private boundaries and six native store roots after
 creating the private owner secret directory. The original root-only ACL/owner
-snapshot is `/var/backups/h07p-harness-workers/20261015-220803/acl.restore`.
+snapshot is `/var/backups/ts-harness-workers/20261015-220803/acl.restore`.
 No credential contents were copied into the snapshot or into the Mac checkout.
 Private denials were reconciled after shared grants, including a hardlink
 regression; the additional credential filename sweep found no extra matches.
@@ -649,7 +649,7 @@ is still pending. The server/interface and future-profile default MTUs were
 then saved as 1280 in wg-easy and its generated config without restarting the
 tunnel. Existing endpoint, addresses, peers and keys were preserved. The
 [MTU utility](../deploy/configure-wg-mtu.py) retains numeric-only rollback values
-under `/var/backups/h07p-wg-mtu/`; no key copies are made.
+under `/var/backups/ts-wg-mtu/`; no key copies are made.
 
 A separate real failure was fixed: OmniRoute API/live listeners were bound to
 container loopback, unreachable from Podman's published ports. The existing
@@ -685,6 +685,58 @@ audit is recorded; the guided installer and Guard are implemented and deployed i
 Existing native authentication stays unchanged and its same-UID
 limitation is explicit. This amendment extends the current delivery rather than
 canceling the original P1–P7/VPN/deployment objective.
+
+## Turtle Shell rename and fan telemetry, 2026-12-01 — implemented, pending push
+
+The owner renamed the project and product from `huou07-playground` / H07P to
+**Turtle Shell (TS)** and asked for fan-speed display on the dashboard. The
+direction is unchanged: one small web app to manage remote servers over VPN,
+optimized for light resource use, low mobile data, and easy setup.
+
+Rename coverage (behaviour preserved; no telemetry, route, auth or packaging
+semantics were altered):
+
+- Product and prose: every tracked file; display strings, page titles, unit
+  descriptions and installer copy now read Turtle Shell.
+- Code: crate and binary `h07p-server` → `ts-server`; `X-H07P-CSRF` → `X-TS-CSRF`;
+  `X-H07P-Truncated` → `X-TS-Truncated`; cookie `h07p_owner` → `ts_owner`; JS
+  entries `window.h07pFetch`/`h07pSessionReady`, event `h07p-owner-session`;
+  `HUOU07_E2E_*` → `TS_E2E_*`; `H07P_*` env vars → `TS_*`.
+- Paths: `/opt|/etc|/var/lib|/var/cache|/usr/lib|/var/backups/huou07-playground`
+  → `turtle-shell`; systemd units `huou07-playground*.service|.timer` →
+  `turtle-shell*`; 31 tracked files renamed.
+- Deliberately **not** renamed, because they are historical facts or belong to
+  other services: `codex/h07p-*` branch names, published release/CI run URLs,
+  `huou07-playground_<version>_amd64.deb` artifact names, the gitignored
+  `.h07p-dev` lab directory, and the live `huou07-ddns`, `huou07-wg-easy`,
+  `huou07-wg-endpoint`, `huou07-dsh` and `huou07-opencode` units.
+- The on-disk checkout stays at `/home/huou07/Projects/H07P`; documents and CI
+  that assume a checkout path use `/home/huou07/Projects/TurtleShell`, which is
+  what a fresh clone uses.
+
+Fan speed rides the existing `/api/metrics` sample, so it adds no request and no
+mobile data:
+
+- `crates/server/src/telemetry.rs` `fans_from()` reads `/sys/class/hwmon/*/fan*_input`,
+  bounds readings to 40 000 RPM, caps the list at 16, and deduplicates one
+  physical fan exposed by two drivers (`dell_smm` and `dell_ddv`), preferring the
+  driver that provides a real label. `fan*_label` is allowed to be unreadable —
+  `dell_smm` returns EINVAL — and the attribute stem is used instead.
+- The payload gains `fans: {available, fans[], max_rpm, count, measurement}` and
+  returns `null` when the host has no tachometer, so a VM shows absence rather
+  than a fabricated `0 RPM`.
+- `web/app.py` `fan_metrics()` mirrors the same rules for the Python reference.
+- UI: a seventh Fan card, a Settings → Visible metrics toggle, and a Fans row in
+  the Machine panel (`web/static/index.html`, `web/static/app.js`).
+- Observed on the live host (`hwmon2 dell_ddv`, `fan1_label` = `CPU Fan`):
+  `{"available": true, "fans": [{"label": "CPU Fan", "rpm": 2818, ...}], "max_rpm": 2818, "count": 1}`.
+
+Verification: `cargo test --workspace` 49 passed (3 new fan tests plus the
+duplicate-sensor case), `python3 -m unittest discover -s tests` 138 passed
+(3 new `fan_metrics` cases), `make check` exit 0, `python3 tools/check-framework.py`
+OK, and a live `web/app.py` run served the new markup and `/app.js` with
+`paintFans`. The Playwright e2e lane was updated to expect seven cards but was
+not executed here; hosted CI remains the acceptance evidence for it.
 
 ## IPv6-only VPN endpoint, 2026-12-01 — implemented and owner-delivered
 

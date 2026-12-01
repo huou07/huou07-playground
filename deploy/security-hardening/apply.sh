@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# H07P security hardening installer — N2 (core dump) + N3 (same-UID memory)
+# TS security hardening installer — N2 (core dump) + N3 (same-UID memory)
 #
 # Owner-run only. This script edits system service units and host sysctls; it
 # must be executed by the owner with root, not by an agent session.
@@ -27,7 +27,7 @@ DROPIN_NAME="70-memory-exfil-hardening.conf"
 SRC_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 MODE="dry-run"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-BACKUP_ROOT="/var/backups/h07p-security-hardening/${STAMP}"
+BACKUP_ROOT="/var/backups/ts-security-hardening/${STAMP}"
 
 for arg in "$@"; do
   case "$arg" in
@@ -85,7 +85,7 @@ assert_parses() {
     rm -rf "$tmp"; return 1
   fi
   {
-    printf '[Unit]\nDescription=h07p SystemCallFilter syntax probe\n'
+    printf '[Unit]\nDescription=ts SystemCallFilter syntax probe\n'
     printf '[Service]\nType=oneshot\n%s\nExecStart=/bin/true\n' "$filter"
   } > "$tmp/probe.service"
   out="$(systemd-analyze verify "$tmp/probe.service" 2>&1 \
@@ -201,7 +201,7 @@ rollback() {
   run sysctl --system
   run systemctl restart "$DSH_UNIT"
   run systemctl restart "$OPENCODE_UNIT"
-  echo "== done. Restore any backup from /var/backups/h07p-security-hardening/ if needed."
+  echo "== done. Restore any backup from /var/backups/ts-security-hardening/ if needed."
 }
 
 case "$MODE" in

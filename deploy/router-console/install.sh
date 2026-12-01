@@ -13,23 +13,23 @@ set -euo pipefail
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 OWNER=${OWNER:-huou07}
 OWNER_HOME=$(getent passwd "$OWNER" | cut -d: -f6)
-ENVF=/etc/huou07-playground/router.env
-LIB=/usr/local/libexec/h07-router
-STATE=/var/lib/h07-router
+ENVF=/etc/turtle-shell/router.env
+LIB=/usr/local/libexec/ts-router
+STATE=/var/lib/ts-router
 
 [[ $(id -u) -eq 0 ]] || { echo "run as root (sudo $0)" >&2; exit 1; }
 [[ -n $OWNER_HOME ]] || { echo "owner account $OWNER does not exist" >&2; exit 1; }
 
 echo "== installing helper to $LIB"
-install -d -o root -g root -m 0755 "$LIB" "$STATE" /var/log/h07-router
+install -d -o root -g root -m 0755 "$LIB" "$STATE" /var/log/ts-router
 install -o root -g root -m 0755 "$REPO/deploy/router-console/login.mjs" "$LIB/login.mjs"
 install -o root -g root -m 0755 "$REPO/deploy/router-console/page.mjs" "$LIB/page.mjs"
-install -o root -g root -m 0750 "$REPO/deploy/router-console/h07-router" /usr/local/bin/h07-router
+install -o root -g root -m 0750 "$REPO/deploy/router-console/ts-router" /usr/local/bin/ts-router
 chmod 700 "$STATE"
 
 if [[ ! -f $ENVF ]]; then
   echo "== writing $ENVF (fill in the real password)"
-  install -d -o root -g root -m 0700 /etc/huou07-playground
+  install -d -o root -g root -m 0700 /etc/turtle-shell
   cat >"$ENVF" <<'ENV'
 ROUTER_URL=https://192.168.1.1
 ROUTER_USER=admin
@@ -44,7 +44,7 @@ BASHRC="$OWNER_HOME/.bashrc"
 FUNC='login() {
     if [ "${1:-}" = "router" ]; then
         shift
-        sudo -n /usr/local/bin/h07-router "${1:-open}"
+        sudo -n /usr/local/bin/ts-router "${1:-open}"
         return $?
     fi
     echo "usage: login router [info|login|open|nat|wan]" >&2

@@ -16,7 +16,7 @@ kept as a second, contradictory "current" map; its dated observations remain in
 | --- | --- | --- |
 | Linux entry points | [main](../crates/server/src/main.rs) | HTTP dashboard, control helper, native harness launcher and owner file actor |
 | Owner API | [API](../crates/server/src/api.rs) | PAM login, private SQLite sessions, memory-only proof for reads/mutations, CSRF and identity-bound download/media tickets |
-| Native dashboard | [telemetry](../crates/server/src/telemetry.rs) | Metrics, processes, services, Cockpit, VPN, apps/icons, launch and registry mutation; bounded work and caches |
+| Native dashboard | [telemetry](../crates/server/src/telemetry.rs) | Metrics (CPU, memory, storage, GPU, power and `/sys/class/hwmon` fan tachometers), processes, services, Cockpit, VPN, apps/icons, launch and registry mutation; bounded work and caches |
 | Control helper | [helper](../crates/server/src/helper.rs) | Peer-checked owner control socket, SQLite history/audit, PAM authentication, relay/VPN-app/login/Guard/scan dispatch and read-only status |
 | Harness launcher | [sandbox](../crates/server/src/sandbox.rs) | Single-user launcher: cleared environment, owner identity, redacted `--web` output; no UID drop or Landlock |
 | Detection | [scan](../crates/server/src/scan.rs), [registry](../crates/server/src/sensitive.rs) | Versioned sensitive-location registry, bounded metadata/content suggestions for any canonical absolute file/directory including hidden paths, fail-closed scanner self-test, explicit confidence/reason, redacted results; advisory only, never applied |

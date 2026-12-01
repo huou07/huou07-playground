@@ -11,7 +11,7 @@ import tempfile
 import time
 from pathlib import Path
 
-POWER_FILE = Path("/var/lib/huou07-playground-power/sample.json")
+POWER_FILE = Path("/var/lib/turtle-shell-power/sample.json")
 
 
 def collect_power(binary: str | None = None, run=None) -> dict:

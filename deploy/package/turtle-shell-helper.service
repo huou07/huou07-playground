@@ -1,0 +1,27 @@
+[Unit]
+Description=TS privileged typed operation helper
+After=network.target
+
+[Service]
+LimitCORE=0
+Type=simple
+# Default root is required for typed actors to drop permanently to owner/service UIDs.
+Group=turtle-shell
+WorkingDirectory=/opt/turtle-shell/current
+EnvironmentFile=/etc/turtle-shell/dashboard.env
+EnvironmentFile=-/etc/turtle-shell/native-network.env
+EnvironmentFile=-/etc/turtle-shell/opencode-proxy.env
+ExecStart=/opt/turtle-shell/current/bin/ts-server helper
+Restart=on-failure
+RestartSec=2
+RuntimeDirectory=ts
+RuntimeDirectoryMode=0755
+UMask=0077
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

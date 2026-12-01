@@ -23,7 +23,7 @@ still detects signatures in the result, the entire export is suppressed. Scanner
 failure prevents cleanup. No scanner proves absence of unknown secrets.
 
 Original bytes are fsynced into root-private
-`/var/lib/h07p-control/guard-quarantine` before atomic replacement. The cleaned
+`/var/lib/ts-control/guard-quarantine` before atomic replacement. The cleaned
 export becomes owner-only (0600). Interrupted/ENOSPC replacement retains the
 original; incomplete recovery manifests remain visible. **Restore original to
 private NAS** writes a new private NAS file and retains the root backup. It never

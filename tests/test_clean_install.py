@@ -138,14 +138,14 @@ class CleanInstallTests(unittest.TestCase):
         dsh = (ROOT / "deploy/units/dsh.service").read_text()
         opencode = (ROOT / "deploy/units/opencode-web.service").read_text()
         for text in (dsh, opencode):
-            self.assertIn("After=huou07-playground-helper.service", text)
-            self.assertIn("EnvironmentFile=/home/huou07/.config/huou07-playground/dashboard.env", text)
-            self.assertIn("h07p-server worker ", text)
+            self.assertIn("After=turtle-shell-helper.service", text)
+            self.assertIn("EnvironmentFile=/home/huou07/.config/turtle-shell/dashboard.env", text)
+            self.assertIn("ts-server worker ", text)
             self.assertIn("UMask=0077", text)
             self.assertIn("WantedBy=default.target", text)
-        self.assertIn("h07p-server worker dsh --web", dsh)
-        self.assertIn("h07p-server worker opencode --web", opencode)
-        self.assertIn("EnvironmentFile=/home/huou07/.config/huou07-playground/opencode-web.env", opencode)
+        self.assertIn("ts-server worker dsh --web", dsh)
+        self.assertIn("ts-server worker opencode --web", opencode)
+        self.assertIn("EnvironmentFile=/home/huou07/.config/turtle-shell/opencode-web.env", opencode)
         self.assertNotIn("--pure", opencode)
         self.assertNotIn("sudo", dsh + opencode)
         self.assertNotIn("0.0.0.0", dsh + opencode)
@@ -191,8 +191,35 @@ class CleanInstallTests(unittest.TestCase):
                 wanted & after,
                 f"{path.name} both installs into and orders after {sorted(wanted & after)}")
 
+    def test_single_user_installer_adopts_data_from_the_pre_rename_layout(self):
+        # An existing host keeps its owner database, registry and NAS under the
+        # huou07-playground directories. The renamed installer must adopt that
+        # data, and must not overwrite a newer Turtle Shell file with the old copy.
+        installer = (ROOT / "deploy/install-single-user.sh").read_text()
+        self.assertIn('/.local/share/huou07-playground', installer)
+        self.assertIn('/.config/huou07-playground', installer)
+        self.assertIn('cp -an --preserve=mode', installer)
+        adopt = installer.index('Adopting data from the pre-rename layout')
+        write = installer.index('Writing single-user configuration')
+        units = installer.index('cat >"$UNITS/turtle-shell-helper.service"')
+        self.assertLess(adopt, write)
+        self.assertLess(adopt, units)
+
+        # Positive control for the copy flags: an existing target file survives.
+        with tempfile.TemporaryDirectory() as root:
+            legacy = Path(root) / "legacy"
+            target = Path(root) / "target"
+            (legacy / "nas").mkdir(parents=True)
+            target.mkdir()
+            (legacy / "owner.db").write_text("old\n")
+            (legacy / "nas" / "note.txt").write_text("nas\n")
+            (target / "owner.db").write_text("new\n")
+            subprocess.run(["cp", "-an", "--preserve=mode", f"{legacy}/.", f"{target}/"], check=True)
+            self.assertEqual((target / "owner.db").read_text(), "new\n")
+            self.assertEqual((target / "nas" / "note.txt").read_text(), "nas\n")
+
     def test_single_user_units_do_not_order_after_their_own_install_target(self):
-        # huou07-playground-helper.service was WantedBy=default.target *and* After=default.target.
+        # turtle-shell-helper.service was WantedBy=default.target *and* After=default.target.
         # systemd then reports "Found ordering cycle" at boot and deletes the start
         # jobs of the helper, the dashboard and the OpenCode worker.
         installer = (ROOT / "deploy/install-single-user.sh").read_text()
@@ -217,31 +244,31 @@ class CleanInstallTests(unittest.TestCase):
 
     def test_units_keep_the_upstream_application_names(self):
         # The service names are a debugging/documentation surface: `systemctl --user
-        # status dsh` and `opencode-web` are searchable, `h07p-dsh` was not. The
-        # legacy h07p-* names survive only where an older host is being retired.
+        # status dsh` and `opencode-web` are searchable, `ts-dsh` was not. The
+        # legacy ts-* names survive only where an older host is being retired.
         shipped = sorted(path.name for path in ROOT.glob("deploy/package/*.service"))
         self.assertEqual(
             shipped,
-            ["dsh.service", "huou07-playground-helper.service",
-             "huou07-playground.service", "opencode-web.service"])
+            ["dsh.service", "opencode-web.service",
+             "turtle-shell-helper.service", "turtle-shell.service"])
         installer = (ROOT / "deploy/install-single-user.sh").read_text()
         written = sorted(re.findall(
             r'cat >"\$UNITS/(?P<name>[^"]+\.service)" <<EOF', installer))
         self.assertEqual(
             written,
-            ["dsh.service", "huou07-playground-helper.service",
-             "huou07-playground.service", "opencode-web.service"])
+            ["dsh.service", "opencode-web.service",
+             "turtle-shell-helper.service", "turtle-shell.service"])
         # Any other shipped reference must name a file that actually exists, so a
         # rename cannot leave a lifecycle script looking for a vanished unit.
-        references = set(re.findall(r'"((?:h07p-|huou07-)[a-z-]+\.service)"',
+        references = set(re.findall(r'"((?:ts-|huou07-)[a-z-]+\.service)"',
                                     installer))
         self.assertTrue(references <= {
-            "h07p-helper.service", "h07p-dsh.service", "h07p-opencode.service",
-            "huou07-playground-helper.service", "huou07-playground.service",
+            "ts-helper.service", "ts-dsh.service", "ts-opencode.service",
+            "turtle-shell-helper.service", "turtle-shell.service",
             "dsh.service", "opencode-web.service"})
         for suffix in ("", ".d"):
-            for stale in ("h07p-dsh.service" + suffix, "h07p-opencode.service" + suffix,
-                          "h07p-helper.service" + suffix):
+            for stale in ("ts-dsh.service" + suffix, "ts-opencode.service" + suffix,
+                          "ts-helper.service" + suffix):
                 self.assertNotIn(stale, (ROOT / "deploy/package/lifecycle.py").read_text())
 
     def test_installer_drives_kiri_and_never_podman(self):
@@ -275,7 +302,7 @@ class CleanInstallTests(unittest.TestCase):
 
     def test_container_staging_uses_only_disposable_names_and_no_inference(self):
         staging = (ROOT / "deploy/check-user-app-runtime.py").read_text()
-        self.assertIn('"h07-check-" + secrets.token_hex(5)', staging)
+        self.assertIn('"ts-check-" + secrets.token_hex(5)', staging)
         self.assertIn("Temporary staging containers and volumes removed.", staging)
         self.assertIn("/health/readiness", staging)
         self.assertIn("/api/health", staging)

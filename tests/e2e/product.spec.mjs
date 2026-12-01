@@ -12,7 +12,7 @@ async function signInOwner(page) {
 async function gotoOwner(page, path) {
   await page.goto(path);
   if (!automaticSignIn.has(page)) return;
-  await page.evaluate(() => window.h07pSessionReady);
+  await page.evaluate(() => window.tsSessionReady);
   if (!(await page.locator('#owner-account').textContent()).includes('Sign out')) await signInOwner(page);
 }
 
@@ -27,7 +27,7 @@ async function fixture(page, { authenticated = true, entries = [], apps = [], fa
     let body; try { body = request.postDataJSON(); } catch {}
     calls.push({ path, method: request.method(), body, headers: request.headers(), url });
     let response = {}, status = 200;
-    const proof = request.headers()['x-h07p-csrf'] === 'fixture-csrf';
+    const proof = request.headers()['x-ts-csrf'] === 'fixture-csrf';
     const ticket = tickets.get(url.searchParams.get('ticket'));
     const ticketAllowed = ticket && path === '/api/fs/' + ticket.kind && url.searchParams.get('area') === ticket.area && url.searchParams.get('path') === ticket.path;
     if (!path.startsWith('/api/owner/') && path !== '/api/health' && (!signedIn || (!proof && !ticketAllowed))) return route.fulfill({ status: 401, json: { error: 'Owner proof required' } });
@@ -83,7 +83,7 @@ test('owner login keeps credentials out of storage and logout clears private bro
   expect(storage).not.toMatch(/fixture-csrf|synthetic-password/);
   await page.getByRole('button', { name: 'fixture-owner · Sign out' }).click();
   await expect(page.getByRole('button', { name: 'private.txt', exact: true })).toHaveCount(0);
-  expect(calls.find(call => call.path === '/api/owner/logout').headers['x-h07p-csrf']).toBe('fixture-csrf');
+  expect(calls.find(call => call.path === '/api/owner/logout').headers['x-ts-csrf']).toBe('fixture-csrf');
 });
 
 test('NAS safely previews text, downloads active formats and requires permanent-delete confirmation', async ({ page }) => {
@@ -105,7 +105,7 @@ test('NAS safely previews text, downloads active formats and requires permanent-
   await page.getByRole('button', { name: 'Permanently delete', exact: true }).click();
   await expect(page.getByRole('dialog').getByRole('status')).toContainText('note.txt: deleted');
   expect(calls.find(call => call.body?.action === 'delete').body.confirmed).toBe(true);
-  expect(calls.find(call => call.body?.action === 'delete').headers['x-h07p-csrf']).toBe('fixture-csrf');
+  expect(calls.find(call => call.body?.action === 'delete').headers['x-ts-csrf']).toBe('fixture-csrf');
 });
 
 test('host errors retry and desktop/mobile themes retain usable layout', async ({ page }, testInfo) => {
@@ -158,7 +158,7 @@ test('partial cut preserves failed items and upload sends raw bytes with CSRF', 
   await expect(page.getByRole('dialog', { name: 'Upload to /' }).getByRole('status')).toContainText('uploaded');
   const upload = state.calls.find(call => call.path === '/api/fs/upload');
   expect(upload.method).toBe('PUT');
-  expect(upload.headers['x-h07p-csrf']).toBe('fixture-csrf');
+  expect(upload.headers['x-ts-csrf']).toBe('fixture-csrf');
   expect(upload.url.searchParams.get('path')).toBe('/upload.txt');
 });
 
@@ -176,7 +176,7 @@ test('legacy application editor sends owner CSRF and refreshes telemetry immedia
   await page.getByRole('button', { name: 'Add application', exact: true }).click();
   await expect(page.locator('#app-form-status')).toHaveText('Saved.');
   const save = state.calls.find(call => call.path === '/api/apps' && call.method === 'POST');
-  expect(save.headers['x-h07p-csrf']).toBe('fixture-csrf');
+  expect(save.headers['x-ts-csrf']).toBe('fixture-csrf');
   expect(save.body.app.name).toBe('CSRF fixture');
 });
 
@@ -253,7 +253,7 @@ test('VPN HTTP origin opens owner dialogs without randomUUID and applies nothing
   const scanRequests=recorded.filter(call=>call.path==='/api/control/scan');
   expect(scanRequests).toHaveLength(1);
   expect(scanRequests[0].body.mode).toBe('block');
-  expect(scanRequests[0].headers['x-h07p-csrf']).toBe('fixture-csrf');
+  expect(scanRequests[0].headers['x-ts-csrf']).toBe('fixture-csrf');
   expect(errors).toEqual([]);
 });
 
@@ -262,7 +262,7 @@ test('NAS and Storage search scopes filenames and opens a result folder', async 
   const requests=[];
   await page.route('**/api/fs/search',async route=>{
     requests.push(route.request().postDataJSON());
-    expect(route.request().headers()['x-h07p-csrf']).toBe('fixture-csrf');
+    expect(route.request().headers()['x-ts-csrf']).toBe('fixture-csrf');
     await route.fulfill({json:{path:'/',entries:[{name:'Report.txt',path:'/nested/Report.txt',kind:'file',size:12}],total:1,visited:20,partial:true,private:true}});
   });
   for(const [routeName,area,label] of [['files','nas','Search NAS filenames'],['storage','storage','Search Storage filenames']]){
@@ -303,13 +303,13 @@ test('cookie alone reveals no owner proof and reload requires signing in again',
   expect(calls.filter(call => !call.path.startsWith('/api/owner/'))).toHaveLength(0);
   await signInOwner(page);
   const confirmation = calls.filter(call => call.path === '/api/owner/session').at(-1);
-  expect(confirmation.headers['x-h07p-csrf']).toBe('fixture-csrf');
+  expect(confirmation.headers['x-ts-csrf']).toBe('fixture-csrf');
   const beforeReload = calls.length;
   await page.reload();
   await expect(page.getByRole('dialog', { name: 'Owner sign in' })).toBeVisible();
   const afterReload = calls.slice(beforeReload);
   expect(afterReload.filter(call => !call.path.startsWith('/api/owner/'))).toHaveLength(0);
-  expect(afterReload.find(call => call.path === '/api/owner/session').headers['x-h07p-csrf']).toBeUndefined();
+  expect(afterReload.find(call => call.path === '/api/owner/session').headers['x-ts-csrf']).toBeUndefined();
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('fixture-csrf');
 });
 
@@ -323,8 +323,8 @@ test('login proof accompanies every private API GET including text preview and s
   const privateReads = calls.filter(call => call.method === 'GET' && !['/api/owner/session', '/api/health'].includes(call.path));
   expect(privateReads.some(call => call.path === '/api/metrics')).toBe(true);
   expect(privateReads.some(call => call.path === '/api/fs/preview')).toBe(true);
-  for (const call of privateReads) expect(call.headers['x-h07p-csrf'], call.path).toBe('fixture-csrf');
-  expect(calls.filter(call => call.path === '/api/owner/session').at(-1).headers['x-h07p-csrf']).toBe('fixture-csrf');
+  for (const call of privateReads) expect(call.headers['x-ts-csrf'], call.path).toBe('fixture-csrf');
+  expect(calls.filter(call => call.path === '/api/owner/session').at(-1).headers['x-ts-csrf']).toBe('fixture-csrf');
 });
 
 test('image video and download browser requests use path-scoped tickets without owner proof in URLs', async ({ page }) => {
@@ -346,11 +346,11 @@ test('image video and download browser requests use path-scoped tickets without 
   expect(tickets.some(call => call.body.kind === 'preview' && call.body.path === '/photo.png')).toBe(true);
   expect(tickets.some(call => call.body.kind === 'preview' && call.body.path === '/clip.webm')).toBe(true);
   expect(tickets.some(call => call.body.kind === 'download')).toBe(true);
-  for (const call of tickets) expect(call.headers['x-h07p-csrf']).toBe('fixture-csrf');
+  for (const call of tickets) expect(call.headers['x-ts-csrf']).toBe('fixture-csrf');
   for (const call of calls.filter(call => ['/api/fs/preview', '/api/fs/download'].includes(call.path))) {
     expect(call.url.searchParams.get('ticket')).toMatch(/^fixture-ticket-/);
     expect(call.url.href).not.toContain('fixture-csrf');
-    expect(call.headers['x-h07p-csrf']).toBeUndefined();
+    expect(call.headers['x-ts-csrf']).toBeUndefined();
   }
 });
 
@@ -383,7 +383,7 @@ test('app icons use authenticated blobs and harness launch fetches its private U
   await expect(page.locator('.app-icon').first()).toHaveAttribute('src', /^blob:/);
   const iconCalls = calls.filter(call => call.path === '/api/apps/icon');
   expect(iconCalls.length).toBeGreaterThan(0);
-  for (const call of iconCalls) expect(call.headers['x-h07p-csrf']).toBe('fixture-csrf');
+  for (const call of iconCalls) expect(call.headers['x-ts-csrf']).toBe('fixture-csrf');
   const ordinary = page.getByRole('link', { name: 'Open Ordinary', exact: true });
   await expect(ordinary).toHaveAttribute('href', 'https://example.invalid/ordinary');
   const opened = page.waitForEvent('popup');
@@ -392,7 +392,7 @@ test('app icons use authenticated blobs and harness launch fetches its private U
   await expect(popup).toHaveURL(/fixture-harness\/\?token=synthetic-onetime/);
   const launch = calls.find(call => call.path === '/api/apps/launch');
   expect(launch.url.searchParams.get('format')).toBe('json');
-  expect(launch.headers['x-h07p-csrf']).toBe('fixture-csrf');
+  expect(launch.headers['x-ts-csrf']).toBe('fixture-csrf');
   expect(launch.url.href).not.toContain('fixture-csrf');
   await popup.close();
   await page.getByRole('button', { name: 'fixture-owner · Sign out' }).click();
@@ -429,7 +429,7 @@ test('VPN setup reviews a selected app and preserves anonymous app authenticatio
   const call=calls.find(call=>call.path==='/api/setup/vpn/apps/add');
   expect(call.body.config).toEqual({name:'Anonymous fixture',target:'127.0.0.1:8088',port:18088});
   expect(Object.keys(call.body.config)).not.toContain('password');
-  expect(call.headers['x-h07p-csrf']).toBe('fixture-csrf');
+  expect(call.headers['x-ts-csrf']).toBe('fixture-csrf');
   expect(calls.filter(call=>call.path==='/api/apps'&&call.method==='POST')).toHaveLength(0);
 });
 

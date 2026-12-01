@@ -1,10 +1,10 @@
 async page => {
-  const fixture = __H07P_SYNTHETIC_FIXTURE__;
+  const fixture = __TS_SYNTHETIC_FIXTURE__;
   await page.setViewportSize({width:1280,height:900});
   const errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   await page.goto(fixture.base+'/#/files');
-  await page.evaluate(()=>window.h07pSessionReady);
+  await page.evaluate(()=>window.tsSessionReady);
   if(!(await page.locator('#owner-account').innerText()).includes('Sign out')){
     const login=page.getByRole('dialog',{name:'Owner sign in'});await login.waitFor();
     await login.getByLabel('Username').fill(fixture.username);await login.getByLabel('Password').fill(fixture.password);
@@ -22,7 +22,7 @@ async page => {
   const latency=await page.evaluate(async()=>{
     const times=[];
     for(let sample=0;sample<20;sample++){
-      const start=performance.now(),response=await window.h07pFetch('/api/fs/list?area=nas&path=%2F');
+      const start=performance.now(),response=await window.tsFetch('/api/fs/list?area=nas&path=%2F');
       if(!response.ok)throw Error('Synthetic NAS list failed');await response.json();times.push(performance.now()-start);
     }
     return times.sort((a,b)=>a-b);

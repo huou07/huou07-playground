@@ -5,7 +5,7 @@ values, runtime databases, private files, logs, or environment values were read.
 
 ## Runtime identity
 
-The owner identifies the installed application as v0.3.7. The Playground system
+The owner identifies the installed application as v0.3.7. The Turtle Shell system
 service was active, its selected release directory was labeled
 `0.3.7-acl-inherit-fix`, and the local health route returned `{"ok":true}`. The
 health route does not report a version; the exact version is therefore
@@ -13,7 +13,7 @@ owner-reported and corroborated by the active release label, not independently
 returned by the service.
 
 The running service executable resolved to the selected release's
-`bin/h07p-server`. Its SHA-256 was
+`bin/ts-server`. Its SHA-256 was
 `90626d3d4ee21d02f36bd2ed58fa61c10e4cce769931094e338894c96b901d3a`. This records
 the installed binary; no production rebuild or binary replacement was attempted.
 
@@ -43,7 +43,7 @@ by SHA-256. Deployed `gpu.py`, `power.py`, `wg_status.py`, and
 `private-services.json` also matched their source paths in that commit. The
 packaged Gitleaks configuration matched `deploy/package/gitleaks.toml`. Together
 with the exact helper blob match, these comparisons map the deployed first-party
-files to the recovered source tree. The four installed Playground/helper/worker
+files to the recovered source tree. The four installed Turtle Shell/helper/worker
 systemd unit files also matched their `deploy/package/*.service` sources by
 SHA-256. The active timer templates are mapped under `deploy/systemd/`.
 
@@ -68,7 +68,7 @@ values, were not read.
 | Monitoring and application status | `crates/server/src/telemetry.rs` |
 | Python telemetry support files packaged beside the server | `deploy/gpu.py`, `power.py`, `wg_status.py`, `private-services.json` |
 | VPN/app relays and supported login adapters | `crates/server/src/relays.rs`, `native_proxy.rs`, `vpn_apps.rs`, `app_logins.rs` |
-| Debian install, update, rollback, and removal | `deploy/package/`, `tools/build-deb.sh`, `tools/h07p-install.sh` |
+| Debian install, update, rollback, and removal | `deploy/package/`, `tools/build-deb.sh`, `tools/ts-install.sh` |
 | Regression and acceptance coverage | `tests/native/`, `tests/package-*.sh`, `tests/e2e/`, `tests/` |
 
 The public `codex/h07p-product` branch held the recovered implementation while
@@ -83,7 +83,7 @@ The production installation is an artifact, not the complete source tree. The
 source checkout supplies the first-party implementation listed above. External
 harnesses, model providers, databases, runtime credentials, user files, host
 policy state, and private service configuration are separate and are not
-published as Playground source. Existing service configuration remains
+published as Turtle Shell source. Existing service configuration remains
 owner-managed.
 
 Source presence and production health do not prove every feature journey. This

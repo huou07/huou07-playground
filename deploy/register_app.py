@@ -17,7 +17,7 @@ from web.app import mutate_app_registry, validate_app_entries
 def register_default_app(app: dict, migrate_url_from: tuple[str, ...] = (), migrate_health_from: tuple[str, ...] = ()) -> bool:
     """Register installed apps, migrating only explicitly listed old defaults."""
     app = validate_app_entries({"apps": [app]})[0]
-    path = Path(os.environ.get("APPS_FILE", "/var/lib/huou07-playground/apps.json"))
+    path = Path(os.environ.get("APPS_FILE", "/var/lib/turtle-shell/apps.json"))
     if path.is_symlink() or not path.is_file():
         raise OSError("Application registry path is unavailable.")
     apps = validate_app_entries(json.loads(path.read_text()))

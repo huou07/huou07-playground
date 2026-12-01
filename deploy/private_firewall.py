@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from web.private_services import load_services
 
 
-STATE_DIR = Path("/etc/huou07-playground")
+STATE_DIR = Path("/etc/turtle-shell")
 TCP_STATE = STATE_DIR / "wg-private-web-access.ports"
 UDP_STATE = STATE_DIR / "wg-udp-access.rules"
 UFW = "/usr/sbin/ufw"

@@ -13,8 +13,8 @@ PROJECTS = {
     'AEH': ('home/huou07/dsh projects', HOME / 'AEH'),
     'OR': ('home/huou07/Projects/OR', BACKUP / 'prepared-projects/OR'),
     'VCE': ('home/huou07/Projects/VCE', BACKUP / 'prepared-projects/VCE'),
-    'H07P': ('home/huou07/Projects/huou07-playground', HOME / 'Projects/H07P'),
-    'H07P-setup': ('home/huou07/huou07-playground-setup', BACKUP / 'prepared-projects/H07P-setup'),
+    'TurtleShell': ('home/huou07/Projects/TurtleShell', HOME / 'Projects/TurtleShell'),
+    'TurtleShell-setup': ('home/huou07/turtle-shell-setup', BACKUP / 'prepared-projects/turtle-shell-setup'),
 }
 
 def git(path, *args):

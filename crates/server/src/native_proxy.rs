@@ -138,7 +138,7 @@ pub(crate) fn change_public_login(username: &str, password: &str) -> Result<(), 
         if renamed {
             state.auth = None;
             disconnect(&mut state);
-            return Err("Login persistence is uncertain. The bridge was disabled; repair storage and restart the H07P helper before retrying.".into());
+            return Err("Login persistence is uncertain. The bridge was disabled; repair storage and restart the TS helper before retrying.".into());
         }
         return Err("Could not save the public web login".into());
     }
@@ -259,7 +259,7 @@ fn rewrite(head: &[u8], expected: &str, replacement: Option<&str>) -> Result<Req
                 let cookies: Vec<_> = value
                     .split(';')
                     .map(str::trim)
-                    .filter(|c| c.split_once('=').is_none_or(|(k, _)| k != "h07p_owner"))
+                    .filter(|c| c.split_once('=').is_none_or(|(k, _)| k != "ts_owner"))
                     .collect();
                 cookie |= !cookies.is_empty();
                 if !cookies.is_empty() {
@@ -485,7 +485,7 @@ fn serve_inner(
         respond(
             &mut client,
             "401 Unauthorized",
-            "WWW-Authenticate: Basic realm=\"Playground native web\"\r\n",
+            "WWW-Authenticate: Basic realm=\"Turtle Shell native web\"\r\n",
             cors_origin.as_deref(),
         );
         bytes.fill(0);
@@ -595,12 +595,12 @@ mod tests {
         let origin = same_origin(request).unwrap();
         let response = error_response(
             "401 Unauthorized",
-            "WWW-Authenticate: Basic realm=\"Playground native web\"\r\n",
+            "WWW-Authenticate: Basic realm=\"Turtle Shell native web\"\r\n",
             Some(&origin),
         );
         assert!(response.contains("Access-Control-Allow-Origin: http://127.0.0.1:14096\r\n"));
         assert!(response.contains("Vary: Origin\r\n"));
-        assert!(response.contains("WWW-Authenticate: Basic realm=\"Playground native web\"\r\n"));
+        assert!(response.contains("WWW-Authenticate: Basic realm=\"Turtle Shell native web\"\r\n"));
 
         for request in [
             &b"GET / HTTP/1.1\r\nHost: 127.0.0.1:14096\r\nOrigin: http://attacker.example"[..],
@@ -621,11 +621,11 @@ mod tests {
     fn owner_authentication_is_replaced_not_forwarded() {
         let public = basic("owner", "synthetic-public").unwrap();
         let private = basic("backend", "synthetic-worker").unwrap();
-        let req=rewrite(format!("POST /message HTTP/1.1\r\nHost: local\r\nAuthorization: {public}\r\nCookie: h07p_owner=fixture; native_session=ok\r\nContent-Length: 2").as_bytes(),&public,Some(&private)).unwrap();
+        let req=rewrite(format!("POST /message HTTP/1.1\r\nHost: local\r\nAuthorization: {public}\r\nCookie: ts_owner=fixture; native_session=ok\r\nContent-Length: 2").as_bytes(),&public,Some(&private)).unwrap();
         let header = String::from_utf8(req.header).unwrap();
         assert!(header.contains(&private));
         assert!(!header.contains(&public));
-        assert!(!header.contains("h07p_owner"));
+        assert!(!header.contains("ts_owner"));
         assert!(header.contains("native_session=ok"));
         assert_eq!(req.length, 2);
         assert!(header.contains("Connection: close"));
@@ -695,7 +695,7 @@ mod tests {
                 let header = String::from_utf8(header).unwrap();
                 assert!(header.contains("Authorization: Basic backend"));
                 assert!(!header.contains("Basic owner"));
-                assert!(!header.contains("h07p_owner"));
+                assert!(!header.contains("ts_owner"));
                 if websocket {
                     stream.write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n").unwrap();
                     let mut payload = [0; 5];
@@ -724,7 +724,7 @@ mod tests {
             } else {
                 "Content-Length: 2\r\n"
             };
-            write!(client,"POST /message HTTP/1.1\r\nHost: fixture\r\nAuthorization: Basic owner\r\nCookie: h07p_owner=synthetic\r\n{extra}\r\n{}",if websocket{""}else{"{}"}).unwrap();
+            write!(client,"POST /message HTTP/1.1\r\nHost: fixture\r\nAuthorization: Basic owner\r\nCookie: ts_owner=synthetic\r\n{extra}\r\n{}",if websocket{""}else{"{}"}).unwrap();
             if websocket {
                 let mut header = Vec::new();
                 let mut byte = [0; 1];

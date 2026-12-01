@@ -6,7 +6,7 @@ use std::{
 };
 pub fn run() {
     crate::vpn_apps::restore();
-    let config = std::env::var("H07P_PRIVATE_SERVICES").unwrap_or_else(|_| {
+    let config = std::env::var("TS_PRIVATE_SERVICES").unwrap_or_else(|_| {
         crate::paths::app_config()
             .join("private-services.json")
             .to_string_lossy()

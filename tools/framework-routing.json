@@ -10,13 +10,13 @@
         "code-investigate"
       ],
       "excluded": [
-        "h07p-files"
+        "ts-files"
       ]
     },
     {
       "id": "organize",
       "category": "positive",
-      "request": "Organize the existing H07P repository.",
+      "request": "Organize the existing TS repository.",
       "expected": [
         "project-bootstrap"
       ],
@@ -27,13 +27,13 @@
     {
       "id": "status",
       "category": "negative",
-      "request": "Report progress and the next incomplete H07P outcome.",
+      "request": "Report progress and the next incomplete TS outcome.",
       "expected": [
         "project-steward"
       ],
       "excluded": [
         "verify-debug",
-        "h07p-efficiency-ci"
+        "ts-efficiency-ci"
       ]
     },
     {
@@ -66,7 +66,7 @@
         "security-review"
       ],
       "excluded": [
-        "h07p-files"
+        "ts-files"
       ]
     },
     {
@@ -77,7 +77,7 @@
         "skill-maintainer"
       ],
       "excluded": [
-        "h07p-efficiency-ci"
+        "ts-efficiency-ci"
       ]
     },
     {
@@ -85,11 +85,11 @@
       "category": "subtle",
       "request": "Let a worker write a file but never delete or rename it.",
       "expected": [
-        "h07p-isolation",
+        "ts-isolation",
         "security-review"
       ],
       "excluded": [
-        "h07p-files"
+        "ts-files"
       ]
     },
     {
@@ -97,10 +97,10 @@
       "category": "subtle",
       "request": "Propose Allow candidates without saying they are safe or applying rules.",
       "expected": [
-        "h07p-isolation"
+        "ts-isolation"
       ],
       "excluded": [
-        "h07p-efficiency-ci"
+        "ts-efficiency-ci"
       ]
     },
     {
@@ -108,7 +108,7 @@
       "category": "positive",
       "request": "Implement NAS upload cancellation and recover a partial cross-filesystem move.",
       "expected": [
-        "h07p-files"
+        "ts-files"
       ],
       "excluded": [
         "project-bootstrap"
@@ -119,10 +119,10 @@
       "category": "positive",
       "request": "Port metrics from Python to Rust and compare the same fixture workload.",
       "expected": [
-        "h07p-efficiency-ci"
+        "ts-efficiency-ci"
       ],
       "excluded": [
-        "h07p-files"
+        "ts-files"
       ]
     },
     {
@@ -144,7 +144,7 @@
         "code-investigate"
       ],
       "excluded": [
-        "h07p-files"
+        "ts-files"
       ]
     },
     {
@@ -154,8 +154,8 @@
       "expected": [],
       "excluded": [
         "ui-ux-review",
-        "h07p-files",
-        "h07p-isolation"
+        "ts-files",
+        "ts-isolation"
       ]
     },
     {

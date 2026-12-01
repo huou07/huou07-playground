@@ -1,7 +1,7 @@
 [Unit]
-Description=H07P OpenCode managed policy worker
-After=network-online.target huou07-playground-helper.service
-Requires=huou07-playground-helper.service
+Description=TS OpenCode managed policy worker
+After=network-online.target turtle-shell-helper.service
+Requires=turtle-shell-helper.service
 
 [Service]
 LimitCORE=0
@@ -10,8 +10,8 @@ Type=simple
 User=huou07
 Group=huou07
 WorkingDirectory=/home/huou07/Projects
-EnvironmentFile=/home/huou07/.config/huou07-playground/opencode-web.env
-ExecStart=/opt/huou07-playground/current/bin/h07p-server worker opencode --web
+EnvironmentFile=/home/huou07/.config/turtle-shell/opencode-web.env
+ExecStart=/opt/turtle-shell/current/bin/ts-server worker opencode --web
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes
