@@ -43,6 +43,7 @@ procedures or treat its reported state as current.
 | [CLEAN-REINSTALL.md](CLEAN-REINSTALL.md) | Dated reinstall walkthrough | Historical |
 | [ORDINARY-USER-REINSTALL.md](ORDINARY-USER-REINSTALL.md) | Dated completed owner-run cutover; its model has no per-harness UID boundary | Historical |
 | [AUDIT-2026-10-15.md](AUDIT-2026-10-15.md) | Dated source inspection and its limits | Historical |
+| [evidence/production-v0.3.7-source-provenance.md](evidence/production-v0.3.7-source-provenance.md) | Dated record of what production v0.3.7 contained and what was not read | Historical |
 | [history/SKILLS.md](history/SKILLS.md) | Pointer-only stub; `skills.md` is authoritative | Historical |
 | [history/STATUS.md](history/STATUS.md) | Dated deployment snapshot; superseded by ROADMAP.md | Historical |
 | [history/PERFORMANCE.md](history/PERFORMANCE.md) | Dated samples; no enforced budget | Historical |
