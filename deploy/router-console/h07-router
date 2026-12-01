@@ -25,6 +25,9 @@ die() { echo "h07-router: $*" >&2; exit 1; }
 # shellcheck disable=SC1090
 . "$ENVF"
 : "${ROUTER_URL:?}" "${ROUTER_USER:?}" "${ROUTER_PASS:?}"
+# The helpers are node scripts; without export they would never see the
+# sourced credentials and would abort with ROUTER_USER/ROUTER_PASS missing.
+export ROUTER_URL ROUTER_USER ROUTER_PASS
 
 reachable() {
   curl -sk -o /dev/null -m 5 -w '%{http_code}' "$ROUTER_URL/cgi-bin/login.asp"

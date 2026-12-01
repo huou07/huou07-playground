@@ -45,6 +45,11 @@ DEFAULT_TTL = 60
 DEFAULT_TOKEN_FILE = Path("/etc/huou07-playground/cloudflare-ddns.token")
 DEFAULT_STATE_FILE = Path("/var/lib/huou07-ddns/state.json")
 DEFAULT_TIMEOUT = 12
+# A single timed-out request used to fail the whole run, and at a 60 s cadence
+# a transient Cloudflare hiccup then skipped a minute of publishing. Retry the
+# transport-level failures (status 0) and the 5xx responses a few times first.
+API_ATTEMPTS = 3
+API_BACKOFF = 2.0
 
 # IPv4 on this uplink sits behind a carrier NAT that neither forwards inbound
 # traffic nor hands the same public address to two flows, so an A record can
@@ -251,7 +256,7 @@ class Cloudflare:
                 "Content-Type": "application/json",
             },
         )
-        status, parsed = self.fetcher(request)
+        status, parsed = request_with_retries(request, self.fetcher)
         if status >= 400 or not isinstance(parsed, dict) or not parsed.get("success"):
             errors = (parsed or {}).get("errors") if isinstance(parsed, dict) else None
             raise DdnsError(f"Cloudflare {method} {path} failed: HTTP {status} {errors}")
@@ -296,6 +301,28 @@ def read_token(path: Path) -> str:
     return token
 
 
+def request_with_retries(request, fetcher=None, attempts: int | None = None, backoff: float | None = None):
+    """Run one request, retrying transport failures and 5xx answers.
+
+    ``status == 0`` is how ``http_json`` reports "no answer at all" (DNS, route,
+    timeout, refused), which is exactly the class of failure a retry fixes. 4xx
+    is a decision by Cloudflare and is returned immediately. The knobs default to
+    the module constants at call time so tests (and an operator in a hurry) can
+    turn the wait off.
+    """
+    call = fetcher or http_json
+    attempts = API_ATTEMPTS if attempts is None else attempts
+    backoff = API_BACKOFF if backoff is None else backoff
+    status, parsed = 0, {}
+    for attempt in range(1, attempts + 1):
+        status, parsed = call(request)
+        if status != 0 and status < 500:
+            return status, parsed
+        if attempt < attempts:
+            time.sleep(backoff * attempt)
+    return status, parsed
+
+
 def read_zone(token: str, record: str | None = None, fetcher=None) -> str:
     """Zone id is derived from the record name, not configured twice."""
     name = record or DEFAULT_RECORD
@@ -305,7 +332,7 @@ def read_zone(token: str, record: str | None = None, fetcher=None) -> str:
         f"{API}/zones?name={name.split('.', 1)[1]}",
         headers={"Authorization": f"Bearer {token}"},
     )
-    status, parsed = (fetcher or http_json)(request)
+    status, parsed = request_with_retries(request, fetcher)
     if status != 200 or not parsed.get("result"):
         detail = parsed.get("error") if isinstance(parsed, dict) else None
         raise DdnsError(
