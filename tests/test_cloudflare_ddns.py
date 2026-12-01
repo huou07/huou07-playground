@@ -99,9 +99,23 @@ class NeedsUpdateTests(unittest.TestCase):
 
 
 class CloudflareClientTests(unittest.TestCase):
+    def setUp(self):
+        # The retry waits are real sleeps; keep the suite fast and still cover
+        # the retry counts.
+        self._backoff = ddns.API_BACKOFF
+        ddns.API_BACKOFF = 0
+
+    def tearDown(self):
+        ddns.API_BACKOFF = self._backoff
+
     def client(self, replies):
+        """A client that replays canned replies and keeps the last one on retry."""
         token = 'x' * 24
-        return ddns.Cloudflare(token, 'zone-id', fetcher=lambda request: replies.pop(0))
+
+        def fetcher(request):
+            return replies.pop(0) if len(replies) > 1 else replies[0]
+
+        return ddns.Cloudflare(token, 'zone-id', fetcher=fetcher)
 
     def test_get_record_matches_name_and_type(self):
         body = {'success': True, 'result': [
@@ -114,6 +128,40 @@ class CloudflareClientTests(unittest.TestCase):
         self.assertIsNone(self.client([(200, {'success': True, 'result': []})]).get_record('vpn.example.com', 'AAAA'))
         with self.assertRaises(ddns.DdnsError):
             self.client([(500, {'success': False, 'errors': [{'code': 10500}]})]).get_record('vpn.example.com', 'AAAA')
+
+    def test_transport_failure_is_retried_before_giving_up(self):
+        calls = []
+
+        def fetcher(request):
+            calls.append(request.full_url)
+            return (0, {'error': 'TimeoutError: read timed out'}) if len(calls) < 2 else (200, {'success': True, 'result': []})
+
+        self.assertEqual(ddns.Cloudflare('x' * 24, 'zone-id', fetcher=fetcher).get_record('vpn.example.com', 'AAAA'), None)
+        self.assertEqual(len(calls), 2)
+
+    def test_client_error_is_not_retried(self):
+        calls = []
+
+        def fetcher(request):
+            calls.append(request.full_url)
+            return 400, {'success': False, 'errors': [{'code': 9003}]}
+
+        client = ddns.Cloudflare('x' * 24, 'zone-id', fetcher=fetcher)
+        with self.assertRaises(ddns.DdnsError):
+            client.get_record('vpn.example.com', 'AAAA')
+        self.assertEqual(len(calls), 1)
+
+    def test_server_error_is_retried_then_reported(self):
+        calls = []
+
+        def fetcher(request):
+            calls.append(request.full_url)
+            return 500, {'success': False, 'errors': [{'code': 10500}]}
+
+        client = ddns.Cloudflare('x' * 24, 'zone-id', fetcher=fetcher)
+        with self.assertRaises(ddns.DdnsError):
+            client.get_record('vpn.example.com', 'AAAA')
+        self.assertEqual(len(calls), ddns.API_ATTEMPTS)
 
     def test_create_is_never_proxied(self):
         seen = {}
