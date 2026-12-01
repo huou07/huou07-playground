@@ -28,7 +28,6 @@ It describes routing candidates, not this session's exposed DSH skill names.
 
 | Skill / body | Use for | Exclude / neighboring route |
 | --- | --- | --- |
-| [ts-isolation](.agents/skills/ts-isolation/SKILL.md) | Owner authentication, secret detection, harness launch and same-UID limits | Ordinary telemetry or styling |
 | [ts-files](.agents/skills/ts-files/SKILL.md) | NAS/Storage operations, safe previews, transfer recovery and file UX | Generic navigation or isolation-only work |
 | [ts-efficiency-ci](.agents/skills/ts-efficiency-ci/SKILL.md) | Rust parity migration, resource costs, hosted CI and .deb acceptance | Routine docs/prompt edits |
 
@@ -63,7 +62,6 @@ this is not proof that a model selected or loaded them.
 | Request | Route |
 | --- | --- |
 | "Who calls the metrics collector?" | code-investigate |
-| "Stop a harness from reading my keys" | ts-isolation; state the same-UID limit honestly, then security-review |
 | "Write but prevent deletion in this folder" | ts-files; single-user mode has no per-harness operation mapping |
 | "Preview uploaded HTML safely" | ts-files; security-review if preview trust changes |
 | "Cut across filesystems failed halfway" | ts-files; verify-debug for observed check failure |

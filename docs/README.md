@@ -28,11 +28,6 @@ procedures or treat its reported state as current.
 | [NETWORK.md](NETWORK.md) | Remote access topology, IPv6-only DDNS, client and router | Current |
 | [REUSE.md](REUSE.md) | Upstream candidates, licensing and decisions | Current |
 | [UPGRADE-INTEGRATION-2026-10-17.md](UPGRADE-INTEGRATION-2026-10-17.md) | Source reconciliation record and decisions | Current |
-| [Credential Guard](security/credential-guard/README.md) | Opt-in monitoring, reviewed log cleanup and private recovery | Current |
-| [Credential Guard integration](security/credential-guard/INTEGRATION.md) | Guard wiring, limits and owner review flow | Current |
-| [Credential Guard proposed spec](security/credential-guard/proposed-spec-v1.md) | Proposed v1 detection design and its provenance | Current |
-| [DSH boundary repair](security/DSH-BOUNDARY-REPAIR.md) | DSH native-store boundary and repair procedure | Current |
-| [Credential Guard P0 security audit](security/credential-guard/p0/security-audit.md) | Threat review behind the Guard design | Current |
 | [prompts/IMPLEMENT-TS.md](prompts/IMPLEMENT-TS.md) | Owner handoff prompt | Current |
 | [../skills.md](../skills.md) | Shared system and project skill routing | Current |
 
@@ -53,7 +48,6 @@ procedures or treat its reported state as current.
 | [evidence/product-native-20261015.md](evidence/product-native-20261015.md) | Dated native/guest acceptance results | Historical |
 | [evidence/gui-deployed-20261016.md](evidence/gui-deployed-20261016.md) | Dated GUI deployment evidence | Historical |
 | [evidence/dependency-release-audit-2026-10-16.md](evidence/dependency-release-audit-2026-10-16.md) | Dated dependency and licence audit | Historical |
-| [Credential Guard P0 deployment preflight](security/credential-guard/p0/deployment-preflight.md) | Dated preflight for an earlier deployment attempt | Historical |
 
 They describe earlier deployments and samples; do not execute their host
 procedures or treat their reported state as current. Upstream licences and

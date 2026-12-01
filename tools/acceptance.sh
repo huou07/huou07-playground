@@ -172,7 +172,7 @@ if [ -f "$ROOT/node_modules/@playwright/test/package.json" ] && command -v node 
   # browser-evidence artifact uploads.
   if [ -e "$ROOT/test-results" ] \
     && [ -n "$(find "$ROOT/test-results" -maxdepth 0 ! -user "$(id -un)" -print 2>/dev/null)" ]; then
-    export TS_E2E_OUTPUT_DIR="$ROOT/.h07p-dev/e2e-results-uid$(id -u)"
+    export TS_E2E_OUTPUT_DIR="${TMPDIR:-/tmp}/ts-e2e-results-uid$(id -u)"
     printf 'e2e output dir: %s\n' "$TS_E2E_OUTPUT_DIR"
   fi
   run 'Browser journeys (Python backend)' env TS_E2E_BACKEND=python npm run test:e2e

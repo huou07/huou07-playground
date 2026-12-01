@@ -70,14 +70,3 @@ pub(crate) fn admin_socket() -> PathBuf {
 pub(crate) fn dsh_url_file() -> PathBuf {
     env_path("DSH_URL_FILE").unwrap_or_else(|| state().join("run/dsh-url"))
 }
-
-/// Native web launcher script used by the dsh web service.
-pub(crate) fn dsh_launcher() -> PathBuf {
-    env_path("TS_DSH_LAUNCHER")
-        .unwrap_or_else(|| home().join(".local/lib/turtle-shell/dsh-dashboard-launcher.py"))
-}
-
-/// Installed release root (`~/.local/lib/turtle-shell`).
-pub(crate) fn install_dir() -> PathBuf {
-    env_path("TS_INSTALL_DIR").unwrap_or_else(|| home().join(".local/lib/turtle-shell"))
-}

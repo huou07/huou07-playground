@@ -330,31 +330,8 @@ fn rpc_response(result: Result<Value, String>) -> Response {
         ),
     }
 }
-async fn status() -> Response {
-    rpc_response(rpc(&json!({"op":"status"})).await)
-}
-async fn control(Path(op): Path<String>, Json(mut v): Json<Value>) -> Response {
-    if op != "scan" {
-        return fail(StatusCode::NOT_FOUND, "Unknown control operation");
-    }
-    v["op"] = op.into();
-    rpc_response(rpc(&v).await)
-}
 async fn listing(Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
     let v = json!({"op":"fs_list","area":q.get("area").map_or("nas",String::as_str),"path":q.get("path").map_or("/",String::as_str),"offset":q.get("offset").and_then(|s|s.parse::<u64>().ok()).unwrap_or(0)});
-    rpc_response(rpc(&v).await)
-}
-async fn guard_get(Path(op): Path<String>) -> Response {
-    if !["status", "events"].contains(&op.as_str()) {
-        return fail(StatusCode::NOT_FOUND, "Unknown Guard view");
-    }
-    rpc_response(rpc(&json!({"op":format!("guard_{op}")})).await)
-}
-async fn guard_post(Path(op): Path<String>, Json(mut v): Json<Value>) -> Response {
-    if !["configure", "ack", "plan", "clean", "restore"].contains(&op.as_str()) {
-        return fail(StatusCode::NOT_FOUND, "Unknown Guard operation");
-    }
-    v["op"] = format!("guard_{op}").into();
     rpc_response(rpc(&v).await)
 }
 async fn vpn_apps_get() -> Response {
@@ -614,7 +591,6 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
         .route("/api/owner/login", post(login))
         .route("/api/owner/session", get(owner_session))
         .route("/api/owner/logout", post(logout))
-        .route("/api/control/status", get(status))
         .route("/api/setup/vpn/apps", get(vpn_apps_get))
         .route(
             "/api/setup/logins",
@@ -622,11 +598,6 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
         )
         .route("/api/setup/logins/change", post(app_logins_change))
         .route("/api/setup/vpn/apps/{op}", post(vpn_apps_post))
-        .route("/api/control/{op}", post(control))
-        .route(
-            "/api/security/credential-guard/{op}",
-            get(guard_get).post(guard_post),
-        )
         .route("/api/fs/list", get(listing))
         .route("/api/fs/search", post(file_search))
         .route("/api/fs/mutate", post(mutate))

@@ -21,7 +21,6 @@ async function fixture(page, { authenticated = true, entries = [], apps = [], fa
   const calls = [], files = [...entries], tickets = new Map();
   if (authenticated) automaticSignIn.add(page);
   let signedIn = authenticated, listFailure = failList;
-  let policy = { revision: 3, audit: [], capabilities: { acl: false, single_user: true, owner_auth: 'Linux PAM', nas_private: false } };
   await page.route('**/api/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname;
     let body; try { body = request.postDataJSON(); } catch {}
@@ -34,8 +33,6 @@ async function fixture(page, { authenticated = true, entries = [], apps = [], fa
     if (path === '/api/owner/session') response = { authenticated: signedIn && proof, username: signedIn && proof ? 'fixture-owner' : undefined };
     else if (path === '/api/owner/login') { signedIn = true; response = { authenticated: true, username: 'fixture-owner', csrf: 'fixture-csrf' }; }
     else if (path === '/api/owner/logout') { signedIn = false; response = { ok: true }; }
-    else if (path === '/api/control/status') response = policy;
-    else if (path === '/api/control/scan') response = { findings: [{ path: '/fixtures/.env', reason: 'credential filename', confidence: 'high' }, { path: '/fixtures/readme.md', reason: 'No known sensitive marker', confidence: 'medium' }], skipped: [{ path: '/fixtures/unreadable', reason: 'Permission denied' }], partial: true };
     else if (path === '/api/fs/ticket') {
       const ticket = 'fixture-ticket-' + tickets.size; tickets.set(ticket, body);
       response = { url: '/api/fs/' + body.kind + '?' + new URLSearchParams({ area: body.area, path: body.path, ticket }) };
@@ -65,7 +62,7 @@ async function fixture(page, { authenticated = true, entries = [], apps = [], fa
     else if (path === '/api/private-service-ports') response = { ports: [] };
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(response) });
   });
-  return { calls, setPolicy: next => { policy = next; }, getPolicy: () => policy };
+  return { calls };
 }
 
 test('owner login keeps credentials out of storage and logout clears private browser data', async ({ page }) => {
@@ -127,12 +124,12 @@ test('host errors retry and desktop/mobile themes retain usable layout', async (
       await testInfo.attach('storage-' + theme + '-' + width, { path: screenshot, contentType: 'image/png' });
     }
   }
-  await gotoOwner(page, '/#/permissions');
-  await expect(page.getByRole('button', { name: 'Auto Detect', exact: true })).toBeVisible();
+  await gotoOwner(page, '/#/home');
+  await expect(page.locator('#fans-value')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
-  const screenshot = testInfo.outputPath('security-light-360.png');
+  const screenshot = testInfo.outputPath('home-light-360.png');
   await page.screenshot({ fullPage: true, path: screenshot, animations: 'disabled' });
-  await testInfo.attach('security-light-360', { path: screenshot, contentType: 'image/png' });
+  await testInfo.attach('home-light-360', { path: screenshot, contentType: 'image/png' });
   expect(errors).toEqual([]);
 });
 
@@ -180,37 +177,6 @@ test('legacy application editor sends owner CSRF and refreshes telemetry immedia
   expect(save.body.app.name).toBe('CSRF fixture');
 });
 
-test('security view is read-only and reports the single-user audit history', async ({ page }) => {
-  const state = await fixture(page);
-  state.setPolicy({ ...state.getPolicy(), audit: [{ at: 1700000000, event: 'Fixture audit entry' }, { at: 1700000100, event: 'Owner signed in' }] });
-  await gotoOwner(page, '/#/permissions');
-  await expect(page.getByText('Revision 3 · single-user host', { exact: true })).toBeVisible();
-  await expect(page.getByText(/There is no worker account, no ACL layer and no broker approval/)).toBeVisible();
-  await expect(page.getByText(/Fixture audit entry/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Review impact', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Block', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('checkbox', { name: 'Enable worker launches' })).toHaveCount(0);
-  expect(state.calls.filter(call => call.path.startsWith('/api/setup/workers'))).toHaveLength(0);
-  expect(state.calls.filter(call => call.path === '/api/control/apply')).toHaveLength(0);
-});
-
-test('content scanning requires explicit scoped opt-in and never displays source excerpts', async ({ page }) => {
-  const state = await fixture(page);
-  await gotoOwner(page, '/#/permissions');
-  await page.getByRole('button', { name: 'Auto Detect', exact: true }).click();
-  const scan = page.getByRole('dialog', { name: 'Auto Detect · review suggestions' });
-  const content = scan.getByLabel('Include bounded content scan (Gitleaks)', { exact: true });
-  await expect(content).not.toBeChecked();
-  await scan.getByLabel('Scope (absolute path)', { exact: true }).fill('/fixtures/selected-scope');
-  await content.check();
-  await scan.getByRole('button', { name: 'Start scan' }).click();
-  await expect(scan.getByRole('status')).toContainText('Nothing has changed.');
-  expect(state.calls.find(call => call.path === '/api/control/scan').body).toMatchObject({ scope: '/fixtures/selected-scope', content: true });
-  await expect(scan.locator('pre')).toHaveCount(0);
-  await expect(scan.getByRole('button', { name: 'Review selected' })).toHaveCount(0);
-  expect(state.calls.filter(call => call.path.startsWith('/api/control/apply') || call.path.startsWith('/api/control/dry-run'))).toHaveLength(0);
-});
-
 test('failed login retains username, clears password and permits safe retry', async ({ page }) => {
   await fixture(page, { authenticated: false });
   let attempts = 0;
@@ -234,26 +200,24 @@ test('failed login retains username, clears password and permits safe retry', as
 
 test('VPN HTTP origin opens owner dialogs without randomUUID and applies nothing', async ({ page }) => {
   // WireGuard-only access is plain HTTP, where crypto.randomUUID is unavailable.
-  // Every dialog must still open and keep its heading association there; this
-  // used to be covered only through the removed permission rule editor.
+  // Every dialog must still open and keep its heading association there.
   await page.addInitScript(() => Object.defineProperty(Crypto.prototype, 'randomUUID', { value: undefined }));
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   const { calls: recorded } = await fixture(page, { authenticated: false });
-  await gotoOwner(page, '/#/permissions');
+  await page.route('**/api/apps/discover', route => {
+    recorded.push({ path: '/api/apps/discover', method: route.request().method(), headers: route.request().headers() });
+    return route.fulfill({ json: { available: true, apps: [{ name: 'Web service 8088', url: 'http://127.0.0.1:8088/', scope: 'localhost', http_status: 200, loopback_only: true }], checked: 1, partial: false, note: 'Login stays unchanged.' } });
+  });
+  await gotoOwner(page, '/#/settings');
   await signInOwner(page);
-  await page.getByRole('button', { name:'Auto Detect', exact:true }).click();
-  const scan=page.getByRole('dialog', { name:'Auto Detect · review suggestions' });
+  await page.getByRole('button', { name:'Detect web services', exact:true }).click();
+  const scan=page.getByRole('dialog', { name:'Detect web services' });
   const labelledBy=await scan.getAttribute('aria-labelledby');
   expect(labelledBy).toBeTruthy();
-  await expect(page.locator(`#${labelledBy}`)).toHaveText('Auto Detect · review suggestions');
-  await scan.getByLabel('Scope (absolute path)').fill('/fixtures');
-  await scan.getByRole('button', { name:'Start scan' }).click();
-  await expect(scan).toContainText('/fixtures/.env');
-  await expect(scan).toContainText('no permission layer');
-  const scanRequests=recorded.filter(call=>call.path==='/api/control/scan');
-  expect(scanRequests).toHaveLength(1);
-  expect(scanRequests[0].body.mode).toBe('block');
-  expect(scanRequests[0].headers['x-ts-csrf']).toBe('fixture-csrf');
+  await expect(page.locator(`#${labelledBy}`)).toHaveText('Detect web services');
+  await expect(scan.getByRole('status')).toContainText('web services detected');
+  const detectRequests=recorded.filter(call=>call.path==='/api/apps/discover');
+  expect(detectRequests).toHaveLength(1);
   expect(errors).toEqual([]);
 });
 
@@ -471,7 +435,7 @@ test('supported existing web password change requires confirmation and clears pa
   expect(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).not.toContain('synthetic-new-fixture-password');
 });
 
-test('file and permission views do not poll unrelated telemetry collectors',async({page})=>{
+test('file and storage views do not poll unrelated telemetry collectors',async({page})=>{
   const {calls}=await fixture(page);
   await gotoOwner(page,'/#/files');
   await expect(page.locator('#nas-browser')).toContainText('This folder is empty');

@@ -17,7 +17,7 @@ Last reviewed: 2026-10-18.
 | Debian Linux, owner host (live dashboard) | installed and healthy at version 0.3.x | MEASURED (live health) | systemd units + version check |
 | Debian package (`.deb`) | built by the release workflow | VERIFIED_NATIVE only for the artifact the workflow produced | hosted `release.yml` |
 | Browser matrix (Python and Rust lanes) | dashboard journeys on a disposable runner | VERIFIED_BEHAVIORAL | hosted `ci.yml` |
-| Disposable guest lab | packaging and adversarial-API acceptance | MEASURED in the guest only | `.h07p-dev` guest, not CI |
+| Disposable guest lab | packaging and adversarial-API acceptance | hosted CI runners | removed 2026-12-01; hosted jobs are the only disposable environment |
 | Windows / macOS | not claimed | — | — |
 
 Not claimed: any isolation between the owner and a harness (single-user mode has
@@ -30,7 +30,7 @@ or cross-platform support.
 |---|---|---|---|---|
 | Correctness | admission gate passes | `bash tools/acceptance.sh` | acceptance | see recorded result |
 | Correctness (source) | Python reference, deploy scripts and tests | `make check` | verify | see recorded result |
-| Security | PAM owner authentication, CSRF/Origin gate, peer-checked helper IPC, gitleaks with redaction, RustSec audit fails closed | `tools/security-audit.py`, `tools/release-audit.py`, `scan.rs` | CI jobs `security-audit`, `secret-scan` and `package-lifecycle`; owner-host audit stays manual | the audit tool now executes in CI against synthetic identities; real Debian findings remain owner-host evidence |
+| Security | PAM owner authentication, CSRF/Origin gate, peer-checked helper IPC, RustSec audit fails closed | `tools/release-audit.py` | CI jobs `secret-scan` and `package-lifecycle` | repository secret scan is gated; host-level review stays owner evidence, and there is no runtime scanner by design |
 | Performance | resource cost of the Rust server and the guest baseline | `tools/check-performance-budget.py` over `tools/measure-product.py` | acceptance (`tools/acceptance.sh` performance lane) | bounded budget enforced on the named machine class; see Performance budget |
 | Reliability | service health, restart, rollback of a package install | lifecycle scripts + systemd | lab/manual | partial |
 | Accessibility / UX | roles, focus paths and screenshots in the browser matrix | `tests/e2e/ux.spec.mjs` | CI browser lane | verified for covered journeys; no pixel assertions |
@@ -46,10 +46,9 @@ or cross-platform support.
    close it.
 2. The browser lane's Rust dashboard journeys are still unverified (see
    [VALIDATION.md](VALIDATION.md)); the Python lane is the one that runs.
-3. `tools/security-audit.py` now runs in the CI `security-audit` job, but only
-   against the synthetic identities that job creates. Its real Debian findings
-   (same-UID own-store access, live systemd properties) remain owner-host evidence
-   and are not asserted by CI.
+3. `tools/security-audit.py` and the CI `security-audit` job were removed on
+   2026-12-01 with the detection and policy surfaces they audited. Host-level
+   inspection is now owner evidence only; the repository `secret-scan` job remains.
 4. The performance budget is enforced by `tools/acceptance.sh` on the named
    Debian OptiPlex-class host only. Hosted CI is a different machine class and
    does not enforce it.
@@ -104,7 +103,7 @@ documentation changes after it). Re-run them rather than trusting this prose.
 | `docs/prompts/UPGRADE-TS.md` is tracked | `git ls-files docs/prompts/UPGRADE-TS.md` |
 | `.delivery/` holds no tracked ledger | `git ls-files .delivery`; `ls -A .delivery` |
 | Every `docs/**/*.md` is indexed and marked | `python3 tools/check-framework.py` |
-| The CI jobs run green including `security-audit` | `gh run view 39054428135` (push, `f6580e49`; every job success, aggregate `release-gate` success) |
+| The CI jobs run green as of that revision | `gh run view 39054428135` (push, `f6580e49`; every job success, aggregate `release-gate` success; the `security-audit` job in that run was later removed) |
 | A release dispatch builds and audits without publishing | `gh run view 39054436095` (workflow_dispatch, `f6580e49`; `gates` and `package` success, `publish` skipped, artifact `ts-release-0.0.0-dispatch.f6580e4905ac`) |
 
 Hosted CI for a later revision must be re-checked at that revision. A run at a

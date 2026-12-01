@@ -81,29 +81,6 @@
       ]
     },
     {
-      "id": "permissions",
-      "category": "subtle",
-      "request": "Let a worker write a file but never delete or rename it.",
-      "expected": [
-        "ts-isolation",
-        "security-review"
-      ],
-      "excluded": [
-        "ts-files"
-      ]
-    },
-    {
-      "id": "detect",
-      "category": "subtle",
-      "request": "Propose Allow candidates without saying they are safe or applying rules.",
-      "expected": [
-        "ts-isolation"
-      ],
-      "excluded": [
-        "ts-efficiency-ci"
-      ]
-    },
-    {
       "id": "nas",
       "category": "positive",
       "request": "Implement NAS upload cancellation and recover a partial cross-filesystem move.",
@@ -128,7 +105,7 @@
     {
       "id": "ux",
       "category": "positive",
-      "request": "Review keyboard focus and recovery in a new Permissions dialog.",
+      "request": "Review keyboard focus and recovery in a new Upload dialog.",
       "expected": [
         "ui-ux-review"
       ],
@@ -154,8 +131,7 @@
       "expected": [],
       "excluded": [
         "ui-ux-review",
-        "ts-files",
-        "ts-isolation"
+        "ts-files"
       ]
     },
     {

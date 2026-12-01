@@ -1,5 +1,5 @@
 [Unit]
-Description=TS DSH managed policy worker
+Description=Turtle Shell · DeepSeek Harness
 After=network-online.target turtle-shell-helper.service
 Requires=turtle-shell-helper.service
 
@@ -10,7 +10,7 @@ Type=simple
 User=huou07
 Group=huou07
 WorkingDirectory=/home/huou07/Projects
-ExecStart=/opt/turtle-shell/current/bin/ts-server worker dsh --web
+ExecStart=/usr/bin/python3 /opt/turtle-shell/current/libexec/dsh-dashboard-launcher.py
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes

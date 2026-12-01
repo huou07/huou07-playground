@@ -5,21 +5,12 @@ mod app_logins;
 #[cfg(target_os = "linux")]
 mod files;
 #[cfg(target_os = "linux")]
-mod guard;
-#[cfg(target_os = "linux")]
 mod helper;
 #[cfg(target_os = "linux")]
 mod native_proxy;
 mod paths;
-mod redact;
 #[cfg(target_os = "linux")]
 mod relays;
-#[cfg(target_os = "linux")]
-mod sandbox;
-#[cfg(target_os = "linux")]
-mod scan;
-#[cfg(target_os = "linux")]
-mod sensitive;
 mod telemetry;
 #[cfg(target_os = "linux")]
 mod vpn_apps;
@@ -72,12 +63,6 @@ fn run() -> Result<(), String> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     match args.first().map(String::as_str) {
         Some("helper") => return helper::run(),
-        Some("worker") => {
-            return sandbox::run(
-                args.get(1).ok_or("Select dsh, codex or opencode")?,
-                &args[2..],
-            )
-        }
         Some("fs-actor") => {
             if let Err(e) = files::actor() {
                 if !files::RESPONSE_STARTED.load(std::sync::atomic::Ordering::SeqCst) {
@@ -88,7 +73,7 @@ fn run() -> Result<(), String> {
             return Ok(());
         }
         Some("--help") => {
-            println!("Turtle Shell Linux owner dashboard\nRuns the owner dashboard and the native harness launcher. Run `ts-server helper` for the control service.");
+            println!("Turtle Shell Linux owner dashboard\nRuns the owner dashboard. Run `ts-server helper` for the control service.");
             return Ok(());
         }
         None => {}

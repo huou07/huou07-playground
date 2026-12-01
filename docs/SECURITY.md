@@ -16,10 +16,13 @@ deliberately removed by the owner. Its code is gone: `crates/server/src/broker.r
 no longer exist. Do not reintroduce worker-isolation claims in docs, UI copy or
 acceptance tests without also reintroducing the enforcement code.
 
-What still exists is the **harness launcher**: `ts-server worker dsh --web` and
-`ts-server worker opencode --web` (see `crates/server/src/sandbox.rs`) start the
-agent processes with a cleared environment, owner identity, and, for `--web`,
-stdout/stderr piped through the redacting stream in `crates/server/src/redact.rs`.
+Harnesses are ordinary applications. `ts-server` has no `worker` subcommand, no
+launcher, no stream redaction and no environment scrubbing: `dsh.service` and
+`opencode-web.service` start each application directly, exactly as any other
+service on the host would. The one exception is a convenience, not a boundary:
+DeepSeek Harness publishes a one-time login URL that a browser cannot derive, so
+`deploy/dsh-dashboard-launcher.py` republishes it for the authenticated owner and
+`/api/apps/launch` hands it over (`crates/server/src/telemetry.rs`).
 
 ## What single-user mode does and does not guarantee
 
@@ -45,9 +48,6 @@ Guaranteed by the control plane:
   `~/.config/omniroute/omniroute.env` and the owner NAS.
 - A harness can copy those bytes anywhere it can write. Revocation cannot erase
   copies already made; do not promise retroactive confidentiality.
-- Credential Guard (`crates/server/src/guard.rs`) **detects and cleans recognised
-  secret signatures** in harness output and in scans. It is a detector, not a
-  sandbox, and it cannot stop a same-UID process from reading a secret file.
 - There is no privilege separation between the dashboard, the helper and a harness.
   All run as uid 1000, which is also in the `sudo`, `docker` and `render` groups.
   Application containers run under Kiri as uid 1000 explicitly (`--user 1000:1000`)
@@ -55,27 +55,18 @@ Guaranteed by the control plane:
   `--user` would run as host root.
 
 The threat model therefore is: trust the owner and the installed control plane;
-distrust imported content, scanned results and any third-party process the owner
+distrust imported content and any third-party process the owner
 runs. Kernel/root compromise and a cooperating owner are out of scope.
 
-## Immutable boundary
+## Removed detection and policy surfaces
 
-Even though policy editing is gone, the helper keeps a compiled registry of
-locations it always treats as sensitive (`crates/server/src/sensitive.rs`,
-`immutable_roots()`/`private_roots()`/`readonly_roots()` in `helper.rs`). Guard and
-Auto Detect use it so detection cannot be talked out of protecting
-`/etc/turtle-shell`, `/var/lib/ts-control`, the owner NAS and known
-credential file names. It is a detection input, not an enforcement mechanism.
-
-## Auto Detect
-
-`POST /api/control/scan` runs with owner authentication and is the only surviving
-`/api/control/*` operation besides `status`. Default scope is `/`; metadata
-detection comes first and bounded content scanning (Gitleaks, when installed) only
-runs when the owner opts in for that scope. Results carry paths, reasons,
-confidence and skipped/unknown state — never snippets, matched bytes or
-secret-derived hashes. Findings are advisory: nothing is applied, because there is
-no permission layer to apply them to. Reports are owner-only.
+Credential Guard, Auto Detect, the sensitive-location registry, the redacting
+stream filter and the `/api/control/*` and `/api/security/*` endpoints were
+removed on 2026-12-01. The owner's reasoning: they detected and reported without
+preventing, and their presence implied a protection the same-UID arrangement
+cannot provide. Do not reintroduce a guard, scanner, policy editor, approval queue
+or enforcement claim without also reintroducing real enforcement, and do not
+describe their absence as a regression.
 
 ## API and preview boundary
 
@@ -117,6 +108,6 @@ boundary described above, so this is not a separate privilege escalation.
 
 ## Verification
 
-See [VALIDATION.md](VALIDATION.md) for what is actually exercised. Unit tests of
-detection logic are necessary but cannot establish isolation, because there is no
-isolation to establish in single-user mode.
+See [VALIDATION.md](VALIDATION.md) for what is actually exercised. Unit tests can
+establish API behaviour and file-path handling; they cannot establish isolation,
+because there is no isolation to establish in single-user mode.

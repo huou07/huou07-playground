@@ -32,22 +32,12 @@ operations, not an unexplained checkbox. Blocked targets are labelled Private.
 Blocks always override overlapping Allows and can be removed in the rule list.
 Default private stores and detected sensitive targets remain denied under broad
 Allows. An exact private-file exception requires a warning acknowledgement and a
-second Apply click. Show effective rights, inherited rules, conflict reason and
-enforced status. Offer a dry-run impact view, apply, audit history and rollback.
-
-Auto Detect Block finds candidate passwords, credentials, API keys, permission
-configuration and other sensitive files within an owner-selected scope.
-Auto Detect Allow proposes ordinary files. Never expose matching contents.
-Unknown, skipped, unreadable and possibly sensitive items are not "safe".
-The owner selects what to block/allow and explicitly applies; scans never
-silently grant access or block new files.
-
-Security Levels, ACL rules and approval-gated broker operations were removed with
-the worker arrangement. The security view now reports status and audit history and
-hosts two advisory tools: Auto Detect (metadata/content scan producing paths and
-reasons) and Credential Guard (detected-and-cleaned secret incidents). Neither
-enforces anything, because there is no permission layer left to enforce. See
-[SECURITY.md](SECURITY.md) for the same-UID limit this implies.
+Turtle Shell has no permission layer. Security Levels, ACL rules, approval-gated
+broker operations, Auto Detect and Credential Guard were removed on 2026-12-01
+together with the worker arrangement: nothing enforced them, and they invited the
+false belief that they did. The remaining owner boundary is Linux itself — an
+authenticated owner account with PAM, a loopback listener and WireGuard for remote
+access. See [SECURITY.md](SECURITY.md) for the same-UID limit this implies.
 
 ## Files: private NAS
 
@@ -79,21 +69,18 @@ scope validation; no arbitrary root shell backend.
 ## Acceptance journeys
 
 1. Unauthenticated callers get 401/404 on every private route, including the removed
-   `/api/setup/workers`, `/api/control/apply|rollback|approve` paths; the owner
+   `/api/setup/workers`, `/api/control/*` and `/api/security/*` paths; the owner
    reaches the same routes with a session plus CSRF.
-2. Auto Detect classifies synthetic secrets without leaking values; cancellation,
-   skipped files and false positives are visible. Nothing changes, because a scan
-   has nothing to change.
-3. The security view renders audit history read-only and exposes no rule editor,
-   worker toggle, approval queue or apply control.
-4. Owner uploads a file into NAS, previews/downloads it with matching hash, creates
+2. The dashboard shows live metrics, including fan tachometer readings, without a
+   single extra HTTP request beyond the existing metrics poll.
+3. Owner uploads a file into NAS, previews/downloads it with matching hash, creates
    and renames folders, copies and moves across fixtures. Unauthenticated or
    ticket-less requests cannot retrieve bytes through API, preview or cache.
-5. Storage browses permitted host fixtures, reports filesystem capacity, copies a
+4. Storage browses permitted host fixtures, reports filesystem capacity, copies a
    path and handles permission errors and destination collisions without data loss.
-6. Existing navigation, app links, preferences and telemetry survive Rust migration;
+5. Existing navigation, app links, preferences and telemetry survive Rust migration;
    desktop/mobile keyboard flows complete with no unhandled console errors.
-7. CI compares idle/open/transfer resource use and latency to a reproducible baseline.
+6. CI compares idle/open/transfer resource use and latency to a reproducible baseline.
    New .deb installs/upgrades/removes in an isolated Debian VM without deleting data.
 
 Passing mocked checks is not OS or owner acceptance. Record each journey's observed

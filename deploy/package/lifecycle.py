@@ -16,7 +16,6 @@ LIVE = ROOT == Path('/')
 DASHBOARD = ('turtle-shell.service', 'turtle-shell-helper.service')
 WORKERS = ('dsh.service', 'opencode-web.service')
 SERVICES = (*DASHBOARD, *WORKERS)
-WRAPPER = '/usr/local/sbin/ts-harness'
 
 
 def path(value):
@@ -60,15 +59,6 @@ def service_state():
                    for key in ('active', 'enabled')} for name in SERVICES}
 
 
-def stop_transient_workers():
-    if LIVE and path('/run/systemd/system').is_dir():
-        result = subprocess.run(['systemctl', 'list-units', '--type=service', '--state=active,activating', '--plain', '--no-legend', 'ts-worker-*'], check=True, capture_output=True, text=True)
-        for line in result.stdout.splitlines():
-            name = line.split()[0] if line.split() else ''
-            if name.startswith('ts-worker-') and name.endswith('.service'):
-                service('stop', name)
-
-
 def restore_workers(backup):
     states = json.loads((backup / 'services.json').read_text()) if (backup / 'services.json').exists() else {}
     for name in WORKERS:
@@ -76,10 +66,6 @@ def restore_workers(backup):
         unit.unlink(missing_ok=True)
         if (backup / name).exists():
             shutil.copy2(backup / name, unit)
-    wrapper = path(WRAPPER)
-    wrapper.unlink(missing_ok=True)
-    if (backup / 'ts-harness').exists():
-        shutil.copy2(backup / 'ts-harness', wrapper)
     service('daemon-reload', check=False)
     for name in WORKERS:
         if states.get(name, {}).get('enabled'):
@@ -109,7 +95,7 @@ def prepare():
     states = service_state()
     for key in ('active', 'enabled'):
         (backup / (key + '-units')).write_text(''.join(name + '\n' for name in SERVICES if states.get(name, {}).get(key)))
-    restored = path('/var/lib/huou07-package/workers-restored')
+    restored = path('/var/lib/huou07-package/units-restored')
     if restored.exists():
         path('/var/lib/huou07-package/adoption.json').unlink(missing_ok=True)
         restored.unlink()
@@ -117,8 +103,8 @@ def prepare():
     known = {
         'turtle-shell.service': ('ExecStart=/usr/bin/python3 /opt/turtle-shell/current/web/app.py', 'ExecStart=/opt/turtle-shell/current/bin/ts-server'),
         'turtle-shell-helper.service': ('ExecStart=/opt/turtle-shell/current/bin/ts-server helper',),
-        'dsh.service': ('ExecStart=/usr/bin/python3 /usr/local/libexec/ts/dsh-dashboard-launcher.py', 'ExecStart=/opt/turtle-shell/current/bin/ts-server worker dsh --web'),
-        'opencode-web.service': ('ExecStart=/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097', 'ExecStart=/opt/turtle-shell/current/bin/ts-server worker opencode --web'),
+        'dsh.service': ('ExecStart=/usr/bin/python3 /usr/local/libexec/ts/dsh-dashboard-launcher.py', 'ExecStart=/usr/bin/python3 /opt/turtle-shell/current/libexec/dsh-dashboard-launcher.py'),
+        'opencode-web.service': ('ExecStart=/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097',),
     }
     for name in SERVICES:
         unit = path('/etc/systemd/system') / name
@@ -132,11 +118,6 @@ def prepare():
                 keys = {line.split('=', 1)[0].strip() for line in item.read_text().splitlines() if '=' in line}
                 if keys & {'User', 'Group', 'SupplementaryGroups', 'ExecStart', 'ExecStartPre', 'CapabilityBoundingSet', 'RootDirectory', 'RootImage'}:
                     raise RuntimeError('A native service drop-in overrides the managed launcher; reconcile it before installation')
-    wrapper = path(WRAPPER)
-    if wrapper.exists() or wrapper.is_symlink():
-        if wrapper.is_symlink() or ('harness-worker' not in wrapper.read_text() and '/opt/turtle-shell/current/bin/ts-server worker' not in wrapper.read_text()):
-            raise RuntimeError('Refusing to adopt an unrelated native owner entry point')
-        shutil.copy2(wrapper, backup / 'ts-harness')
     old = path('/opt/turtle-shell/current')
     if old.exists() or old.is_symlink():
         if old.is_symlink():
@@ -150,7 +131,6 @@ def prepare():
         copy_tree(resolved, backup / 'release')
     # Stop both SQLite writers before copying a restorable, consistent state directory.
     try:
-        stop_transient_workers()
         for name in SERVICES:
             if states.get(name, {}).get('active'):
                 service('stop', name)
@@ -186,7 +166,6 @@ def rollback():
     backup = current_backup()
     if backup is None:
         raise RuntimeError('No package rollback snapshot')
-    stop_transient_workers()
     for name in SERVICES:
         service('stop', name, check=False)
     release = backup / 'release'
@@ -203,10 +182,6 @@ def rollback():
         unit.unlink(missing_ok=True)
         if (backup / name).exists():
             shutil.copy2(backup / name, unit)
-    wrapper = path(WRAPPER)
-    wrapper.unlink(missing_ok=True)
-    if (backup / 'ts-harness').exists():
-        shutil.copy2(backup / 'ts-harness', wrapper)
     for name, value in [('state', '/var/lib/turtle-shell'), ('control', '/var/lib/ts-control')]:
         saved = backup / name
         if saved.is_dir():
@@ -259,10 +234,6 @@ def configure():
         path('/etc/systemd/system').mkdir(parents=True, exist_ok=True)
         path('/etc/systemd/system/' + name).unlink(missing_ok=True)
     activate('/opt/turtle-shell/releases/' + version)
-    destination = protected('/usr/local/sbin') / 'ts-harness'
-    shutil.copy2(path('/usr/lib/turtle-shell/ts-harness'), destination)
-    if LIVE:
-        os.chown(destination, 0, 0)
     try:
         service('daemon-reload')
         service('enable', *DASHBOARD)
@@ -272,15 +243,13 @@ def configure():
             backup = current_backup()
             states = json.loads((backup / 'services.json').read_text()) if backup else {}
             for name in WORKERS:
-                harness = name.removeprefix('ts-').removesuffix('.service')
-                if subprocess.run(['getent', 'passwd', harness + '-worker'], stdout=subprocess.DEVNULL).returncode == 0:
-                    previous = states.get(name, {})
-                    if previous.get('enabled'):
-                        service('enable', name)
-                    if previous.get('active'):
-                        service('restart', name)
-                        time.sleep(0.5)
-                        service('is-active', '--quiet', name)
+                previous = states.get(name, {})
+                if previous.get('enabled'):
+                    service('enable', name)
+                if previous.get('active'):
+                    service('restart', name)
+                    time.sleep(0.5)
+                    service('is-active', '--quiet', name)
         if LIVE and path('/run/systemd/system').is_dir():
             port = '8765'
             for line in path('/etc/turtle-shell/dashboard.env').read_text().splitlines():
@@ -352,7 +321,6 @@ def main():
         if path('/var/lib/huou07-package/pending.json').exists():
             rollback()
     elif script == 'prerm' and action == 'remove':
-        stop_transient_workers()
         for name in SERVICES:
             service('disable', '--now', name, check=False)
     elif script == 'postrm' and action in ('remove', 'purge'):

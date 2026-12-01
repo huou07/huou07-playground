@@ -35,7 +35,6 @@ cp -R "$repo/web/static" "$release/web/static"
 find "$release/web/static" -type f \( -name '._*' -o -name '.DS_Store' \) -delete
 for collector in power.py gpu.py wg_status.py; do install -m 0755 "$repo/deploy/$collector" "$release/deploy/$collector"; done
 install -m 0644 "$repo/deploy/private-services.json" "$release/deploy/private-services.json"
-install -m 0644 "$repo/deploy/package/gitleaks.toml" "$release/deploy/gitleaks.toml"
 install -m 0644 "$repo/deploy/private-services.json" "$stage/etc/turtle-shell/private-services.json"
 install -m 0644 "$repo/deploy/package/dashboard.env" "$stage/etc/turtle-shell/dashboard.env"
 install -m 0644 "$repo/deploy/package/"*.service "$stage/usr/lib/systemd/system/"
@@ -47,7 +46,6 @@ install -m 0644 "$repo/deploy/package/ts-setup.desktop" "$stage/usr/share/applic
 install -d "$stage/usr/share/man/man8"
 gzip -n -9 -c "$repo/deploy/package/ts-setup.8" > "$stage/usr/share/man/man8/ts-setup.8.gz"
 chmod 0644 "$stage/usr/share/man/man8/ts-setup.8.gz"
-install -m 0755 "$repo/deploy/package/ts-harness" "$stage/usr/lib/turtle-shell/ts-harness"
 printf '%s\n' "$version" > "$stage/usr/lib/turtle-shell/version"
 chmod 0644 "$stage/usr/lib/turtle-shell/version"
 for script in preinst postinst prerm; do
@@ -91,7 +89,7 @@ Version: $version
 Architecture: amd64
 Maintainer: TS maintainers <huou07@users.noreply.github.com>
 Pre-Depends: python3
-Depends: libc6 (>= $glibc), libgcc-s1, libpam0g, adduser, passwd, iproute2, systemd (>= 254), acl, gitleaks (>= 8.16)
+Depends: libc6 (>= $glibc), libgcc-s1, libpam0g, adduser, passwd, iproute2, systemd (>= 254), acl
 Section: admin
 Priority: optional
 Description: TS owner dashboard and protected helper

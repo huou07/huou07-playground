@@ -133,10 +133,8 @@ def main():
         check(request('/api/control/apply', dict(expected_revision=0))[0] == 404, 'removed policy apply endpoint is not served')
         check(request('/api/control/rollback', dict(expected_revision=0))[0] == 404, 'removed policy rollback endpoint is not served')
         check(request('/api/control/approve', dict(id='x'))[0] == 404, 'removed broker approval endpoint is not served')
-        code, policy = value('/api/control/status')
-        check(code == 200 and policy['capabilities']['acl'] is False, 'status reports no ACL layer')
-        check('workers' not in policy and 'approvals' not in policy, 'status no longer advertises workers or approvals')
-        check(policy['capabilities']['owner_auth'] == 'Linux PAM', 'status reports the real owner authenticator')
+        check(request('/api/control/status')[0] == 404, 'removed permission status endpoint is not served')
+        check(request('/api/security/credential-guard/status')[0] == 404, 'removed credential guard endpoint is not served')
         code,logins=value('/api/setup/logins')
         check(code==200 and logins['file']['version']=='absent' and logins['sources'][0]['available'],'selected login status exposes capabilities without credentials')
         export=dict(selected=['opencode-public'],entries=[],expected_version='absent',replace=False)
@@ -231,28 +229,6 @@ def main():
         check(request("/api/fs/list?area=nas&path=/../")[0] == 400, "path traversal rejected")
         os.symlink("/etc/passwd", root / "nas/alias")
         check(request("/api/fs/download?area=nas&path=/alias")[0] == 400, "symlink download rejected")
-        secret_fixture = workspace / "ordinary.conf"
-        secret_fixture.write_text("github_token = ghp_" + secrets.token_hex(18))
-        os.chown(secret_fixture, owner.pw_uid, owner.pw_gid)
-        code, detected = value("/api/control/scan", dict(scope=str(workspace), mode="block", content=False))
-        check(code == 200 and not detected["content_scanned"], "content scan defaults off")
-        if os.environ.get("TS_SCANNER"):
-            code, detected = value("/api/control/scan", dict(scope=str(workspace), mode="block", content=True))
-            # Redacted diagnostic: reasons and counters only, never the bytes a
-            # finding matched. A bare assertion here cost three CI rounds.
-            detail = "opt-in maintained scanner finds synthetic content secret: " + json.dumps(dict(
-                code=code,
-                reasons=[f.get("reason") for f in detected.get("findings", [])],
-                skipped=[s.get("reason") for s in detected.get("skipped", [])][:8],
-                partial=detected.get("partial"),
-                content_files=detected.get("content_files"),
-                content_bytes=detected.get("content_bytes"),
-                scanner=os.environ.get("TS_SCANNER"),
-                scanner_config=os.environ.get("TS_SCANNER_CONFIG", "<unset>"),
-            ))
-            check(code == 200 and any(f["reason"] == "maintained_scanner_match" for f in detected["findings"]),
-                  detail)
-            check("ghp_" not in json.dumps(detected), "scan response contains no matching bytes")
         group = next(g for g in os.getgrouplist("huou07", owner.pw_gid) if g != owner.pw_gid)
         group_file = workspace / "owner-group-only.txt"
         group_file.write_text("synthetic supplementary group access")

@@ -37,7 +37,6 @@ mkdir -p "$BACKUP" "$STATE"
 sudo tar -C / -czf "$STATE/root-backup.tar.gz" \
   etc/turtle-shell var/lib/turtle-shell var/lib/ts-control \
   var/lib/ts-private opt/turtle-shell usr/lib/turtle-shell \
-  usr/local/libexec/ts etc/ts-workers var/backups/ts-harness-workers \
   2>/dev/null || true
 sudo chown "$(id -u):$(id -g)" "$STATE/root-backup.tar.gz"
 UNIT_PATHS=()
@@ -135,7 +134,7 @@ done
 log "Writing user units"
 # turtle-shell-helper.service is WantedBy=default.target. Ordering it After=
 # default.target closes a cycle and makes systemd delete the start jobs of the
-# helper, the dashboard and the OpenCode worker at every boot ("Found ordering
+# helper, the dashboard and OpenCode at every boot ("Found ordering
 # cycle on turtle-shell.service/start"). Order after the network instead.
 cat >"$UNITS/turtle-shell-helper.service" <<EOF
 [Unit]
@@ -178,7 +177,7 @@ After=turtle-shell-helper.service
 [Service]
 Type=simple
 EnvironmentFile=$CONFIG/dashboard.env
-ExecStart=$INSTALL/current/bin/ts-server worker dsh --web
+ExecStart=/usr/bin/python3 $INSTALL/current/libexec/dsh-dashboard-launcher.py
 Restart=on-failure
 RestartSec=3
 UMask=0077
@@ -195,7 +194,7 @@ After=turtle-shell-helper.service
 Type=simple
 EnvironmentFile=$CONFIG/dashboard.env
 EnvironmentFile=$CONFIG/opencode-web.env
-ExecStart=$INSTALL/current/bin/ts-server worker opencode --web
+ExecStart=$HOME_DIR/.local/bin/opencode web --hostname 127.0.0.1 --port 4097
 Restart=on-failure
 RestartSec=3
 UMask=0077
@@ -230,12 +229,12 @@ log "Stopping packaged services"
 sudo systemctl disable --now dsh.service opencode-web.service turtle-shell.service turtle-shell-helper.service \
   ts-dsh.service ts-opencode.service ts-helper.service \
   turtle-shell-power.timer turtle-shell-gpu.timer turtle-shell-wg-status.timer || true
-log "Giving the owner account worker-owned files under $HOME_DIR (container storage keeps its idmapped ownership)"
+log "Reclaiming files left behind by retired legacy accounts under $HOME_DIR (container storage keeps its idmapped ownership)"
 sudo find "$HOME_DIR" -xdev \
   \( -path "$HOME_DIR/.local/share/containers" -o -path "$HOME_DIR/.local/share/docker" \) -prune -o \
   -not -user "$(id -u)" -exec chown -h "$(id -u):$(id -g)" {} +
 
-log "Removing worker ACLs (this takes a minute)"
+log "Removing legacy ACLs (this takes a minute)"
 sudo setfacl -Rb "$HOME_DIR"
 
 log "Starting the single-user stack"
@@ -267,8 +266,8 @@ log "Checking that every service runs as $(id -un)"
 ps -o user=,pid=,cmd= -C ts-server | sed 's/^/  /'
 ps -u "$(id -un)" -o pid=,cmd= | grep -E 'ts-server|dsh.web|opencode' | sed 's/^/  /' || true
 
-log "Removing worker accounts and groups"
-for user in turtle-shell ts-lab dsh-worker codex-worker opencode-worker; do
+log "Removing retired legacy accounts and groups"
+for user in turtle-shell ts-lab dsh-worker codex-worker opencode-worker lab-owner; do
   sudo userdel "$user" 2>/dev/null || true
 done
 for group in turtle-shell huou07-dsh-link dsh-worker codex-worker opencode-worker; do
@@ -279,12 +278,10 @@ log "Removing packaged paths"
 sudo rm -rf /etc/turtle-shell /etc/systemd/system/ts-dsh.service.d \
   /etc/systemd/system/dsh.service.d /etc/systemd/system/opencode-web.service.d \
   /var/lib/turtle-shell /var/lib/ts-control /var/lib/ts-private \
-  /var/lib/ts-lab-home /var/lib/turtle-shell-power \
+  /var/lib/ts-lab-home /var/lib/lab-owner-home /var/lib/turtle-shell-power \
   /var/lib/turtle-shell-gpu /var/lib/huou07-wg-easy-status \
   /opt/turtle-shell /run/ts /run/huou07-dsh-link \
-  /usr/lib/turtle-shell /usr/local/libexec/ts /etc/ts-workers \
-  /var/backups/ts-harness-workers /var/lib/turtle-shell-power \
-  /var/lib/turtle-shell-gpu /var/lib/huou07-wg-easy-status
+  /usr/lib/turtle-shell /usr/local/libexec/ts
 sudo rm -f $OLD_UNITS
 sudo systemctl daemon-reload
 systemctl --user daemon-reload

@@ -1794,6 +1794,8 @@ fn wg_addresses() -> Vec<String> {
         .map(str::to_string)
         .collect()
 }
+/// DSH publishes a one-time login URL that the browser cannot derive, so this
+/// one app keeps a dedicated handoff. Every other app is a plain stored link.
 fn launch_url(token: &str, host: &str, addresses: &[String]) -> Option<String> {
     let value = token.strip_prefix("/?token=")?;
     if !(32..=128).contains(&value.len())

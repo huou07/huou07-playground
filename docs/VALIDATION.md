@@ -23,9 +23,8 @@ VM for this live task. Source/CI evidence and live Debian evidence are reported
 separately.
 
 Current CI: framework structure/routing guard, legacy make check, locked Rust
-format/Clippy/test/release/HTTP smoke, a synthetic-identity execution of
-`tools/security-audit.py`, a redacted change-set secret scan, and separate
-Python/Rust browser lanes. Tagging `vX.Y.Z` invokes
+format/Clippy/test/release/HTTP smoke, a redacted change-set secret scan, and
+separate Python/Rust browser lanes. Tagging `vX.Y.Z` invokes
 [the release workflow](../.github/workflows/release.yml), which reruns those
 gates on the exact tag, audits the locked dependency graph, builds the `.deb`
 twice on a fresh Ubuntu 24.04 runner, checks matching hashes, Lintian and package
@@ -45,15 +44,14 @@ full Debian systemd VM installation test.
 | `checks` | `make check`, Rust format, Clippy, workspace tests, release build, HTTP smoke | none known |
 | `browser` | `make acceptance` for the python and rust backends | intercepted APIs; not real-backend parity. The rust lane runs `ux`, `product` and `rust-static` only: **Rust dashboard journeys are UNVERIFIED** because `dashboard.spec.mjs` fails against the Rust backend (measured 2026-10-17 with `TS_E2E_BACKEND=rust`: 34 passed, 1 failed at `#sidebar [data-route="system"]`) |
 | `package-lifecycle` | cargo-audit via `tools/release-audit.py`, `tests/package` unit tests, `tests/package-lifecycle.sh` (install, upgrade, corrupt-upgrade rollback, rollback, remove, purge in a disposable dpkg root), two identical `tools/build-deb.sh` builds compared by hash, Lintian | synthetic dpkg root, not a booted Debian systemd host |
-| `native-isolation` | `tests/native/product.py`, `guard.py`, `files.py` as root with synthetic owner/service identities | single-user only: no worker identities, no ACL policy and no broker lane exist any more; `tests/native/workers.py` and `broker.py` were deleted with the worker arrangement |
+| `native-isolation` | `tests/native/product.py` and `files.py` as root with synthetic owner/service identities | single-user only: no worker identities, no ACL policy and no broker lane exist any more; `workers.py` and `broker.py` went with the worker arrangement, `guard.py` with the detection removal on 2026-12-01 |
 | `secret-scan` | pinned Gitleaks 8.30.1 with the shipped ruleset, redacted, over the commit range under review | the range, not the whole tree: a whole-tree scan reports the repository's synthetic test fixtures and any local lab cache, so whole-tree enforcement needs an owner decision |
-| `security-audit` | `sudo python3 tools/security-audit.py` against the synthetic owner/service identities created in the job, then uploads its metadata-only reports | the identities are synthetic: it proves the audit tool executes and emits evidence, not the real Debian finding |
 
 Hosted execution, checked 2026-10-18:
 
 - CI run `39054428135` (push, `f6580e4905ace4e1006aaa4ff5c3e5c426e41b43`) is
-  green for every job in the table above, including the new `security-audit` job
-  and the aggregate `release-gate`.
+  green for every job in that revision's table and the aggregate `release-gate`.
+  The `security-audit` job it also ran was removed on 2026-12-01.
 - Release workflow dispatch run `39054436095` (same SHA) is green for the
   reusable `gates` jobs and the `package` job, and its `publish` job is
   **skipped**. It uploaded the artifact
@@ -143,12 +141,11 @@ synthetic paths/data; no real credential, NAS or owner host inventories.
 ## Adversarial fixture matrix
 
 Create fake secrets and private directories inside the CI guest, never copy host
-data. Test unauthenticated access to every private route (401), the removed control
-endpoints (`/api/setup/workers*`, `/api/control/apply|rollback|approve` → 404),
+data. Test unauthenticated access to every private route (401), the removed control and
+security endpoints (`/api/setup/workers*`, `/api/control/*`, `/api/security/*` → 404),
 forged API/socket/helper requests, missing or replayed CSRF and ticket values,
 cross-origin Origin headers, escaped paths, symlink/hardlink aliases, `..`
-traversal, inherited descriptors and /proc access, stale cache, and launcher
-environment clearing (no inherited secret, owner identity preserved).
+traversal, inherited descriptors and /proc access, and stale cache.
 Run real positive owner journeys so a deny-all bug cannot pass.
 
 Private NAS acceptance includes owner login, ticket-bound upload/preview/download
@@ -196,100 +193,19 @@ operation, not an uninstall side effect. Verify retained hashes and the owning
 account after each lifecycle transition. Legacy deploy scripts are not the future
 .deb lifecycle proof.
 
-## Disposable local OS security lab
+## Disposable OS lab
 
-The owner permits a local isolated guest for this mission. Host product tests
-remain prohibited. The live Turtle Shell, real permission policy, DSH state,
-credentials and NAS are never fixtures. Containers establish no OS isolation
-claim. Do not install a general self-hosted runner on this machine.
+The local guest lab was removed on 2026-12-01 together with its `.h07p-dev`
+work directory (2.6 GB of qcow2 overlays, a second cargo target tree and
+checkpoints). It never produced an acceptance result: the recorded preflight
+found no reviewed base image and no KVM access for this account, so it never
+booted a guest.
 
-Preflight on 2026-10-15: QEMU/qemu-img 10.0.13, genisoimage and xorriso exist;
-20 logical CPUs, roughly 7.4 GiB available RAM and 211 GiB free product storage
-were observed while OR's bounded native lane was active. No guest was created or
-launched. Current UID 987 cannot read/write root:kvm 0660 /dev/kvm. No reviewed
-read-only Debian base image/guest fixture was supplied. Local security execution
-is BLOCKED by those prerequisites; no chmod, group membership or live agent
-permission change was attempted. P2/P3 enforcement is also unimplemented:
-a guest DAC smoke alone cannot become Turtle Shell security acceptance.
-
-Reviewed design (QEMU CLI and cloud-init; no new orchestration service):
-
-- One Debian 13 genericcloud base, verified against Debian's signed checksum
-  manifest, with its resolved version/URL/hash recorded and mode 0444. Inspect
-  image metadata; reject backing chains, external data files and host devices.
-- One disposable qcow2 overlay and read-only NoCloud seed ISO. Synthetic
-  lab-owner account; locked password; fake private files,
-  NAS tree and services created only inside the guest. Boot cloud-init/systemd
-  to run the fixture and power off. Never inject real keys/tokens.
-- Hard budget: one guest, 2 vCPUs, 2048 MiB guest RAM, 180s runtime, 8 GiB
-  maximum virtual disk, 2 GiB overlay allocation and 10 MiB retained log.
-  Require at least 6 GiB MemAvailable and 8 GiB free disk before any image
-  creation; stop if available RAM drops below 3 GiB or overlay/log budget is
-  exceeded. Refuse concurrent OR/VCE native work using the same
-  /tmp/aeh-native-ui-UID.lock and inspect other QEMU processes first.
-- Fixed launch options: q35/KVM, no default devices, no user config,
-  -display none -monitor none -serial stdio -nic none -no-reboot,
-  virtio overlay plus read-only seed only, and QEMU sandbox enabled.
-  No host filesystem sharing, clipboard, guest agent, SSH agent sockets,
-  USB passthrough, credentials, network or live management endpoint access.
-- Enforce timeout/process-group cleanup and delete only that run's resolved
-  overlay/seed/temp directory after collecting bounded synthetic results.
-  Verify the base hash again. Reuse the immutable base; never clone full disks
-  or accumulate per-run overlays.
-
-Owner-only provisioning, if local feedback is still desired: use a dedicated
-unprivileged lab account with KVM access and an empty private home. Review/copy
-the guest fixture into an owner-controlled read-only location, provision the
-verified base, and execute QEMU under that account. Do not grant the owner account
-new KVM/owner access merely for acceptance. No agent may invoke an elevated
-owner-writable fixture or bypass the current /dev/kvm denial.
-
-Reviewed owner-only host preparation (not executed by this task): first confirm
-that `ts-lab` and the paths below are unused. If they exist, inspect ownership
-and contents; do not reuse or overwrite them blindly. These commands create no
-VM, runner or live permission grant for the owner account.
-
-```sh
-sudo useradd --system --user-group --create-home --home-dir /var/lib/ts-lab-home --shell /usr/sbin/nologin ts-lab
-sudo chmod 0700 /var/lib/ts-lab-home
-sudo usermod --append --groups kvm ts-lab
-sudo install -d -o root -g root -m 0755 /var/lib/ts-security-lab
-sudo install -d -o root -g ts-lab -m 0550 /var/lib/ts-security-lab/base /var/lib/ts-security-lab/fixtures
-sudo install -d -o ts-lab -g ts-lab -m 0700 /var/lib/ts-security-lab/runs
-sudo -u ts-lab test -r /dev/kvm
-sudo -u ts-lab test -w /dev/kvm
-```
-
-Stop after this capability check until the signed base identity, synthetic seed
-and bounded launcher are reviewed. Install the reviewed base/fixture as root-owned
-read-only files under the protected directories; run only QEMU as ts-lab, never
-an owner-writable script with sudo. Recheck current headroom immediately before
-image creation. No base download or VM launch is implied by this example.
-
-After those prerequisites are reviewed, the native command shape is:
-
-```sh
-qemu-img create -f qcow2 -F qcow2 -b "$reviewed_base" "$run_dir/guest.qcow2"
-timeout --kill-after=5s 180s qemu-system-x86_64 \
-  -no-user-config -nodefaults -machine q35,accel=kvm -cpu host -smp 2 -m 2048 \
-  -display none -monitor none -serial stdio -nic none -no-reboot \
-  -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny \
-  -drive "file=$run_dir/guest.qcow2,format=qcow2,if=virtio" \
-  -drive "file=$run_dir/seed.iso,format=raw,media=cdrom,readonly=on"
-```
-
-This is a reviewed command shape, not an executed acceptance result or a complete
-launcher: resource monitoring, approved base/seed and safe cleanup are required.
-Start with real positive owner-workspace access plus negative private-file, alias
-and forged-API cases from the matrix above. Same-UID limits, package lifecycle and
-P2/P3 journeys need their actual implemented Turtle Shell boundaries — note that revocation
-and open-FD cases only prove the absence of an isolation layer in single-user mode. Keep GitHub-hosted Debian VM execution as independent acceptance;
-an ephemeral guest runner is deferred until it provides measured value.
-
-References: [Debian cloud images](https://cloud.debian.org/images/cloud/),
-[QEMU disk images](https://www.qemu.org/docs/master/system/images.html) and
-[cloud-init NoCloud](https://cloudinit.readthedocs.io/en/latest/reference/datasources/nocloud.html).
-External instructions do not grant host privilege.
+Package lifecycle and adversarial-API coverage now runs in the hosted CI jobs
+(`package-lifecycle`, `native-isolation`, `browser`) against disposable runners.
+A local guest remains an option if hosted evidence ever proves insufficient, but
+it must be rebuilt from scratch under the review rules recorded in this document's
+history and it must not carry an isolation claim the product does not enforce.
 
 ## CI trust and publication
 

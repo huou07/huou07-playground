@@ -134,17 +134,17 @@ class CleanInstallTests(unittest.TestCase):
             self.assertIn("publication failed", stderr.getvalue())
             self.assertNotIn("A" * 40, stderr.getvalue())
 
-    def test_owner_units_run_the_packaged_workers(self):
+    def test_owner_units_launch_the_packaged_apps_directly(self):
         dsh = (ROOT / "deploy/units/dsh.service").read_text()
         opencode = (ROOT / "deploy/units/opencode-web.service").read_text()
         for text in (dsh, opencode):
             self.assertIn("After=turtle-shell-helper.service", text)
             self.assertIn("EnvironmentFile=/home/huou07/.config/turtle-shell/dashboard.env", text)
-            self.assertIn("ts-server worker ", text)
+            self.assertNotIn("ts-server worker", text)
             self.assertIn("UMask=0077", text)
             self.assertIn("WantedBy=default.target", text)
-        self.assertIn("ts-server worker dsh --web", dsh)
-        self.assertIn("ts-server worker opencode --web", opencode)
+        self.assertIn("libexec/dsh-dashboard-launcher.py", dsh)
+        self.assertIn("opencode web --hostname 127.0.0.1 --port 4097", opencode)
         self.assertIn("EnvironmentFile=/home/huou07/.config/turtle-shell/opencode-web.env", opencode)
         self.assertNotIn("--pure", opencode)
         self.assertNotIn("sudo", dsh + opencode)
