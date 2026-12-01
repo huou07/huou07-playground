@@ -552,7 +552,7 @@ Implemented and deployed on Debian at the time (all removed 2026-11-24):
 `dsh-worker` (UID 995), `codex-worker` (994), `opencode-worker` (993), each with
 `/home/huou07` as HOME. Existing CLI
 installations are reused. The DSH/OpenCode owner user services are disabled;
-`h07p-dsh.service` and `h07p-opencode.service` run under their respective UIDs.
+`dsh.service` and `opencode-web.service` run under their respective UIDs.
 Codex has an owner entry point without starting a daemon or signing in.
 The account/ACL implementation and its `deploy/harness-workers/` documentation
 were deleted on 2026-11-24 with the worker arrangement; this paragraph is the

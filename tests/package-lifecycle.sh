@@ -16,10 +16,10 @@ root="$fixture/root"
 mkdir -p "$root/var/lib/dpkg" "$root/etc/systemd/system"
 : > "$root/var/lib/dpkg/status"
 mkdir -p "$root/usr/local/sbin"
-printf '[Service]\nExecStart=/usr/bin/python3 /usr/local/libexec/h07p/dsh-dashboard-launcher.py\nEnvironment=FIXTURE=retained\n' > "$root/etc/systemd/system/h07p-dsh.service"
-printf '[Service]\nExecStart=/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097\n' > "$root/etc/systemd/system/h07p-opencode.service"
+printf '[Service]\nExecStart=/usr/bin/python3 /usr/local/libexec/h07p/dsh-dashboard-launcher.py\nEnvironment=FIXTURE=retained\n' > "$root/etc/systemd/system/dsh.service"
+printf '[Service]\nExecStart=/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097\n' > "$root/etc/systemd/system/opencode-web.service"
 printf '#!/bin/sh\n# synthetic legacy harness-worker\n' > "$root/usr/local/sbin/h07p-harness"
-legacy_hash=$(sha256sum "$root/etc/systemd/system/h07p-dsh.service" "$root/etc/systemd/system/h07p-opencode.service" "$root/usr/local/sbin/h07p-harness")
+legacy_hash=$(sha256sum "$root/etc/systemd/system/dsh.service" "$root/etc/systemd/system/opencode-web.service" "$root/usr/local/sbin/h07p-harness")
 # A harmless ELF verifies packaging mechanics; this is not real-service acceptance.
 "$repo/tools/build-deb.sh" 0.0.1 /bin/true "$fixture/dist"
 "$repo/tools/build-deb.sh" 0.0.1 /bin/true "$fixture/repeat"
@@ -30,7 +30,7 @@ dpkg_fixture() {
   dpkg --root="$root" --log="$fixture/dpkg.log" --force-script-chrootless --force-not-root --force-depends "$@"
 }
 dpkg_fixture --install "$fixture/dist/huou07-playground_0.0.1_amd64.deb"
-[ ! -e "$root/etc/systemd/system/h07p-dsh.service" ]
+[ ! -e "$root/etc/systemd/system/dsh.service" ]
 grep -q '/opt/huou07-playground/current/bin/h07p-server worker' "$root/usr/local/sbin/h07p-harness"
 [ "$(readlink "$root/opt/huou07-playground/current")" = '/opt/huou07-playground/releases/0.0.1' ]
 printf 'synthetic apps\n' > "$root/var/lib/huou07-playground/apps.json"
@@ -60,16 +60,16 @@ mkdir "$fixture/essential-bin"
 for command in sed rm cp grep; do ln -s "$(command -v "$command")" "$fixture/essential-bin/$command"; done
 DPKG_ROOT="$root" PATH="$fixture/essential-bin" /bin/sh "$repo/deploy/package/postrm" remove
 dpkg_fixture --remove huou07-playground
-[ "$legacy_hash" = "$(sha256sum "$root/etc/systemd/system/h07p-dsh.service" "$root/etc/systemd/system/h07p-opencode.service" "$root/usr/local/sbin/h07p-harness")" ]
+[ "$legacy_hash" = "$(sha256sum "$root/etc/systemd/system/dsh.service" "$root/etc/systemd/system/opencode-web.service" "$root/usr/local/sbin/h07p-harness")" ]
 [ "$state_hash" = "$(sha256sum "$root/var/lib/huou07-playground/apps.json" "$root/var/lib/h07p-control/policy.db" "$root/var/lib/h07p-private/nas/retained.txt")" ]
-printf 'Environment=OWNER_CHANGED_AFTER_REMOVE=retained\n' >> "$root/etc/systemd/system/h07p-dsh.service"
-legacy_hash=$(sha256sum "$root/etc/systemd/system/h07p-dsh.service" "$root/etc/systemd/system/h07p-opencode.service" "$root/usr/local/sbin/h07p-harness")
+printf 'Environment=OWNER_CHANGED_AFTER_REMOVE=retained\n' >> "$root/etc/systemd/system/dsh.service"
+legacy_hash=$(sha256sum "$root/etc/systemd/system/dsh.service" "$root/etc/systemd/system/opencode-web.service" "$root/usr/local/sbin/h07p-harness")
 dpkg_fixture --purge huou07-playground
-[ "$legacy_hash" = "$(sha256sum "$root/etc/systemd/system/h07p-dsh.service" "$root/etc/systemd/system/h07p-opencode.service" "$root/usr/local/sbin/h07p-harness")" ]
+[ "$legacy_hash" = "$(sha256sum "$root/etc/systemd/system/dsh.service" "$root/etc/systemd/system/opencode-web.service" "$root/usr/local/sbin/h07p-harness")" ]
 [ "$state_hash" = "$(sha256sum "$root/var/lib/huou07-playground/apps.json" "$root/var/lib/h07p-control/policy.db" "$root/var/lib/h07p-private/nas/retained.txt")" ]
 # A fresh adoption after removal must preserve the owner's newer original configuration.
 dpkg_fixture --install "$fixture/dist/huou07-playground_0.0.1_amd64.deb"
 dpkg_fixture --remove huou07-playground
-[ "$legacy_hash" = "$(sha256sum "$root/etc/systemd/system/h07p-dsh.service" "$root/etc/systemd/system/h07p-opencode.service" "$root/usr/local/sbin/h07p-harness")" ]
+[ "$legacy_hash" = "$(sha256sum "$root/etc/systemd/system/dsh.service" "$root/etc/systemd/system/opencode-web.service" "$root/usr/local/sbin/h07p-harness")" ]
 [ "$state_hash" = "$(sha256sum "$root/var/lib/huou07-playground/apps.json" "$root/var/lib/h07p-control/policy.db" "$root/var/lib/h07p-private/nas/retained.txt")" ]
 echo 'PASS: repeat-build checksum, isolated dpkg install/upgrade/failed-upgrade automatic rollback/manual rollback/remove/purge retained synthetic state and original worker entry points; real server installation acceptance remains separate.'

@@ -4,6 +4,7 @@ import http.server
 import importlib.util
 import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -172,6 +173,76 @@ class CleanInstallTests(unittest.TestCase):
         self.assertIn("postgres:16", (ROOT / "deploy/kiri/kiri-litellm-db.service").read_text())
         self.assertIn("redis:8.6.5-alpine", (ROOT / "deploy/kiri/kiri-omniroute-redis.service").read_text())
         self.assertIn("INSECURE=true", (ROOT / "deploy/kiri/kiri-wg-easy.service").read_text())
+
+    def test_no_shipped_unit_orders_after_a_target_it_installs_into(self):
+        # systemd drops such start jobs at boot ("Found ordering cycle"), which is
+        # how the dashboard stayed dead after every reboot until 2026-11-23.
+        units = sorted(ROOT.glob("deploy/package/*.service")) + \
+            sorted(ROOT.glob("deploy/systemd/*.service"))
+        self.assertTrue(units)
+        for path in units:
+            wanted, after = set(), set()
+            for line in path.read_text().splitlines():
+                if line.startswith("WantedBy="):
+                    wanted.update(line.partition("=")[2].split())
+                elif line.startswith("After="):
+                    after.update(line.partition("=")[2].split())
+            self.assertFalse(
+                wanted & after,
+                f"{path.name} both installs into and orders after {sorted(wanted & after)}")
+
+    def test_single_user_units_do_not_order_after_their_own_install_target(self):
+        # huou07-playground-helper.service was WantedBy=default.target *and* After=default.target.
+        # systemd then reports "Found ordering cycle" at boot and deletes the start
+        # jobs of the helper, the dashboard and the OpenCode worker.
+        installer = (ROOT / "deploy/install-single-user.sh").read_text()
+        blocks = re.findall(
+            r'cat >"\$UNITS/(?P<name>[^"]+\.service)" <<EOF\n(?P<body>.*?)\nEOF',
+            installer, re.S)
+        self.assertTrue(blocks, "no user unit heredocs found in the single-user installer")
+        for name, body in blocks:
+            wanted = {
+                item.strip()
+                for line in body.splitlines() if line.startswith("WantedBy=")
+                for item in line.partition("=")[2].split()
+            }
+            after = {
+                item.strip()
+                for line in body.splitlines() if line.startswith("After=")
+                for item in line.partition("=")[2].split()
+            }
+            self.assertFalse(
+                wanted & after,
+                f"{name} both installs into and orders after {sorted(wanted & after)}")
+
+    def test_units_keep_the_upstream_application_names(self):
+        # The service names are a debugging/documentation surface: `systemctl --user
+        # status dsh` and `opencode-web` are searchable, `h07p-dsh` was not. The
+        # legacy h07p-* names survive only where an older host is being retired.
+        shipped = sorted(path.name for path in ROOT.glob("deploy/package/*.service"))
+        self.assertEqual(
+            shipped,
+            ["dsh.service", "huou07-playground-helper.service",
+             "huou07-playground.service", "opencode-web.service"])
+        installer = (ROOT / "deploy/install-single-user.sh").read_text()
+        written = sorted(re.findall(
+            r'cat >"\$UNITS/(?P<name>[^"]+\.service)" <<EOF', installer))
+        self.assertEqual(
+            written,
+            ["dsh.service", "huou07-playground-helper.service",
+             "huou07-playground.service", "opencode-web.service"])
+        # Any other shipped reference must name a file that actually exists, so a
+        # rename cannot leave a lifecycle script looking for a vanished unit.
+        references = set(re.findall(r'"((?:h07p-|huou07-)[a-z-]+\.service)"',
+                                    installer))
+        self.assertTrue(references <= {
+            "h07p-helper.service", "h07p-dsh.service", "h07p-opencode.service",
+            "huou07-playground-helper.service", "huou07-playground.service",
+            "dsh.service", "opencode-web.service"})
+        for suffix in ("", ".d"):
+            for stale in ("h07p-dsh.service" + suffix, "h07p-opencode.service" + suffix,
+                          "h07p-helper.service" + suffix):
+                self.assertNotIn(stale, (ROOT / "deploy/package/lifecycle.py").read_text())
 
     def test_installer_drives_kiri_and_never_podman(self):
         installer = (ROOT / "deploy/install-user-apps.sh").read_text()

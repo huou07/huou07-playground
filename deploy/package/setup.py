@@ -17,7 +17,7 @@ import tempfile
 
 PACKAGE='huou07-playground'
 CACHE=Path('/var/cache/huou07-playground')
-UNITS=['h07p-helper.service','huou07-playground.service','h07p-dsh.service','h07p-opencode.service']
+UNITS=['huou07-playground-helper.service','huou07-playground.service','dsh.service','opencode-web.service']
 DEPENDENCIES=['python3','libc6','libgcc-s1','libpam0g','adduser','passwd','iproute2','systemd','acl','gitleaks']
 
 
