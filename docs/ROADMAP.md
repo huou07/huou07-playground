@@ -684,7 +684,7 @@ authentication stays unchanged and its same-UID limitation is explicit. This
 amendment extends the current delivery rather than canceling the original
 P1–P7/VPN/deployment objective.
 
-## Turtle Shell rename and fan telemetry, 2026-12-01 — implemented, pending push
+## Turtle Shell rename and fan telemetry, 2026-12-01 — implemented, merged in #11
 
 The owner renamed the project and product from `huou07-playground` / H07P to
 **Turtle Shell (TS)** and asked for fan-speed display on the dashboard. The
@@ -705,9 +705,9 @@ semantics were altered):
   `turtle-shell*`; 31 tracked files renamed.
 - Deliberately **not** renamed, because they are historical facts or belong to
   other services: `codex/h07p-*` branch names, published release/CI run URLs,
-  `huou07-playground_<version>_amd64.deb` artifact names, the gitignored
-  `.h07p-dev` lab directory, and the live `huou07-ddns`, `huou07-wg-easy`,
-  `huou07-wg-endpoint`, `huou07-dsh` and `huou07-opencode` units.
+  `huou07-playground_<version>_amd64.deb` artifact names, and the live
+  `huou07-ddns`, `huou07-wg-easy`, `huou07-wg-endpoint`, `huou07-dsh` and
+  `huou07-opencode` units. The `.h07p-dev` lab was later deleted outright.
 - The on-disk checkout stays at `/home/huou07/Projects/H07P`; documents and CI
   that assume a checkout path use `/home/huou07/Projects/TurtleShell`, which is
   what a fresh clone uses.
@@ -729,12 +729,38 @@ mobile data:
 - Observed on the live host (`hwmon2 dell_ddv`, `fan1_label` = `CPU Fan`):
   `{"available": true, "fans": [{"label": "CPU Fan", "rpm": 2818, ...}], "max_rpm": 2818, "count": 1}`.
 
-Verification: `cargo test --workspace` 49 passed (3 new fan tests plus the
-duplicate-sensor case), `python3 -m unittest discover -s tests` 138 passed
+Verification at merge: `cargo test --workspace` 49 passed (3 new fan tests plus
+the duplicate-sensor case), `python3 -m unittest discover -s tests` 138 passed
 (3 new `fan_metrics` cases), `make check` exit 0, `python3 tools/check-framework.py`
-OK, and a live `web/app.py` run served the new markup and `/app.js` with
-`paintFans`. The Playwright e2e lane was updated to expect seven cards but was
-not executed here; hosted CI remains the acceptance evidence for it.
+OK, a live `web/app.py` run served the new markup and `/app.js` with `paintFans`,
+and main CI run 46672301322 was green for every job. Since #12 removed the guard
+and scan tests, the current counts are 37 Rust and 135 Python tests.
+
+## Agent isolation, Credential Guard and the lab removed, 2026-12-01 — implemented, merged in #12
+
+The owner removed the remaining agent/permission machinery and then the
+detection half, keeping only the DSH-over-VPN launch convenience.
+
+- Rust: `guard.rs`, `scan.rs`, `sandbox.rs`, `sensitive.rs` and `redact.rs` are
+  deleted, along with the `worker` subcommand, `/api/control/*` and
+  `/api/security/*`. The helper keeps PAM authentication and relay/VPN-app/login
+  dispatch and refuses everything else.
+- An unknown `/api/*` path now answers 404 through an explicit catch-all instead
+  of falling through to `ServeDir`, which had returned 405 for a removed POST and
+  the SPA shell for an unknown GET.
+- Units launch each app directly: `dsh.service` runs
+  `libexec/dsh-dashboard-launcher.py` and `opencode-web.service` runs
+  `opencode web --hostname 127.0.0.1 --port 4097`. The DSH launch handoff
+  (`/api/apps/launch`) stays as a DSH-only convenience, not a boundary.
+- Removed with it: the Security page and Auto Detect dialog, `web/static/guard.js`,
+  `.h07p-dev` (2.6 GB), `ts-harness` and the worker/ACL handling in
+  `deploy/package/lifecycle.py` and `postrm`, `tools/security-audit.py`, the
+  `security-audit` CI job, `tests/native/guard.py`, and the `ts-isolation` skill.
+- Packaging drops `gitleaks` and the wrapper from runtime dependencies; the
+  repository secret-scan job keeps its ruleset as CI hygiene.
+- Verification: `make check` exit 0 (37 Rust, 135 Python), `npm run test:e2e`
+  25 passed, `tools/check-framework.py` OK, and main CI run 46684303290 green
+  for every job.
 
 ## IPv6-only VPN endpoint, 2026-12-01 — implemented and owner-delivered
 
