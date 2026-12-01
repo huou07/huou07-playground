@@ -4,7 +4,7 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post, put},
+    routing::{any, get, post, put},
     Json, Router,
 };
 use futures_util::StreamExt;
@@ -330,31 +330,8 @@ fn rpc_response(result: Result<Value, String>) -> Response {
         ),
     }
 }
-async fn status() -> Response {
-    rpc_response(rpc(&json!({"op":"status"})).await)
-}
-async fn control(Path(op): Path<String>, Json(mut v): Json<Value>) -> Response {
-    if op != "scan" {
-        return fail(StatusCode::NOT_FOUND, "Unknown control operation");
-    }
-    v["op"] = op.into();
-    rpc_response(rpc(&v).await)
-}
 async fn listing(Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
     let v = json!({"op":"fs_list","area":q.get("area").map_or("nas",String::as_str),"path":q.get("path").map_or("/",String::as_str),"offset":q.get("offset").and_then(|s|s.parse::<u64>().ok()).unwrap_or(0)});
-    rpc_response(rpc(&v).await)
-}
-async fn guard_get(Path(op): Path<String>) -> Response {
-    if !["status", "events"].contains(&op.as_str()) {
-        return fail(StatusCode::NOT_FOUND, "Unknown Guard view");
-    }
-    rpc_response(rpc(&json!({"op":format!("guard_{op}")})).await)
-}
-async fn guard_post(Path(op): Path<String>, Json(mut v): Json<Value>) -> Response {
-    if !["configure", "ack", "plan", "clean", "restore"].contains(&op.as_str()) {
-        return fail(StatusCode::NOT_FOUND, "Unknown Guard operation");
-    }
-    v["op"] = format!("guard_{op}").into();
     rpc_response(rpc(&v).await)
 }
 async fn vpn_apps_get() -> Response {
@@ -614,7 +591,6 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
         .route("/api/owner/login", post(login))
         .route("/api/owner/session", get(owner_session))
         .route("/api/owner/logout", post(logout))
-        .route("/api/control/status", get(status))
         .route("/api/setup/vpn/apps", get(vpn_apps_get))
         .route(
             "/api/setup/logins",
@@ -622,11 +598,6 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
         )
         .route("/api/setup/logins/change", post(app_logins_change))
         .route("/api/setup/vpn/apps/{op}", post(vpn_apps_post))
-        .route("/api/control/{op}", post(control))
-        .route(
-            "/api/security/credential-guard/{op}",
-            get(guard_get).post(guard_post),
-        )
         .route("/api/fs/list", get(listing))
         .route("/api/fs/search", post(file_search))
         .route("/api/fs/mutate", post(mutate))
@@ -636,6 +607,10 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
             put(upload).layer(DefaultBodyLimit::disable()),
         )
         .route("/api/fs/{kind}", get(download))
+        // An unknown API path must not fall through to the static directory:
+        // ServeDir answers a POST with 405 and a GET with the SPA shell, which
+        // hides a removed endpoint behind a misleading status.
+        .route("/api/{*rest}", any(unknown_api))
         .with_state(app.clone())
         .merge(crate::telemetry::router())
         .fallback_service(
@@ -644,6 +619,9 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
         .layer(middleware::from_fn_with_state(app, gate))
         .layer(middleware::from_fn(security));
     Ok(router)
+}
+async fn unknown_api() -> Response {
+    fail(StatusCode::NOT_FOUND, "Unknown API endpoint")
 }
 async fn security(request: Request, next: Next) -> Response {
     let mut r = next.run(request).await;
@@ -681,5 +659,46 @@ mod tests {
             HeaderValue::from_static("http://evil.invalid"),
         );
         assert!(!origin_ok(&h));
+    }
+
+    #[tokio::test]
+    async fn unknown_api_paths_answer_404_instead_of_static_files() {
+        use tower::ServiceExt;
+        // The static directory answers a POST with 405 and a GET with the shell,
+        // so the API catch-all has to win for any unknown /api path.
+        let router = Router::new()
+            .route("/api/known", get(|| async { "known" }))
+            .route("/api/{*rest}", any(unknown_api))
+            .fallback_service(tower_http::services::ServeDir::new("."));
+        for (method, path) in [
+            ("POST", "/api/control/apply"),
+            ("POST", "/api/security/credential-guard/status"),
+            ("GET", "/api/not-a-route"),
+            ("DELETE", "/api/fs/list"),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .body(Body::empty())
+                .unwrap();
+            let status = router
+                .clone()
+                .oneshot(request)
+                .await
+                .expect("router answer")
+                .status();
+            assert_eq!(status, StatusCode::NOT_FOUND, "{method} {path}");
+        }
+        let known = router
+            .oneshot(
+                Request::builder()
+                    .uri("/api/known")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .expect("router answer")
+            .status();
+        assert_eq!(known, StatusCode::OK);
     }
 }

@@ -18,7 +18,7 @@ SHARED = {
     "code-investigate", "project-bootstrap", "project-steward", "verify-debug",
     "sustained-repair", "security-review", "skill-maintainer", "ui-ux-review",
 }
-PROJECT = {"ts-isolation", "ts-files", "ts-efficiency-ci"}
+PROJECT = {"ts-files", "ts-efficiency-ci"}
 errors = []
 for name in (*REQUIRED, "README.md", "tools/framework-routing.json"):
     if not (ROOT / name).is_file():

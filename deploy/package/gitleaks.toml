@@ -1,8 +1,10 @@
+# Read by the repository secret-scan CI job only. Turtle Shell ships no
+# scanner and no credential guard at runtime.
 # Use the maintained scanner's bundled rules; never load workspace configuration.
 [extend]
 useDefault = true
 
-# Debian ships gitleaks 8.16.0 and the package depends on `gitleaks (>= 8.16)`.
+
 # That build has no allowlist for the canonical AWS documentation key, so any
 # documentation, fixture or README quoting `AKIAIOSFODNN7EXAMPLE` was reported as
 # a high-confidence secret. Upstream added the allowlist in a later release;

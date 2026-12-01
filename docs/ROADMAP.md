@@ -24,8 +24,8 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
    `/api/setup/workers*`, `/api/control/{apply,rollback,approve}`, the ACL half of
    `crates/server/src/sandbox.rs`, the Permissions rule editor and approvals UI,
    `deploy/harness-workers/`, `deploy/package/workers.py`, and the worker tests.
-   The `worker dsh|opencode --web` harness launcher survives with its cleared
-   environment and redacted output. Docs were rewritten to remove isolation claims.
+   Docs were rewritten to remove isolation claims. Superseded 2026-12-01: the
+   launcher and the remaining `/api/control/*` surface were removed too.
 3. **Owner sudo policy — declined by the owner, reverted.** The audit had
    planned to replace `/etc/sudoers.d/an3-codex-huou07`
    (`huou07 ALL=(ALL:ALL) NOPASSWD: ALL`) with narrow password-required rules.
@@ -118,10 +118,10 @@ delivered 2026-11-24 (0 Critical, 2 High, 5 Medium, 8 Low). Remediation items:
      `deploy/check-rootless-sandbox.sh`, `deploy/reset-owner-apps.py`,
      `deploy/install-fresh-owner-clis.py`, `deploy/harness-workers/`. The two live
      user units are now tracked at `deploy/units/{dsh,opencode-web}.service`.
-   - `tools/security-audit.py` now audits the real unit names
-     (`turtle-shell-helper.service`, `dsh.service`, `opencode-web.service`,
-     plus the six `kiri-*` units) and the Kiri socket, instead of the retired
-     `ts-*` units and the deleted worker accounts.
+   - `tools/security-audit.py` was retired on 2026-12-01 together with the
+     detection and policy surfaces it inspected. Historical note: it audited the
+     real unit names (`turtle-shell-helper.service`, `dsh.service`,
+     `opencode-web.service`, plus the six `kiri-*` units) and the Kiri socket.
    - **Packages purged 2026-11-25.** Owner scope (`m04502`): remove the old
      runtime packages, the old data and the backup. `apt-get purge` removed
      `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`,
@@ -195,8 +195,9 @@ Done in this task, with evidence:
 4. **Real gates automatic.** New CI jobs `package-lifecycle` (release audit,
    `tests/package` unit tests, `tests/package-lifecycle.sh` install/upgrade/
    rollback/remove/purge, two compared `build-deb.sh` builds, Lintian),
-   `native-isolation` (`product.py`, `guard.py`, `files.py` as root with synthetic
-   identities; `broker.py` and `workers.py` were deleted on 2026-11-24) and
+   `native-isolation` (`product.py` and `files.py` as root with synthetic
+   identities; `broker.py` and `workers.py` were deleted on 2026-11-24 and
+   `guard.py` on 2026-12-01) and
    `secret-scan` (pinned Gitleaks 8.30.1, checksum verified, change-set scoped,
    redacted). Whole-tree secret scanning is not used because it reports 229
    findings dominated by the local lab cache.
@@ -507,16 +508,14 @@ lanes passed four tests, including the stable Theme combobox name regression.
 This accepts those scoped contracts, not backend read parity or visual polish;
 the retained screenshots still need human/vision review.
 
-Local OS lab design and preflight are in
-[VALIDATION](VALIDATION.md#disposable-local-os-security-lab). No guest or live
-security test ran. The owner subsequently installed the dedicated ts-lab
-account (UID 985) and verified KVM API 12; the normal worker intentionally has
-no KVM membership. The immutable Debian base and synthetic seed are still
-missing, so the registered lab profile remains disabled. The installed snapshot
-service needs the reviewed Hub owner upgrade before protected history is usable.
-P2/P3 product enforcement is still unimplemented. No self-hosted runner or live
-production policy was introduced. The implementation prompt records current
-standing publication authority and the actual local lab boundary.
+Local OS lab design and preflight were recorded in
+[VALIDATION](VALIDATION.md#disposable-os-lab). No guest or live security test ran.
+The owner installed a dedicated `ts-lab` account (UID 985) with KVM API 12, but
+the immutable Debian base and synthetic seed were never supplied, so no lab
+profile was ever enabled. The whole lab — the `.h07p-dev` work directory, the
+account cleanup and the QEMU procedure — was removed on 2026-12-01; hosted CI
+runners are the disposable environment now. No self-hosted runner or live
+production policy was introduced.
 
 ## Acceptance gaps and working rules
 
@@ -677,14 +676,13 @@ to the restored value. Never dump the WireGuard configuration or database keys.
 The owner requests a beginner-friendly install/update/dependency diagnosis/repair/
 uninstall flow and safe cleanup of secret-bearing logs, prefers solo execution
 and Playwright CLI, and renews authorization for bounded synthetic testing and
-deployment on Dell Debian. The supplied Guard proposal is advisory; adopted scope
-and compatibility decisions are in
-[Guard integration](security/credential-guard/INTEGRATION.md). P0 metadata/access
-audit is recorded; the guided installer and Guard are implemented and deployed in
-0.2.2. Guard content scanning is opt-in; cleanup requires a reviewed closed export.
-Existing native authentication stays unchanged and its same-UID
-limitation is explicit. This amendment extends the current delivery rather than
-canceling the original P1–P7/VPN/deployment objective.
+deployment on Dell Debian. The guided installer is implemented and deployed in
+0.2.2. The Credential Guard half of this amendment was withdrawn on 2026-12-01:
+its detection, cleanup and UI were removed from the product, and this section
+stays only as the record of what was once promised. Existing native
+authentication stays unchanged and its same-UID limitation is explicit. This
+amendment extends the current delivery rather than canceling the original
+P1–P7/VPN/deployment objective.
 
 ## Turtle Shell rename and fan telemetry, 2026-12-01 — implemented, pending push
 

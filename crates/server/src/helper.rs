@@ -1,5 +1,4 @@
 //! Root-owned, peer-credential checked control plane. No request contains shell text.
-use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::os::fd::AsRawFd;
 use std::os::unix::{
@@ -27,210 +26,6 @@ pub(crate) fn dir() -> PathBuf {
 }
 pub(crate) fn single_user() -> bool {
     crate::paths::single_user()
-}
-pub(crate) fn db() -> Result<Connection> {
-    let c = Connection::open(dir().join("policy.db")).map_err(err)?;
-    c.busy_timeout(Duration::from_secs(10)).map_err(err)?;
-    c.execute_batch("CREATE TABLE IF NOT EXISTS history(revision INTEGER PRIMARY KEY,body TEXT NOT NULL);CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at INTEGER,event TEXT);").map_err(err)?;
-    crate::guard::migrate(&c)?;
-    Ok(c)
-}
-fn initial() -> Value {
-    json!({"revision":0,"enforced_revision":0,"preset":"none","workspace":"/home/huou07/Projects","rules":[]})
-}
-pub(crate) fn load() -> Result<Value> {
-    match fs::read(dir().join("policy.json")) {
-        Ok(s) => serde_json::from_slice(&s).map_err(err),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(initial()),
-        Err(e) => Err(err(e)),
-    }
-}
-fn within(path: &Path, base: &Path) -> bool {
-    path == base || path.starts_with(base)
-}
-fn immutable_roots() -> &'static [PathBuf] {
-    static ROOTS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
-    ROOTS
-        .get_or_init(|| {
-            vec![
-                PathBuf::from("/var/lib/ts-private"),
-                dir(),
-                std::env::var_os("TS_NAS_DIR")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| "/var/lib/ts-private/nas".into()),
-                PathBuf::from("/var/lib/turtle-shell"),
-                PathBuf::from("/opt/turtle-shell"),
-                PathBuf::from("/run/ts"),
-                PathBuf::from("/etc/ts-workers"),
-                PathBuf::from("/usr/lib/turtle-shell"),
-                PathBuf::from("/usr/local/libexec/ts"),
-                PathBuf::from("/home/huou07/.config/turtle-shell"),
-            ]
-        })
-        .as_slice()
-}
-fn private_roots() -> &'static [PathBuf] {
-    static ROOTS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
-    ROOTS
-        .get_or_init(|| {
-            let mut roots = Vec::new();
-            for base in [Path::new("/home/huou07"), Path::new("/root")] {
-                for relative in [
-                    ".ssh",
-                    ".gnupg",
-                    ".aws",
-                    ".azure",
-                    ".kube",
-                    ".docker",
-                    ".pki",
-                    ".secrets",
-                    ".mozilla",
-                    ".var",
-                    ".claude",
-                    ".config/gh",
-                    ".config/gcloud",
-                    ".config/agent-workbench",
-                    ".config/litellm",
-                    ".config/omniroute",
-                    ".config/keyrings",
-                    ".config/chromium",
-                    ".config/google-chrome",
-                    ".config/BraveSoftware",
-                    ".config/containers",
-                    ".local/share/keyrings",
-                    ".local/share/containers",
-                    ".local/share/docker",
-                    ".local/share/turtle-shell-migration",
-                    ".cache/mozilla",
-                    ".cache/chromium",
-                    ".cache/google-chrome",
-                    ".cache/BraveSoftware",
-                    ".cargo/config",
-                    ".cargo/config.toml",
-                    ".cargo/credentials",
-                    ".cargo/credentials.toml",
-                ] {
-                    roots.push(base.join(relative));
-                }
-            }
-            for relative in [
-                ".dsh",
-                ".codex",
-                ".config/opencode",
-                ".local/share/opencode",
-                ".local/state/opencode",
-                ".cache/opencode",
-            ] {
-                roots.push(PathBuf::from("/home/huou07").join(relative));
-            }
-            roots.extend([
-                PathBuf::from("/etc/ssh"),
-                PathBuf::from("/etc/ssl/private"),
-                PathBuf::from("/etc/letsencrypt"),
-                PathBuf::from("/etc/sudoers.d"),
-            ]);
-            roots
-        })
-        .as_slice()
-}
-fn readonly_roots() -> &'static [PathBuf] {
-    static ROOTS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
-    ROOTS
-        .get_or_init(|| {
-            [
-                "/home/huou07/.local/bin",
-                "/home/huou07/.local/lib",
-                "/home/huou07/.cargo",
-                "/home/huou07/.local/share/flutter",
-                "/home/huou07/.local/share/playwright-cli",
-                "/home/huou07/.local/share/turtle-shell",
-                "/home/huou07/.cargo/bin",
-                "/home/huou07/.rustup",
-                "/home/huou07/.pub-cache/hosted",
-                "/home/huou07/.cache/ms-playwright",
-                "/home/huou07/.config/systemd",
-                "/home/huou07/.config/autostart",
-                "/home/huou07/.config/fish",
-                "/home/huou07/.config/environment.d",
-                "/home/huou07/.config/libvirt",
-                "/home/huou07/.bashrc",
-                "/home/huou07/.bash_profile",
-                "/home/huou07/.bash_logout",
-                "/home/huou07/.profile",
-                "/home/huou07/.zshrc",
-                "/home/huou07/.zprofile",
-                "/home/huou07/.gitconfig",
-            ]
-            .into_iter()
-            .map(PathBuf::from)
-            .collect()
-        })
-        .as_slice()
-}
-fn sensitive_name(name: &str) -> bool {
-    crate::sensitive::is_protected_name(name)
-}
-pub(crate) fn is_private_path(path: &Path) -> bool {
-    let github_hosts = path.file_name().is_some_and(|name| name == "hosts.yml")
-        && path
-            .parent()
-            .is_some_and(|parent| parent.ends_with(".config/gh"));
-    github_hosts
-        || private_roots().iter().any(|root| within(path, root))
-        || path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(sensitive_name)
-}
-pub(crate) fn immutable(path: &Path, ancestor: bool) -> bool {
-    immutable_roots()
-        .iter()
-        .any(|root| within(path, root) || (ancestor && within(root, path)))
-}
-pub(crate) fn protected(path: &Path, ancestor: bool) -> bool {
-    immutable(path, ancestor)
-        || private_roots()
-            .iter()
-            .any(|root| within(path, root) || (ancestor && within(root, path)))
-        || readonly_roots()
-            .iter()
-            .any(|root| within(path, root) || (ancestor && within(root, path)))
-        || path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(sensitive_name)
-}
-
-fn status() -> Result<Value> {
-    let c = db()?;
-    let policy = load()?;
-    let mut q = c
-        .prepare("SELECT at,event FROM audit ORDER BY id DESC LIMIT 100")
-        .map_err(err)?;
-    let audit = Value::Array(
-        q.query_map([], |r| {
-            Ok(json!({"at":r.get::<_,i64>(0)?,"event":r.get::<_,String>(1)?}))
-        })
-        .map_err(err)?
-        .filter_map(|r| r.ok())
-        .collect(),
-    );
-    Ok(json!({
-        "revision":policy["revision"],
-        "audit":audit,
-        "capabilities":{
-            "acl":false,
-            "single_user":single_user(),
-            "owner_auth":"Linux PAM",
-            "nas_private":!single_user()
-        }
-    }))
-}
-fn control(op: &str, _v: &Value) -> Result<Value> {
-    match op {
-        "status" => status(),
-        _ => Err("Unsupported control operation".into()),
-    }
 }
 #[repr(C)]
 struct PamMessage {
@@ -450,11 +245,6 @@ fn client(stream: UnixStream, lock: &Arc<Mutex<()>>) {
         Err(_) => return,
     };
     let op = v["op"].as_str().unwrap_or("");
-    if op.starts_with("guard_") {
-        let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-        reply(input.get_mut(), crate::guard::control(op, &v));
-        return;
-    }
     if op.starts_with("vpn_apps_") {
         let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         reply(input.get_mut(), crate::vpn_apps::control(op, &v));
@@ -475,15 +265,7 @@ fn client(stream: UnixStream, lock: &Arc<Mutex<()>>) {
         reply(input.get_mut(), authenticate(&v));
         return;
     }
-    if op == "scan" {
-        reply(input.get_mut(), scan(&v));
-        return;
-    }
-    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
-    reply(input.get_mut(), control(op, &v));
-}
-fn scan(v: &Value) -> Result<Value> {
-    crate::scan::run(v)
+    reply(input.get_mut(), Err("Unsupported control operation".into()));
 }
 fn listen(path: &Path, mode: u32) -> Result<UnixListener> {
     use std::os::unix::fs::PermissionsExt;
@@ -499,7 +281,6 @@ pub fn run() -> Result<()> {
     let single = single_user();
     fs::create_dir_all(dir()).map_err(err)?;
     fs::set_permissions(dir(), fs::Permissions::from_mode(0o700)).map_err(err)?;
-    let _ = db()?;
     let admin = crate::paths::admin_socket();
     fs::create_dir_all(admin.parent().unwrap()).map_err(err)?;
     fs::set_permissions(
@@ -516,7 +297,6 @@ pub fn run() -> Result<()> {
             libc::chown(name.as_ptr(), 0, gid);
         }
     }
-    std::thread::spawn(crate::guard::watch_loop);
     if std::env::var("TS_RELAYS").as_deref() != Ok("false") {
         std::thread::spawn(crate::relays::run);
     }

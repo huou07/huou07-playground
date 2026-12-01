@@ -1,22 +1,25 @@
 # Turtle Shell
 
+**Turtle Shell (TS)** is a small, fast web app for managing a remote server over
+VPN. It is built to stay light on the host and on mobile data: one dashboard
+sample per refresh, static assets, no framework runtime and a single Rust binary.
+
 Current Debian deployment: **single-user**. The dashboard, the control helper and
-every harness run as the owner account (`huou07`); there are no worker UIDs, no ACL
-policy layer and no broker approvals. The worker-isolation code and its install
-paths were deliberately removed — see [security](docs/SECURITY.md) for what that
-does and does not guarantee.
+every app it launches run as the owner account (`huou07`); there are no worker
+UIDs, no ACL policy layer and no broker approvals. See
+[security](docs/SECURITY.md) for what that does and does not guarantee.
 
 An open source, compact Linux control panel evolving from a private Debian
-dashboard. The legacy reference uses Python; the Rust health/static baseline is
-already present. See [implementation](docs/IMPLEMENTATION.md) for actual coverage
-and [product](docs/PRODUCT.md) for the intended customizable, extensible product.
+dashboard. The legacy reference uses Python; the Rust implementation is now the
+shipped one. See [implementation](docs/IMPLEMENTATION.md) for actual coverage and
+[product](docs/PRODUCT.md) for the intended product.
 
-## Product direction (2026-10-15)
+## Product direction
 
-Turtle Shell is being organized for Rust backend/OS integration, owner authentication and
-detection (not isolation), private NAS and an integrated Storage browser. Health/static serving
-exists in Rust; remaining migration and new features are incomplete. Preserve the existing design. Start at [docs/README.md](docs/README.md)
-and [AGENTS.md](AGENTS.md); implementation handoff is
+Turtle Shell covers a Rust backend/OS integration, owner authentication, private
+NAS, an integrated Storage browser, a component health view with fan tachometers
+and a small application registry. Start at [docs/README.md](docs/README.md) and
+[AGENTS.md](AGENTS.md); implementation handoff is
 [docs/prompts/IMPLEMENT-TS.md](docs/prompts/IMPLEMENT-TS.md).
 
 All tests/builds/package acceptance for this initiative run on disposable
@@ -51,7 +54,7 @@ The installer pins DSH `0.2.0-rc.2`, DSH ACP adapter `0.2.0-rc.2.9`, Codex ACP `
 ## Owner setup
 
 - DSH: open its dashboard card and use **Plugins → ACP adapter**. Add Codex from the adapter's agent catalog (`codex-acp`) and add OpenCode as a custom ACP command: `/home/huou07/.opencode/bin/opencode` with argument `acp`. The native Codex and OpenCode commands own their authentication. ACP initialization is not proof of authenticated inference.
-- DSH dashboard launches require the existing owner Web login (`OPENCODE_PUBLIC_USERNAME` and `OPENCODE_PUBLIC_PASSWORD` in the root-protected `/etc/turtle-shell/opencode-proxy.env`). The backend password must differ from the owner login. Missing owner credentials deny launch; configuring or changing those secrets is an owner action. This login gate alone does not isolate credentials from agent tools; see [the boundary repair status](docs/security/DSH-BOUNDARY-REPAIR.md).
+- DSH dashboard launches require the existing owner Web login (`OPENCODE_PUBLIC_USERNAME` and `OPENCODE_PUBLIC_PASSWORD` in the root-protected `/etc/turtle-shell/opencode-proxy.env`). The backend password must differ from the owner login. Missing owner credentials deny launch; configuring or changing those secrets is an owner action. This login gate alone does not isolate credentials from agent tools: every harness runs as the owner account, so it can read anything the owner can read.
 - OpenCode Web: sign in with username `opencode`; the generated password is in `~/.config/turtle-shell/opencode-web.env`. The web service runs the existing CLI wrapper without `--pure`, so it uses the same OpenCode configuration and provider state as the owner CLI. The wrapper's existing state under `~/.opencode` is preserved.
 - LiteLLM: open its card and sign in as `admin` with `LITELLM_MASTER_KEY` in `~/.config/litellm/litellm.env`. Add provider credentials and models yourself. The database and encryption salt are fresh; keep the salt with the database.
 - OmniRoute: complete its dashboard login/setup through its card. The generated initial password is in `~/.config/omniroute/omniroute.env`. Configure providers yourself. Its API requires a key and the service stays loopback-only.
@@ -65,7 +68,10 @@ Keep the SSH tunnel available until the WireGuard dashboard and app links have b
 make check
 ```
 
-This runs Python regression tests, shell syntax checks, and browser-free app configuration checks. It does not invoke any AI model. The Dell readiness and post-cutover checks also avoid model requests.
+This runs the Python regression tests, shell syntax checks, `cargo fmt --check`,
+Clippy with warnings denied, the Rust workspace tests and the browser-free app
+configuration checks. It does not invoke any AI model. The Dell readiness and
+post-cutover checks avoid model requests too.
 
 ## Develop the dashboard locally
 
@@ -75,6 +81,7 @@ Requires Python 3.10+ and no third-party Python packages:
 make run
 ```
 
-Open `http://127.0.0.1:8765`. Browser acceptance tests use a temporary local registry and do not touch the Dell.
+Open `http://127.0.0.1:8765`. The shipped server is the Rust binary
+(`cargo run -p ts-server`); `make run` keeps the Python reference available. Browser acceptance tests use a temporary local registry and do not touch the Dell.
 
 The project is GPL-3.0. App credentials, local dashboards, host inventories and generated secrets must not be committed.

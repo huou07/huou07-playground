@@ -13,16 +13,14 @@ case "${1:-}" in
         fi
         ;;
     remove|purge)
-        if [ -f "$state/adoption.json" ] && [ ! -e "$state/workers-restored" ]; then
+        if [ -f "$state/adoption.json" ] && [ ! -e "$state/units-restored" ]; then
             name=$(sed -n 's/.*"backup": *"\([0-9][0-9]*\)".*/\1/p' "$state/adoption.json")
-            case "$name" in ''|*[!0-9]*) echo 'Invalid worker recovery snapshot.' >&2; exit 1;; esac
+            case "$name" in ''|*[!0-9]*) echo 'Invalid unit recovery snapshot.' >&2; exit 1;; esac
             backup="$root/var/backups/turtle-shell/$name"
             for unit in dsh.service opencode-web.service; do
                 rm -f "$root/etc/systemd/system/$unit"
                 if [ -f "$backup/$unit" ]; then cp -p "$backup/$unit" "$root/etc/systemd/system/$unit"; fi
             done
-            rm -f "$root/usr/local/sbin/ts-harness"
-            if [ -f "$backup/ts-harness" ]; then cp -p "$backup/ts-harness" "$root/usr/local/sbin/ts-harness"; fi
             if "$live"; then
                 systemctl daemon-reload
                 for unit in dsh.service opencode-web.service; do
@@ -30,10 +28,10 @@ case "${1:-}" in
                     if [ -f "$backup/active-units" ] && grep -Fxq "$unit" "$backup/active-units"; then systemctl start "$unit"; fi
                 done
             fi
-            : > "$state/workers-restored"
+            : > "$state/units-restored"
         fi
         if [ -L "$root/opt/turtle-shell/current" ]; then rm -f "$root/opt/turtle-shell/current"; fi
         if "$live"; then systemctl daemon-reload; fi
         ;;
 esac
-# NAS, apps, owner credentials, policies and recovery snapshots are retained.
+# NAS, apps, owner credentials and recovery snapshots are retained.

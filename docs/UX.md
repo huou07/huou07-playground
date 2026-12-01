@@ -28,39 +28,16 @@ request or mobile data.
 
 ## Security journey
 
-Page header: `Revision N · single-user host`, one line stating that every harness
-runs as the owner with no worker account, ACL layer or broker approval, and a
-warning that a same-UID harness can read whatever the owner can read. A collapsed
-`Reported capabilities` block prints the backend's own capability JSON, and the
-page footer lists the audit history (`displayDate(at) · event`, newest first).
+There is no Security page. Security Levels, the rule editor, approvals, Auto
+Detect and Credential Guard were removed on 2026-12-01; the navigation now has
+Home, Files, SSH, Network & VPN, Storage and Settings. The owner boundary is the
+PAM sign-in dialog, the session cookie and WireGuard for remote access, described
+in [SECURITY.md](SECURITY.md).
 
-Toolbar: a single **Auto Detect** button. There is no Security Level selector, no
-Block/Allow rule editor, no approvals queue, no Apply/rollback control and no
-worker setup dialog — those endpoints (`/api/control/apply|rollback|approve`,
-`/api/setup/workers*`) return 404 now.
-
-Auto Detect opens a dialog with scope (default `/`), a Browse control that can
-take typed absolute paths, and an opt-in bounded content scan. Results list each
-finding as `path` plus `reason · Confidence: …`, then skipped/unknown items, then
-the note that detection grants, revokes and enforces nothing. Nothing is applied;
-the scan is advisory and the UI must not imply otherwise.
-
-Credential Guard keeps its watch roots and log-cleanup flow unchanged: canonical
-absolute directories, bounded inotify coverage, skips protected stores and
-pseudo-filesystems, per-log preview plus explicit confirmation before replacement.
-Owner-only throughout.
-
-The Credential Guard watch roots accept canonical absolute directories anywhere
-on the host. Traversal is bounded by the inotify folder/watch limits and skips
-protected stores and pseudo-filesystems. Cleanup roots may also be anywhere, but
-must be owner-owned and outside protected stores; each log still needs a preview
-and explicit confirmation before replacement.
-
-Auto Detect has Block / Allow modes, scope picker and Start/Cancel controls.
-Results show reasons/confidence/skipped items, selections and "Review selected".
-No content previews, secret values or default Select All/auto-apply.
-Allow suggestions warn "No known sensitive marker". Show zero-results and partial
-scan states. Owner confirmation lists only selected changes and their effects.
+Do not reintroduce a security page, detection panel, audit browser or "scan"
+dialog without enforcement to back it. A control that only reports reads as
+protection the same-UID arrangement cannot provide, and the owner removed it for
+that reason.
 
 ## Files and Storage
 

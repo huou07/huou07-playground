@@ -25,9 +25,8 @@ PostgreSQL, microservices or a queue without a measured requirement.
 | Component | Identity and responsibility |
 | --- | --- |
 | Static UI / dashboard API | Owner account; telemetry and owner-authenticated API orchestration on loopback |
-| Control helper | Same owner account; peer-checked Unix socket, PAM authentication, relay/VPN-app/login/Guard/scan dispatch |
+| Control helper | Same owner account; peer-checked Unix socket, PAM authentication, relay/VPN-app/login dispatch, and a refusal for every other operation |
 | NAS / host file adapter | Owner account; descriptor-relative NAS and Storage access, private tickets |
-| Harness launcher | Owner account; cleared environment, redacted `--web` output |
 
 These are components, not privilege boundaries: in single-user mode everything runs
 as `huou07`, so a harness can read anything the owner can read. That is the owner's
@@ -55,23 +54,18 @@ controls over assuming the peer is friendly.
 - tests/fixtures and tests/integration: synthetic data and OS boundary scenarios.
 
 Avoid empty crates and speculative traits. Add a boundary when the first real
-caller needs it. Keep the policy evaluator independent of HTTP and privileged code.
-Use typed errors for denied, approval-required, unavailable and unsupported;
+caller needs it. Use typed errors for denied, unavailable and unsupported;
 API errors must not reveal a sensitive filename or value to unauthorized callers.
 
-## Launch and detection
+## Applications
 
-The harness launcher (`crates/server/src/sandbox.rs`) clears the environment, keeps
-owner identity, pins `HOME`/`DSH_HOME`/`CODEX_HOME`/`PATH`/`TMPDIR`, disables inherited
-Git config and pipes `--web` stdout/stderr through `crates/server/src/redact.rs`.
-It performs **no** UID drop, no Landlock ruleset and no ACL activation; the
-managed-worker enforcement half was removed with the worker arrangement.
-
-Credential Guard (`crates/server/src/guard.rs`) watches owner-selected paths and
-reports recognised secret signatures; Auto Detect (`crates/server/src/scan.rs`)
-produces advisory findings with paths and reasons only. Neither is a sandbox and
-neither claims to prevent a same-UID read. Detection must stay bounded (depth, bytes,
-time), redacted before serialization, and owner-only.
+Every registered application is a stored link: a name, a URL and an optional
+description, opened in a new tab. The server does not supervise, wrap or isolate
+what an application does once it runs. DeepSeek Harness is one such application
+with one extra affordance: it publishes a one-time login URL that the browser
+cannot derive, so `/api/apps/launch` (`crates/server/src/telemetry.rs`) hands that
+URL to an authenticated owner through `deploy/dsh-dashboard-launcher.py`. That
+handoff is a convenience for DSH over VPN, not an isolation boundary.
 
 Relays (`crates/server/src/relays.rs`, `native_proxy.rs`) bind `10.8.0.1` + `wg0` and
 forward to loopback listeners with no authentication of their own: a relayed port is

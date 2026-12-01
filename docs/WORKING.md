@@ -21,10 +21,9 @@ commit counts, code volume and checklist completion are not product outcomes.
 
 The preceding paragraphs record earlier preparation-only and hosted-only scopes.
 They do not apply to this owner-authorized live Debian task. There is no worker
-setup left to keep in the GUI: the worker/ACL/broker arrangement was removed on
-2026-11-24, so the GUI now reports read-only status plus advisory Auto Detect and
-Credential Guard. Do not disclose credential contents in logs, screenshots, reports
-or chat.
+setup or permission UI left to keep in the GUI: the worker/ACL/broker arrangement
+was removed on 2026-11-24 and the detection and policy surfaces on 2026-12-01. Do
+not disclose credential contents in logs, screenshots, reports or chat.
 
 The previous preparation-only scope allowed repository/framework edits and
 disposable hosted validation but prohibited implementation/deployment. That scope

@@ -33,7 +33,6 @@
   let session = null, csrf = '', loginDialog = null;
   const account = $('owner-account');
   const browsers = [];
-  let policy = null;
   function dialog(title) {
     const previous = document.activeElement;
     const node = el('dialog', undefined, 'product-dialog');
@@ -63,7 +62,6 @@
     if (!publicEndpoint && requestSession !== session) throw new Error('Owner session changed. Retry after signing in.');
     if (response.status === 401 && !publicEndpoint) {
       session = null; csrf = ''; account.textContent = 'Owner sign in';
-      policy = null; permissions.replaceChildren();
       for (const browser of browsers) browser.clear();
       for (const open of document.querySelectorAll('.product-dialog')) open.close();
       window.dispatchEvent(new CustomEvent('ts-owner-session', { detail: false }));
@@ -116,8 +114,8 @@
     if (!session) { signIn(); return; }
     try {
       await api('/api/owner/logout', { method: 'POST', body: {} });
-      session = null; csrf = ''; policy = null;
-      account.textContent = 'Owner sign in'; $('permissions-panel').replaceChildren();
+      session = null; csrf = '';
+      account.textContent = 'Owner sign in';
       window.dispatchEvent(new CustomEvent('ts-owner-session', { detail: false }));
       for (const browser of browsers) browser.clear();
       for (const open of document.querySelectorAll('.product-dialog')) open.close();
@@ -359,80 +357,6 @@
     browsers.push(browser); return browser;
   }
   const nas=fileBrowser($('nas-browser'),'nas'), storage=fileBrowser($('host-browser'),'storage');
-  const permissions=$('permissions-panel');
-  function renderPolicy() {
-    permissions.replaceChildren();
-    if(!policy) { permissions.append(el('p','Sign in to view the owner audit history.','product-status')); return; }
-    const panel=el('section',undefined,'panel');
-    const summary=el('div',undefined,'product-summary');
-    summary.append(el('strong','Revision ' + policy.revision + ' · single-user host'));
-    summary.append(el('span','Every harness runs as the owner account. There is no worker account, no ACL layer and no broker approval to configure.'));
-    const warning=el('p','One owner account means a harness can read anything the owner can read. Credential Guard detects and cleans known secret signatures, but it cannot stop a process running as the owner from copying credentials. Revocation cannot erase bytes already read.','product-warning');
-    const capabilities=el('details'),capTitle=el('summary','Reported capabilities');capabilities.append(capTitle,el('pre',JSON.stringify(policy.capabilities || {},null,2)));
-    const toolbar=el('div',undefined,'product-toolbar');toolbar.append(button('Auto Detect',scan,'primary'));
-    panel.append(summary,warning,capabilities,toolbar);
-    const history=el('section',undefined,'panel');history.append(el('h2','Audit history'));
-    for(const event of (policy.audit || []).slice(0,50)) {
-      const row=el('article',undefined,'product-rule');
-      row.append(el('p',(event.at || event.timestamp || event.time ? displayDate(event.at || event.timestamp || event.time) : '') + ' · ' + (event.action || event.event || 'Policy change') + (event.revision != null ? ' · Revision ' + event.revision : '')));
-      history.append(row);
-    }
-    if(!(policy.audit || []).length) history.append(el('p','No audit entries reported.','panel-note'));
-    permissions.append(panel,history);
-  }
-  async function loadPolicy() {
-    if(!session) { renderPolicy(); signIn(); return false; }
-    permissions.replaceChildren(el('p','Loading status…','product-status'));
-    try { const current=await api('/api/control/status');if(!session)return false;policy=current;renderPolicy();return true; }
-    catch(error) { const status=el('p',error.message,'product-status product-error');permissions.replaceChildren(status,button('Retry',()=>loadPolicy()));return false; }
-  }
-  async function browsePath(onSelect, initial='/') {
-    const d=dialog('Browse host path'), path=input('browse-path',initial), form=el('form'), list=el('div');
-    const go=el('button','Go');go.type='submit';form.append(label('Absolute host path',path),go);d.add(form,list);
-    const choose=button('Use this path',()=>{onSelect(path.value);d.close();},'primary');d.actions.append(choose);
-    async function listPath(target) {
-      path.value=target;message(d.status,'Loading…');choose.disabled=false;
-      try {
-        const data=await api(fsUrl('list','storage',target));path.value=data.path;list.replaceChildren();
-        if(data.parent) list.append(button('Up',()=>listPath(data.parent)));
-        for(const entry of data.entries) {
-          const row=el('div',undefined,'product-toolbar');
-          row.append(el('span',entry.name + ' · ' + entry.kind),button('Select',()=>{onSelect(entry.path);d.close();}));
-          if(entry.kind==='directory') row.append(button('Open',()=>listPath(entry.path)));list.append(row);
-        }
-        message(d.status,(data.total>data.entries.length?'Only the first page is displayed; enter a full path to select another target. ':'')+'Selecting a path does not modify files.');choose.disabled=false;
-      } catch(error) { message(d.status,error.message + ' You can still select the typed absolute path.',true);choose.disabled=false; }
-    }
-    form.addEventListener('submit',event=>{event.preventDefault();listPath(path.value);});await listPath(initial);
-  }
-  function scan() {
-    const d=dialog('Auto Detect · review suggestions'),form=el('form'),scope=input('scope','/'),content=input('content-scan','','checkbox'),contentLabel=label('Include bounded content scan (Gitleaks)',content);contentLabel.className='check';
-    scope.required=true;scope.pattern='/.*';
-    const start=el('button','Start scan','primary');start.type='submit';
-    const results=el('div');
-    form.append(label('Scope (absolute path)',scope),button('Browse scope',()=>browsePath(path=>{scope.value=path;},scope.value || '/')),contentLabel,el('p','Metadata detection is the default. Content scanning runs only when selected, within this scope and server limits. Results include paths and reasons only; matching contents are never displayed. Skipped and unreadable paths remain unknown. Nothing is changed by a scan.','product-warning'),start);
-    d.add(form,results);
-    let controller=null;
-    const cancel=button('Cancel scan',()=>{controller?.abort();message(d.status,'Scan canceled.');});cancel.hidden=true;d.actions.prepend(cancel);
-    d.node.addEventListener('close',()=>controller?.abort());
-    form.addEventListener('submit',async event=>{
-      event.preventDefault();controller=new AbortController();start.disabled=true;cancel.hidden=false;results.replaceChildren();
-      message(d.status,'Scanning selected scope… no changes will be applied.');
-      try {
-        const data=await api('/api/control/scan',{method:'POST',body:{scope:scope.value,mode:'block',content:content.checked},signal:controller.signal});
-        const findings=data.findings || [];
-        for(const finding of findings) {
-          const row=el('div',undefined,'product-scan-row');
-          row.append(el('strong',finding.path),el('small',finding.reason + ' · Confidence: ' + finding.confidence));results.append(row);
-        }
-        if(data.skipped?.length) results.append(el('p','Skipped / unknown: ' + data.skipped.map(item=>typeof item==='string'?item:item.path + ': ' + (item.reason || item.error || 'skipped')).join('; '),'product-warning'));
-        results.append(el('p','Detection reports candidates for your own review. It does not grant, revoke or enforce anything, and this dashboard has no permission layer to apply the result to.','panel-note'));
-        message(d.status,(findings.length?'Review the listed paths yourself.':'No suggestions found.') + (data.partial?' Partial scan: coverage is incomplete.':'') + (data.content_scanned ? ' Bounded content scan completed.' : ' Metadata scan only.') + ' Nothing has changed.');
-      }catch(error){if(error.name==='AbortError')message(d.status,'Scan canceled.');else message(d.status,error.message,true);}
-      finally{start.disabled=false;cancel.hidden=true;}
-    });
-  }
-  $('policy-refresh').addEventListener('click',()=>loadPolicy());
   $('apps-discover').addEventListener('click', async () => {
     const d=dialog('Detect web services'), results=el('div'), controller=new AbortController();
     d.add(el('p','Check web services listening on this server only. Detection reads no passwords and keeps each app’s authentication unchanged. Nothing is added automatically.','panel-note'),results);
@@ -547,16 +471,15 @@
   async function route() {
     await window.tsSessionReady;
     const current=location.hash.slice(2);
-    if(!['files','storage','permissions'].includes(current)) return;
+    if(!['files','storage'].includes(current)) return;
     if(!session) { signIn(); return; }
     if(current==='files') await nas.load();
     if(current==='storage') await storage.load();
-    if(current==='permissions') await loadPolicy();
   }
   window.addEventListener('ts-route',()=>{route().catch(error=>{account.title=error.message;signIn();});});
   window.tsSessionReady = loadSession(false);
   window.tsSessionReady.then(() => { if(!session) signIn(); }).catch(error=>{
     account.title=error.message;
-    if(['files','storage','permissions'].includes(location.hash.slice(2))) signIn();
+    if(['files','storage'].includes(location.hash.slice(2))) signIn();
   });
 })();

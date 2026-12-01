@@ -9,10 +9,9 @@
 #
 #   target dir: an explicit writable CARGO_TARGET_DIR -> $repo/target (only when
 #               this account can replace what is already in it) ->
-#               $repo/.h07p-dev/target-uid<uid> -> ${TMPDIR:-/tmp}/ts-target-uid<uid>
-#   cargo home: an explicit writable CARGO_HOME -> $HOME/.cargo ->
-#               $repo/.h07p-dev/cargo-home
-#   pycache:    an explicit writable PYTHONPYCACHEPREFIX -> $repo/.h07p-dev/pycache
+#               ${TMPDIR:-/tmp}/ts-target-uid<uid>
+#   cargo home: an explicit writable CARGO_HOME -> $HOME/.cargo
+#   pycache:    an explicit writable PYTHONPYCACHEPREFIX
 #               -> ${TMPDIR:-/tmp}/ts-pycache-uid<uid>
 #
 # Usage: tools/cargo-env.sh target-dir|cargo-home|pycache-prefix
@@ -45,8 +44,6 @@ case "${1:-}" in
       printf '%s\n' "$CARGO_TARGET_DIR"
     elif [ "$target_owned" = 1 ] && probe_dir "$repo/target"; then
       printf '%s\n' "$repo/target"
-    elif probe_dir "$repo/.h07p-dev/target-uid$(id -u)"; then
-      printf '%s\n' "$repo/.h07p-dev/target-uid$(id -u)"
     else
       printf '%s\n' "${TMPDIR:-/tmp}/ts-target-uid$(id -u)"
     fi
@@ -56,8 +53,6 @@ case "${1:-}" in
       printf '%s\n' "$CARGO_HOME"
     elif probe_dir "${HOME:-}/.cargo"; then
       printf '%s\n' "${HOME}/.cargo"
-    elif [ -d "$repo/.h07p-dev/cargo-home" ]; then
-      printf '%s\n' "$repo/.h07p-dev/cargo-home"
     else
       printf '%s\n' "${CARGO_HOME:-${HOME:-/nonexistent}/.cargo}"
     fi
@@ -65,8 +60,6 @@ case "${1:-}" in
   pycache-prefix)
     if probe_dir "${PYTHONPYCACHEPREFIX:-}"; then
       printf '%s\n' "$PYTHONPYCACHEPREFIX"
-    elif probe_dir "$repo/.h07p-dev/pycache"; then
-      printf '%s\n' "$repo/.h07p-dev/pycache"
     else
       printf '%s\n' "${TMPDIR:-/tmp}/ts-pycache-uid$(id -u)"
     fi

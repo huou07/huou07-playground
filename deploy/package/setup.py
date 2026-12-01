@@ -18,7 +18,7 @@ import tempfile
 PACKAGE='turtle-shell'
 CACHE=Path('/var/cache/turtle-shell')
 UNITS=['turtle-shell-helper.service','turtle-shell.service','dsh.service','opencode-web.service']
-DEPENDENCIES=['python3','libc6','libgcc-s1','libpam0g','adduser','passwd','iproute2','systemd','acl','gitleaks']
+DEPENDENCIES=['python3','libc6','libgcc-s1','libpam0g','adduser','passwd','iproute2','systemd','acl']
 
 
 class SetupError(Exception):pass

@@ -1,5 +1,5 @@
 [Unit]
-Description=TS OpenCode managed policy worker
+Description=Turtle Shell · OpenCode web
 After=network-online.target turtle-shell-helper.service
 Requires=turtle-shell-helper.service
 
@@ -11,7 +11,7 @@ User=huou07
 Group=huou07
 WorkingDirectory=/home/huou07/Projects
 EnvironmentFile=/home/huou07/.config/turtle-shell/opencode-web.env
-ExecStart=/opt/turtle-shell/current/bin/ts-server worker opencode --web
+ExecStart=/home/huou07/.local/bin/opencode web --hostname 127.0.0.1 --port 4097
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes

@@ -14,18 +14,20 @@ kept as a second, contradictory "current" map; its dated observations remain in
 
 | Boundary | Current source | Implemented behavior |
 | --- | --- | --- |
-| Linux entry points | [main](../crates/server/src/main.rs) | HTTP dashboard, control helper, native harness launcher and owner file actor |
+| Linux entry points | [main](../crates/server/src/main.rs) | HTTP dashboard, control helper and owner file actor |
 | Owner API | [API](../crates/server/src/api.rs) | PAM login, private SQLite sessions, memory-only proof for reads/mutations, CSRF and identity-bound download/media tickets |
 | Native dashboard | [telemetry](../crates/server/src/telemetry.rs) | Metrics (CPU, memory, storage, GPU, power and `/sys/class/hwmon` fan tachometers), processes, services, Cockpit, VPN, apps/icons, launch and registry mutation; bounded work and caches |
-| Control helper | [helper](../crates/server/src/helper.rs) | Peer-checked owner control socket, SQLite history/audit, PAM authentication, relay/VPN-app/login/Guard/scan dispatch and read-only status |
-| Harness launcher | [sandbox](../crates/server/src/sandbox.rs) | Single-user launcher: cleared environment, owner identity, redacted `--web` output; no UID drop or Landlock |
-| Detection | [scan](../crates/server/src/scan.rs), [registry](../crates/server/src/sensitive.rs) | Versioned sensitive-location registry, bounded metadata/content suggestions for any canonical absolute file/directory including hidden paths, fail-closed scanner self-test, explicit confidence/reason, redacted results; advisory only, never applied |
+| Control helper | [helper](../crates/server/src/helper.rs) | Peer-checked owner control socket, PAM authentication, relay/VPN-app/login dispatch; anything else is refused |
 | Integrated files | [files](../crates/server/src/files.rs) | Private NAS and owner Storage, descriptor-relative operations, previews/ranges, streamed uploads, explicit recovery and atomic replacement; bounded filename-only search |
 | App setup | [VPN apps](../crates/server/src/vpn_apps.rs), [logins](../crates/server/src/app_logins.rs) | Host-listener discovery, reviewed wg0-only relays, selected existing-login export/merge and supported public web password changes |
-| Credential Guard | [Guard](../crates/server/src/guard.rs), [redaction](../crates/server/src/redact.rs) | Opt-in bounded inotify over owner-selected canonical host paths, metadata incidents, reviewed owner-owned closed-export cleanup, root-private originals and private NAS recovery; partial protection reported honestly |
 | Private web access | [relays](../crates/server/src/relays.rs), [native bridge](../crates/server/src/native_proxy.rs) | VPN-only relays, existing native web auth substitution and LAN handoff, HTTP/chunked/SSE/WebSocket transport |
-| Owner UI | [product UI](../web/static/product.js), [Guard UI](../web/static/guard.js) | Read-only security status, detection, audit history, private NAS, Storage and Guard; works on VPN HTTP without secure-context randomUUID |
+| Owner UI | [product UI](../web/static/product.js) | Private NAS, Storage and the application registry; works on VPN HTTP without secure-context randomUUID |
 | Maintenance | [lifecycle](../deploy/package/lifecycle.py), [setup](../deploy/package/setup.py) | Versioned .deb, snapshots, rollback, dependency planning, install/update/repair/data-retaining uninstall and public listener migration |
+
+Permissions, Auto Detect and Credential Guard no longer have source: `guard.rs`,
+`scan.rs`, `sandbox.rs`, `sensitive.rs`, `redact.rs` and `web/static/guard.js` were
+deleted on 2026-12-01, along with the `/api/control/*` and `/api/security/*`
+routes. A reference to any of them is stale.
 
 Python `web/app.py` remains the preserved reference for the legacy dashboard and is
 not the security model: its same-origin mutation check is not independent owner
@@ -56,7 +58,7 @@ browser responses alone cannot prove that path.
 
 The Linux Rust entry point dispatches the unprivileged HTTP dashboard, the typed
 control helper, the native harness launcher and descriptor-relative file actors.
-Source: `crates/server/src/{api,helper,files,sandbox,scan,sensitive,guard,relays,native_proxy,telemetry}.rs`.
+Source: `crates/server/src/{api,helper,files,relays,native_proxy,telemetry,paths}.rs`.
 `web/static/product.js` supplies owner sessions, read-only security status and
 NAS/Storage. The legacy dashboard uses the same memory-only proof bridge. Package
 lifecycle and the harness wrapper live in `deploy/package`; `tools/build-deb.sh`
