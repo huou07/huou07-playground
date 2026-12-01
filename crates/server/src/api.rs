@@ -187,8 +187,7 @@ async fn gate(State(app): State<App>, mut request: Request, next: Next) -> Respo
     next.run(request).await
 }
 pub async fn rpc(value: &Value) -> Result<Value, String> {
-    let socket =
-        crate::paths::admin_socket();
+    let socket = crate::paths::admin_socket();
     let mut stream = UnixStream::connect(socket)
         .await
         .map_err(|_| "Protected control helper is unavailable")?;
@@ -403,8 +402,7 @@ async fn file_search(Json(mut v): Json<Value>) -> Response {
     rpc_response(rpc(&v).await)
 }
 async fn file_stream(v: &Value) -> Result<(Value, BufReader<UnixStream>), String> {
-    let socket =
-        crate::paths::admin_socket();
+    let socket = crate::paths::admin_socket();
     let mut s = UnixStream::connect(socket)
         .await
         .map_err(|_| "File adapter unavailable")?;
@@ -560,8 +558,7 @@ async fn upload(
     if length > 512 * 1024 * 1024 {
         return fail(StatusCode::PAYLOAD_TOO_LARGE, "Upload limit is 512 MiB");
     }
-    let socket =
-        crate::paths::admin_socket();
+    let socket = crate::paths::admin_socket();
     let mut s = match UnixStream::connect(socket).await {
         Ok(s) => s,
         Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "File adapter unavailable"),

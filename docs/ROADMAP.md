@@ -685,3 +685,37 @@ audit is recorded; the guided installer and Guard are implemented and deployed i
 Existing native authentication stays unchanged and its same-UID
 limitation is explicit. This amendment extends the current delivery rather than
 canceling the original P1–P7/VPN/deployment objective.
+
+## IPv6-only VPN endpoint, 2026-12-01 — implemented and owner-delivered
+
+VNPT put this uplink behind carrier-grade NAT: the router's WAN address is
+`100.117.57.187` inside RFC 6598 `100.64.0.0/10`, the public IPv4 address
+(`14.191.93.202` / `14.191.217.248`) belongs to the carrier and differs per
+flow, and no inbound IPv4 packet reaches the host. Evidence: a correct Virtual
+Server rule for `3478/udp` was installed on the router and external probes still
+timed out on all 59 check-host nodes while `tcpdump` and the nft
+`iifname "enp0s31f6" udp dport 3478` counter stayed at zero.
+
+IPv6 is delegated and inbound-reachable, so the endpoint moved to it:
+
+- Cloudflare `vpn.an3tocom.space` is AAAA-only (`A_count = 0`). The A record was
+  deleted deliberately; with per-flow IPv4 egress it pointed at an address no
+  client could reach, and a dual-stack client could hang on it before falling
+  back.
+- `deploy/network/cloudflare_ddns.py` publishes with a two-source quorum,
+  family-pinned echo URLs, and keeps the last published AAAA while the prefix is
+  missing instead of blanking it (`result=unchanged`).
+- `huou07-ddns.timer` checks every 60 s. Verified self-heal twice by pointing the
+  live record at a synthetic address: the next run republished it and the
+  authoritative nameserver confirmed.
+- The Mac client runs a root LaunchDaemon (`wireguard-go`) instead of the
+  WireGuard.app tunnel, because macOS recreates the data-protection keychain at
+  boot and the app's tunnel definition cannot be restored over SSH. It waits for
+  an IPv6 default route, brings `wg0` up, and rebuilds after 4 failed pings.
+
+Both machines were rebooted and the tunnel and services came back unattended:
+Debian `boot-check` reported the AAAA, all units active and
+`wg:8765=200 4000=200 3080=401 20128=307 14096=401`; the Mac reported
+`utun4 10.8.0.3`, a fresh handshake and the same service codes. Limits recorded
+in [NETWORK.md](NETWORK.md): no IPv4 reachability at all, and a client toggle is
+required when the prefix changes while the host DDNS is unavailable.

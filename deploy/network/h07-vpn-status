@@ -1,0 +1,43 @@
+#!/bin/bash
+# Re-verify the whole VPN path after a reboot.
+#
+# Run as the owner (the root account has no SSH key for the Mac):
+#   sudo -n -u huou07 /usr/local/bin/h07-vpn-status
+#
+# It reports the published record, every service over the tunnel, and the
+# client's own tunnel state, so "the VPN is down" can be narrowed to DNS, the
+# host tunnel or the client without re-deriving the topology.
+set -u
+
+RECORD=$(sed -n 's/^DDNS_RECORD=//p' /etc/huou07-playground/ddns.env 2>/dev/null | head -1)
+RECORD=${RECORD:-vpn.an3tocom.space}
+ZONE=${RECORD#*.}
+PORTS="8765 4000 3080 20128 14096"
+
+echo "=== Debian ==="
+uptime
+echo "boot_id: $(cat /proc/sys/kernel/random/boot_id)"
+echo "record:  $RECORD"
+echo "AAAA:    $(dig +short AAAA "$RECORD" @1.1.1.1)"
+echo "A:       $(dig +short A "$RECORD" @1.1.1.1 | grep -c .) record(s) (0 is correct: inbound IPv4 is NAT-blocked)"
+
+for p in $PORTS; do
+  printf '  wg:%s=%s\n' "$p" "$(curl -s -m 6 -o /dev/null -w '%{http_code}' "http://10.8.0.1:$p/")"
+done
+
+# The owning account is not in adm/systemd-journal, so ask sudo for the unit log
+# (this host grants the owner passwordless sudo; -n keeps it non-interactive).
+runs=$(sudo -n journalctl -u huou07-ddns.service --since '15 min ago' --no-pager 2>/dev/null | grep -c 'result=')
+errors=$(sudo -n journalctl -u huou07-ddns.service --since '15 min ago' --no-pager 2>/dev/null | grep -c 'error:')
+echo "ddns runs/errors (15m): $runs/$errors"
+
+echo "=== Mac ==="
+# The client is a userspace WireGuard daemon (see deploy/mac). Ask it directly;
+# `wg show` needs root, which this account does not have without a password.
+ssh -o BatchMode=yes -o ConnectTimeout=6 "${MAC_SSH_HOST:-mac}" \
+  'uptime
+   echo "  tunnel: $(ifconfig utun4 2>/dev/null | awk "/inet /{print \$2}" | head -1)"
+   echo "  reachable: $(ping -c 1 -t 4 10.8.0.1 >/dev/null 2>&1 && echo yes || echo no)"
+   echo "  keep-awake: $(pgrep -f caffeinate | wc -l | tr -d " ") process(es)"
+   echo "  playground: $(curl -s -m 8 -o /dev/null -w "%{http_code}" http://10.8.0.1:8765/)"' 2>/dev/null \
+  || echo "  (Mac unreachable over SSH; set MAC_SSH_HOST if the alias differs)"

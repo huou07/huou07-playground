@@ -25,6 +25,7 @@ procedures or treat its reported state as current.
 | [UX.md](UX.md) | Preserve design; read-only security view, detection and files | Current |
 | [VALIDATION.md](VALIDATION.md) | Gates, evidence classes, browser lanes and package acceptance | Current |
 | [ROADMAP.md](ROADMAP.md) | Single current-task tracker (active: 2026-11-24 audit and remediation) | Current |
+| [NETWORK.md](NETWORK.md) | Remote access topology, IPv6-only DDNS, client and router | Current |
 | [REUSE.md](REUSE.md) | Upstream candidates, licensing and decisions | Current |
 | [UPGRADE-INTEGRATION-2026-10-17.md](UPGRADE-INTEGRATION-2026-10-17.md) | Source reconciliation record and decisions | Current |
 | [Credential Guard](security/credential-guard/README.md) | Opt-in monitoring, reviewed log cleanup and private recovery | Current |

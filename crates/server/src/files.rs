@@ -53,7 +53,10 @@ fn parts(path: &str) -> Result<Vec<String>> {
 fn root(area: &str) -> Result<File> {
     let path = match area {
         "nas" => std::env::var("H07P_NAS_DIR").unwrap_or_else(|_| {
-            crate::paths::state().join("nas").to_string_lossy().into_owned()
+            crate::paths::state()
+                .join("nas")
+                .to_string_lossy()
+                .into_owned()
         }),
         "storage" => "/".into(),
         _ => return Err("Unknown file area".into()),
