@@ -9,6 +9,8 @@ memory and graphics panels now live on Home so one page answers "what is this
 host doing". Files becomes NAS with an icon grid; Storage is the complete host
 file manager. SSH is labelled Terminal and opens a real shell inside the
 dashboard rather than linking to Cockpit. Permissions reports the host firewall.
+Cockpit is no longer referenced anywhere: the owner uninstalled it, so the
+Services page inspects units here and points at Applications for start/stop.
 Do not scatter security controls across pages.
 Do not introduce a frontend framework or replace branding for this work.
 Source inspection is not visual acceptance; capture desktop and 360px CI screenshots.
@@ -40,6 +42,15 @@ shortcut row (Applications, Terminal, Files, Storage) sits under the heading,
 the metric cards wrap four per row and stretch to fill it, and the detail area is
 a two-column stack (Machine beside Memory/Graphics/Drives) whose panels keep
 their own height instead of being stretched to the tallest one.
+
+The Graphics panel is the narrowest column on the page, so its engine rows are
+built to fit whatever width is left. Each row is a grid of `minmax(0, 1.3fr)`
+name, `minmax(40px, 1fr)` bar and an `auto` percentage: no column has a fixed
+floor, so nothing can be pushed past the panel edge, and a name longer than its
+column ellipsizes with the full text in `title`. Below 1100 px the detail area
+drops to two columns with Machine on its own full-width row, because three
+columns left the Graphics panel about 180 px wide — narrow enough that the old
+fixed columns overflowed the frame at 820 px and on phones.
 
 ## Security journey
 
@@ -190,23 +201,60 @@ fragment, so the terminal renders a replacement glyph in the wrong cell. The fla
 is set on the slave before `exec`, and a Rust test asserts `stty -a` reports
 `iutf8` rather than `-iutf8` on a freshly spawned shell.
 
-Vertical movement is continuous in both directions. xterm maps one wheel event
-to one whole row, so a trackpad notch jumped and a slow flick stepped; the
-dashboard takes the wheel in the capture phase, stops xterm's own handler and
-glides over sub-row offsets for 150 ms, then rests on an exact row (a leftover
-fraction would clip the last line and put the cursor half a row off the buffer).
-A finger pans the buffer directly — `touch-action: none` on the surface, because
-`pan-y` let the browser claim the gesture and the hidden viewport absorbed it —
-and a flick keeps coasting for about 220 ms of travel. A finger that stops before
-lifting is a placement, not a flick, so releasing after a pause does not drift.
-A scroll this file did not start (new output, `clear`, typing while scrolled
-back) drops any sub-row shift instead of moving the viewport.
+Vertical movement is continuous, and it is measured against the row that is
+actually painted. Two separate defects were reported in sequence — first a light
+up-and-down judder on a slow scroll, then, after the judder was removed, that the
+view stepped a whole row at a time instead of gliding. They have one shared
+cause and one shared fix.
+
+xterm scrolls whole rows: `scrollToLine` moves an integer, and the row elements
+are repainted one animation frame later. A `translateY` on the grid is what makes
+sub-row motion possible, and the first attempt at it computed the offset from
+`floor(position)`, the row the code **intended** to show. When a frame lands a
+few milliseconds late those two disagree, so the offset was painted over rows
+that were still one behind: the content stepped back a full row and snapped
+forward again. That reversal is the judder. It survived every ordering of the two
+writes (shift before the row change, shift from `term.onRender`, shift from a
+deferred `requestAnimationFrame`, the negative remainder, a ceiling mapping, and
+the renderer's own cell height instead of `clientHeight / rows`, which differ at
+fractional device pixel ratios) — because the problem was never the ordering, it
+was the anchor.
+
+The offset is now measured against `buffer.viewportY`, the row currently painted,
+and a `term.onRender` handler re-issues the row change until the viewport has
+caught up before painting the remainder. A fraction outside one row paints no
+offset at all rather than a lie. Measured from the DOM over 30 notches at device
+pixel ratio 1, 1.25 and 2: zero reversals, every step exactly the 10 px the wheel
+asked for, final offset `translateY(-6px)` on an 18 px row.
+
+Resting on a fraction is the point, not a compromise. A terminal that snaps to a
+whole row after the gesture stops has to move the content after the user has
+already stopped, and when it rounds down it moves **backwards**; that was the
+last remaining source of judder. The position the wheel or finger left is kept,
+exactly like a native list, and the partial row at the edge is what a native list
+shows too.
+
+Wheel and drag are applied immediately, in the frame the event arrives, which is
+what the Storage list does and what the owner asked the terminal to match. The
+wheel is taken in the capture phase so xterm's own one-row handler cannot
+compound it. A finger pans the buffer directly — `touch-action: none` on the
+surface, because `pan-y` let the browser claim the gesture and the hidden
+viewport absorbed it — and a flick keeps coasting for about 220 ms without
+rounding its landing. A finger that stops before lifting is a placement, not a
+flick, so releasing after a pause does not drift. A scroll this file did not start
+(new output, `clear`, typing while scrolled back) drops any leftover offset
+instead of moving the viewport.
+
+The browser contract holds the result to what a slow scroll must do: over 30
+equal notches the view never moves backwards, every painted step is the wheel's
+own distance and strictly smaller than a row, and the total travel is the full
+notch distance rather than a row per notch.
 
 ## Home fits one screen
 
 Home is a dashboard, not a document: at 1440×900, 1280×800 and 390×844 the page
 height equals the viewport and nothing needs a scroll. It owns the eight metric
-cards (including Network), the shortcut strip, and the machine, memory, graphics
+cards (including Network) and the machine, memory, graphics
 and drive panels that used to be the System page. Density is tuned per breakpoint
 rather than by deleting information: on a phone the note under each reading is
 suppressed (the number and the bar are the reading), the four shortcuts become a

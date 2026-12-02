@@ -23,11 +23,11 @@ html[data-theme="light"]{color-scheme:light;--bg:#eeefe8;--sidebar:#e8ebe2;--sur
    six-across metric grid left a single card alone on its own row, and the three
    detail panels had wildly different heights, which is what "hở khoảng trống"
    described. */
-.home-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 11px}
-.home-actions a{display:flex;align-items:center;gap:9px;min-height:40px;padding:0 11px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--text);text-decoration:none;font-size:12px}
-.home-actions a:hover{border-color:var(--accent);background:var(--raised)}
-.home-actions span{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:#a4ce781f;color:var(--accent);font-size:14px;flex:none}
-.home-actions strong{font-weight:560;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+
+
+
+
 .metric-grid{display:flex;flex-wrap:wrap;gap:11px;align-items:stretch}
 .metric-grid>.metric-card{flex:1 1 calc(25% - 9px);min-width:150px}
 .panel-stack{display:grid;gap:11px;align-content:start}
@@ -39,7 +39,7 @@ html[data-theme="light"]{color-scheme:light;--bg:#eeefe8;--sidebar:#e8ebe2;--sur
 .system-grid{margin-top:14px}
 .system-grid #machine{height:100%}
 @media(max-width:1100px){.metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.system-grid{grid-template-columns:1fr}}
-@media(max-width:700px){.home-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-bottom:10px}.home-actions a{min-height:44px;padding:0 10px;gap:8px;font-size:12px}.home-actions span{width:24px;height:24px;font-size:13px}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.panel-stack{gap:8px}}
+@media(max-width:700px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.panel-stack{gap:8px}}
 .metric-card[data-metric=network] .net-legend{display:flex;justify-content:space-between;gap:8px;margin-top:9px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 /* Home is a dashboard, not a document: everything here is tuned so the whole
    page fits one screen at 800 px and above instead of asking for a scroll. */
@@ -87,13 +87,12 @@ footer{margin-top:-4px}
   #page-home .metric-top{font-size:10px;gap:4px}
   #page-home .metric-icon{font-size:12px;width:16px;height:16px}
   #page-home .bar{height:5px;margin-top:5px}
-  #page-home .home-actions{margin-bottom:7px}
-  #page-home .home-actions a{padding:6px 4px;gap:5px}
+  #page-home 
+  #page-home 
   /* The shortcut row is duplicated by the sidebar drawer, so on a phone it
      becomes a single-line strip rather than four stacked buttons. */
-  #page-home .home-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-  #page-home .home-actions a{flex-direction:column;min-height:0;padding:6px 2px;text-align:center;gap:3px}
-  #page-home .home-actions a span{width:auto;height:auto;background:none;border:0;font-size:14px}
+  #page-home 
+  #page-home 
   #page-home .machine-list>div{font-size:10px;padding:2px 0}
   #page-home .machine-list strong{font-size:10px}
   /* Eight machine facts are two dense columns, not eight generous rows. */
@@ -123,7 +122,7 @@ footer{margin-top:-4px}
   #page-home #machine, #page-home #memory, #page-home .panel-stack{grid-column:auto}
   /* Every machine fact stays readable: the two-column list is dense enough. */
   #page-home #machine .machine-list>div:nth-child(n+7){display:grid}
-  #page-home .home-actions strong{font-size:11px}
+  #page-home 
   /* The footer's status line stays; it is the page's only honest report that
      telemetry stopped arriving, so it is compacted rather than removed. */
   main:has(#page-home:not([hidden])) footer{padding:3px 2px 0;margin-top:0;font-size:10px}

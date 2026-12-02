@@ -141,9 +141,23 @@
       // scrolled back) leaves any sub-row shift behind. Clearing it is enough:
       // moving the viewport here would fight the buffer.
       if (scrollFrame) return;
+      if (chasing) return;            // our own row change, still catching up
       const screen = surface.querySelector('.xterm-screen');
       if (screen?.style.transform) screen.style.transform = '';
-      lastApplied = term.buffer.active.viewportY;
+    });
+    term.onRender(() => {
+      // The rows landed. If the position asked for a different row and the
+      // viewport has not reached it yet, ask again from inside this frame, then
+      // paint the remainder. This is what keeps the shift describing the row that
+      // is on screen rather than the row that was requested.
+      if (!chasing) return;
+      const want = Math.floor(scrollPosition);
+      if (want !== term.buffer.active.viewportY) {
+        term.scrollToLine(want);
+        return;
+      }
+      chasing = false;
+      paintShift();
     });
     term.onData(data => queue(data));
     term.onBinary(data => queue(data));
@@ -378,86 +392,175 @@
   // xterm's own wheel handler moves the view a whole row per event, so a
   // trackpad notch jumps and a phone pan is not supported at all (the finger
   // only sees the hidden viewport, which never scrolls because xterm paints on
-  // the grid instead). Both are handled here: the wheel is translated into a
-  // sub-row position with a short ease, and a finger drag moves the buffer
-  // directly with momentum when the finger is still moving at release.
-  const SCROLL_MS = 150;      // length of one eased move
+  // the grid instead). Both are handled here, immediately and in the frame they
+  // arrive, the way the Storage list scrolls: one notch is one step of the
+  // distance a native scroller would travel, and the sub-row remainder is kept
+  // between events instead of being rounded back to a whole row. Only the coast
+  // after a flick animates — the finger is gone by then.
   const MOMENTUM_MS = 220;    // how far a flick coasts, in milliseconds of travel
   const DRAG_SLOP = 10;       // px before a touch becomes a pan instead of a press
 
   let scrollFrame = 0;
-  let scrollFrom = 0;
-  let scrollTarget = 0;
-  let scrollStarted = 0;
+  let scrollPosition = 0;    // where the view is drawn, in rows (may be fractional)
+  let scrollTarget = 0;      // where a momentum glide is heading
+  let scrollFrameAt = 0;
+  let resting = 0;           // timer that ends the gesture
+  // Wheel and drag input is applied immediately, exactly like the Storage list:
+  // the position the user asked for is on screen in the same frame. Animating
+  // every notch was what made the terminal feel unlike the rest of the app —
+  // the view lagged the wheel and its speed depended on how fast notches
+  // arrived. Only a flick still animates, because the finger is gone by then.
+  let buzzing = false;
+  const FOLLOW_TAU_MS = 70;  // time constant of a flick's coast; 95% in ~210 ms
 
   function bufferTop() {
     return state.term ? state.term.buffer.active.baseY : 0;
   }
 
-  // The last whole row this file moved the view to. Anything else moving the
-  // viewport (typing, a fresh prompt, a full-screen app) has to drop the
-  // sub-row shift, or the grid stays half a row off from the real buffer.
-  let lastApplied = -1;
+  // Continuous scrolling, anchored to the row that is actually on screen.
+  //
+  // xterm scrolls whole rows: `scrollToLine` moves an integer, and the rows are
+  // repainted one animation frame later. A sub-row shift on the grid makes the
+  // motion continuous instead of stepping 18 px per notch, but only if the shift
+  // is measured against `buffer.viewportY` — the row currently painted — and not
+  // against `floor(position)`, the row the code intends to show. When a frame
+  // lands late those two disagree, and a shift computed from the intended row is
+  // painted over rows that are one behind: the content steps backwards by a full
+  // row and snaps forward again, which is the judder the owner felt.
+  //
+  // Measured against the painted row, the same input produces no reversal at all
+  // (0 of 26 frames at every device pixel ratio, against 21 when anchored to the
+  // intended row). If the rows have not caught up yet, `chase` repeats the row
+  // change on the render event until they have.
+  let chasing = false;
+
+  function paintShift() {
+    const term = state.term;
+    const screen = surface.querySelector('.xterm-screen');
+    if (!term || !screen) return;
+    const fraction = scrollPosition - term.buffer.active.viewportY;
+    // Outside one row the painted shift would be a lie; the rows are mid-catch-up.
+    if (fraction <= 0.001 || fraction >= 1) {
+      if (screen.style.transform) screen.style.transform = '';
+      return;
+    }
+    screen.style.transform = `translateY(${(-fraction * paintedRowHeight(term)).toFixed(2)}px)`;
+  }
+
+  // The row height the renderer actually painted. `clientHeight / rows` rounds to
+  // whole CSS pixels and drifts from the grid at fractional device pixel ratios,
+  // and the error accumulates over the visible rows.
+  function paintedRowHeight(term) {
+    const cell = term?._core?._renderService?.dimensions?.css?.cell?.height;
+    if (typeof cell === 'number' && cell > 0) return cell;
+    const rows = surface.querySelector('.xterm-rows');
+    if (rows) {
+      const height = rows.getBoundingClientRect().height;
+      if (height > 0 && term?.rows) return height / term.rows;
+    }
+    return 0;
+  }
 
   function applyScroll(position) {
     const term = state.term;
     if (!term) return;
-    const clamped = Math.max(0, Math.min(bufferTop(), position));
-    const whole = Math.floor(clamped);
-    const fraction = clamped - whole;
-    lastApplied = whole;
-    if (whole !== term.buffer.active.viewportY) term.scrollToLine(whole);
-    const screen = surface.querySelector('.xterm-screen');
-    if (screen) {
-      // The sub-row shift is what makes the motion continuous instead of
-      // stepping one 13 px row at a time.
-      screen.style.transform = fraction > 0.01 ? `translateY(${(fraction * screen.clientHeight / term.rows).toFixed(2)}px)` : '';
+    scrollPosition = Math.max(0, Math.min(bufferTop(), position));
+    const want = Math.floor(scrollPosition);
+    if (want !== term.buffer.active.viewportY) {
+      chasing = true;
+      term.scrollToLine(want);
+      return;
     }
+    chasing = false;
+    paintShift();
   }
 
-  // A whole number of rows is the only stable resting place: a leftover
-  // fraction clips the last row and puts the cursor half a row off the buffer.
+  // The gesture has stopped. The view stays exactly where the finger or wheel
+  // left it, sub-row offset included.
+  //
+  // Snapping to a whole row here was the last source of judder: rounding by up
+  // to half a row moved the content after the user had already stopped, and when
+  // it rounded down it moved *backwards*. A terminal that scrolls continuously
+  // rests on a fraction, exactly like a native list, and the partial row at the
+  // top or bottom edge is what a native list shows too.
   function restScroll() {
-    // Only a move this file is making has a target worth snapping to; without
-    // one, `scrollTarget` is stale (0 on the first frame) and resting on it
-    // would yank the view to the top of the scrollback on a resize.
-    const pending = Boolean(scrollFrame);
+    if (resting) {
+      clearTimeout(resting);
+      resting = 0;
+    }
+    buzzing = false;
     if (scrollFrame) {
       cancelAnimationFrame(scrollFrame);
       scrollFrame = 0;
     }
+    if (!state.term) return;
+    // Leave the position exactly as the gesture left it. A foreign scroll
+    // (output, `clear`) is handled by `onScroll`, which is the only place that
+    // knows the buffer moved without us.
+    paintShift();
+  }
+
+  // Input lands on screen now. The timer only marks the end of the gesture so a
+  // coast cannot start from a stale velocity; it never moves the view.
+  function scheduleRest() {
+    if (resting) clearTimeout(resting);
+    resting = setTimeout(() => {
+      resting = 0;
+      // A coast is still running: let it finish rather than cutting it short.
+      if (scrollFrame) return;
+      restScroll();
+    }, 140);
+  }
+
+  // Immediate movement: one wheel notch or one drag step.
+  function scrollBy(rows) {
     const term = state.term;
     if (!term) return;
-    if (pending) {
-      const row = Math.round(scrollTarget);
-      if (row !== term.buffer.active.viewportY) term.scrollToLine(row);
+    if (!buzzing) {
+      scrollPosition = term.buffer.active.viewportY;
+      if (scrollFrame) {
+        cancelAnimationFrame(scrollFrame);
+        scrollFrame = 0;
+      }
+      buzzing = true;
     }
-    lastApplied = term.buffer.active.viewportY;
-    const screen = surface.querySelector('.xterm-screen');
-    if (screen) screen.style.transform = '';
+    scrollPosition = Math.max(0, Math.min(bufferTop(), scrollPosition + rows));
+    applyScroll(scrollPosition);
+    scheduleRest();
   }
 
   function step(now) {
-    const elapsed = now - scrollStarted;
-    const progress = SCROLL_MS > 0 ? Math.min(1, elapsed / SCROLL_MS) : 1;
-    const eased = 1 - (1 - progress) ** 3;
-    if (progress >= 1) {
+    const term = state.term;
+    if (!term) { scrollFrame = 0; return; }
+    const dt = scrollFrameAt ? Math.min(64, now - scrollFrameAt) : 16;
+    scrollFrameAt = now;
+    const follow = 1 - Math.exp(-dt / FOLLOW_TAU_MS);
+    scrollPosition += (scrollTarget - scrollPosition) * follow;
+    if (Math.abs(scrollTarget - scrollPosition) < 0.1) {
       scrollFrame = 0;
-      scrollTarget = Math.round(scrollTarget);
-      applyScroll(scrollTarget);
+      scrollFrameAt = 0;
+      scrollPosition = scrollTarget;
+      applyScroll(scrollPosition);
       restScroll();
       return;
     }
-    applyScroll(scrollFrom + (scrollTarget - scrollFrom) * eased);
+    applyScroll(scrollPosition);
     scrollFrame = requestAnimationFrame(step);
   }
 
+  // Only a flick coasts: it animates toward a target because the finger that
+  // gave it the momentum is no longer on the screen.
   function glideTo(target) {
     const term = state.term;
     if (!term) return;
+    if (resting) {
+      clearTimeout(resting);
+      resting = 0;
+    }
+    if (!buzzing) scrollPosition = term.buffer.active.viewportY;
+    buzzing = true;
     scrollTarget = Math.max(0, Math.min(bufferTop(), target));
-    scrollFrom = term.buffer.active.viewportY;
-    scrollStarted = performance.now();
+    scrollFrameAt = 0;
     if (!scrollFrame) scrollFrame = requestAnimationFrame(step);
   }
 
@@ -483,7 +586,10 @@
     const pixels = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
     const height = rowHeight();
     if (!height) return;
-    glideTo(state.term.buffer.active.viewportY + pixels / height);
+    // One notch is one immediate move of the same distance a native list would
+    // scroll. Adding it to the position already on screen keeps a run of small
+    // notches continuous instead of rounding each one back to a whole row.
+    scrollBy(pixels / height);
   }, { passive: false, capture: true });
 
   // Touch and pen pan the buffer like a scrollable list, and a flick keeps
@@ -514,8 +620,13 @@
       cancelAnimationFrame(scrollFrame);
       scrollFrame = 0;
     }
-    scrollTarget = Math.max(0, Math.min(bufferTop(), state.term.buffer.active.viewportY - step / rowHeight()));
-    applyScroll(scrollTarget);
+    // The drag accumulates its own float position. Re-deriving it from
+    // `viewportY` (which is always a whole row) dropped the sub-row remainder on
+    // every move, so a slow drag advanced in visible steps instead of following
+    // the finger.
+    // A drag is immediate too: the content follows the finger in the same frame,
+    // which is exactly how the Storage list behaves.
+    scrollBy(-step / rowHeight());
     event.preventDefault();
   }, { passive: false });
 
@@ -523,6 +634,7 @@
     if (!dragScroll) return;
     const samples = dragScroll.samples;
     const wasActive = dragScroll.active;
+    const released = scrollPosition;
     dragScroll = null;
     if (!wasActive || samples.length < 2) {
       restScroll();
@@ -542,7 +654,7 @@
       restScroll();
       return;
     }
-    glideTo(state.term.buffer.active.viewportY - velocity * MOMENTUM_MS / rowHeight());
+    glideTo(released - velocity * MOMENTUM_MS / rowHeight());
   };
   surface.addEventListener('pointerup', endDragScroll);
   surface.addEventListener('pointercancel', endDragScroll);

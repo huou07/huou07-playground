@@ -531,6 +531,11 @@ test('file and storage views do not poll unrelated telemetry collectors',async({
   await expect.poll(()=>calls.some(call=>call.path==='/api/processes')).toBe(true);
   expect(calls.some(call=>call.path==='/api/apps')).toBe(false);
   expect(calls.some(call=>call.path==='/api/vpn')).toBe(false);
+  // Cockpit is uninstalled, and no page asks the dashboard about it any more.
+  expect(calls.some(call=>call.path==='/api/cockpit')).toBe(false);
+  await page.locator('#sidebar [data-route="settings"]').click();
+  await page.waitForTimeout(300);
+  expect(calls.some(call=>call.path==='/api/cockpit')).toBe(false);
 });
 
 

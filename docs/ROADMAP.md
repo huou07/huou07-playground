@@ -1039,6 +1039,190 @@ drag moves 12.9 rows with ~0 drift after release, and a 120 px flick keeps movin
 after the finger lifts. The browser contract asserts the eased move, the exact
 rest position and the round trip.
 
+## Graphics rows contained after 0.3.12, 2026-12-02 — implemented and released in v0.3.13
+
+The owner reported that the four Graphics engine bars overflowed their panel.
+Two defects met: each row was a grid with fixed floors
+(`minmax(90px,1fr) minmax(70px,2fr) 38px`) that add up to 222 px with gaps, and
+between 701 and 1100 px the detail area still asked for three columns, leaving
+the Graphics panel about 180 px. The row now uses `minmax(0,1.3fr)`,
+`minmax(40px,1fr)` and `auto`, the name ellipsizes with the full text in
+`title`, and the detail area collapses to two columns with Machine on its own
+row below 1100 px. Measured with four engines at 1440/1280/1100/900/820/740/700/390 px:
+zero parts outside any row, zero horizontal document overflow. The contract
+`graphics engine rows stay inside their panel at every width` in
+`tests/e2e/ux.spec.mjs` fails on the old rule (10 escaping parts) and passes on
+the new one. Gates: 58 Rust tests, 137 Python tests, 33 browser tests on both
+backends, clippy and rustfmt clean.
+
+## Terminal scroll follows the gesture instead of re-easing each notch, 2026-12-02 — implemented and released in v0.3.13
+
+Second owner report on the same subject: fast scrolling was fine, a **slow**
+wheel or drag felt jerky. The 0.3.12 ease was still there; the problem was its
+restart policy, not its duration.
+
+A slow trackpad sends a notch every 30-60 ms, far shorter than one 150 ms eased
+move. Each notch restarted the ease from the *resting row* (`scrollFrom =
+viewportY`), so the previous move's tail was thrown away and the visible speed
+dropped to zero between notches — moved, stalled, moved. `web/static/terminal.js`
+now runs a target follower instead of per-notch eases: `glideTo()` only moves the
+target, and one animation frame loop approaches it with
+`1 - exp(-dt / 70 ms)`, so a run of notches keeps one speed, the approach is
+frame-rate independent, and the settle rounds to a whole row once. The touch drag
+had the same flaw in a different place — it re-derived its position from
+`viewportY`, always a whole row, dropping the sub-row remainder on every move —
+and now accumulates its own float position.
+
+Measured with a synthetic wheel stream (same page, same scrollback), four
+cadences, coefficient of variation of the per-frame speed:
+
+| notch / gap | before | after |
+| --- | --- | --- |
+| 18 px / 45 ms | 0.75 | 0.34 |
+| 10 px / 30 ms | 3.00 (40 jump frames) | 0.30 |
+| 6 px / 25 ms | 0.58 (39 stall frames) | 0.23 |
+| 30 px / 60 ms | 0.89 (13 jump frames) | 0.41 |
+
+A slow drag on a touch viewport advanced 12.0 rows over 60 moves with a 3.0 px
+median step after the fix, against 2.6 rows with a median of 17 px and a 172 px
+single-frame jump before it. The browser contract `terminal opens xterm…` in
+`tests/e2e/ux.spec.mjs` now drives a 40-notch slow stream and fails on the 0.3.12
+code with 33 stalled frames out of 73 (limit 11).
+
+## Terminal scrolling matches the Storage list, 2026-12-02 — implemented and released in v0.3.13
+
+Third owner report: the terminal still did not feel smooth, and the reference is
+explicit — the Storage list. That is the right reference: `div.file-scroll` is a
+plain `overflow:auto` container, so the browser applies each wheel delta in the
+same frame and the content never lags the input.
+
+The previous fix kept an animated follower (`1 - exp(-dt / 70 ms)`), which is
+continuous but still **animated**: one 10 px notch was spread over roughly 200 ms
+of frames, so the view trailed the wheel and 40 notches produced 72 moving frames
+where a native list produces about 40. Continuous is not the same as direct.
+
+`web/static/terminal.js` now separates the two jobs:
+
+- Wheel and drag are **immediate** (`scrollBy()`): the position is updated and
+  drawn in the frame the event arrives, exactly like a native scroller. The
+  sub-row remainder is kept in `scrollPosition` instead of being rounded back to
+  a whole row between events.
+- Only a **flick** still animates (`glideTo()`), because the finger is gone by
+  then; the same exponential approach is used there.
+- The snap back to a whole row moved from "end of every notch" to a 140 ms idle
+  timer (`scheduleRest()`), which is what keeps the grid aligned without visibly
+  quantising the motion, and it declines to fire while a coast is still running.
+- `restScroll()` now snaps only a position this file is holding; with no gesture
+  in flight the buffer is the truth. Snapping to a stale `scrollPosition` threw
+  the view to the top of the scrollback on any resize — the browser contract
+  caught it (expected 377, got 0) before it shipped.
+
+Measured on the same synthetic 40 × 10 px wheel stream used for the previous
+comparison, against the Storage container itself:
+
+| surface | moving frames | median step | CV of step | stalls |
+| --- | --- | --- | --- | --- |
+| Storage `div.file-scroll` | 39 | 10.0 px | 0.00 | 0 |
+| Terminal before | 72 | ~5 px | 0.28 | 4 |
+| Terminal now | 40 | 10.0 px | 0.09 | 0 |
+
+The browser contract in `tests/e2e/ux.spec.mjs` now asserts the native
+behaviour: at most 48 moving frames for 40 notches (the animated version fails
+with 72), one direction throughout, max/median step ratio below 1.35, and a
+single notch that has moved by more than 1.5 px in its first frame and no
+further afterwards.
+
+## Continuous terminal scrolling, Home shortcuts and Cockpit removed, 2026-12-02 — implemented and released in v0.3.13
+
+Fourth owner report: "scrolling của terminal vẫn hơi giật, chưa mượt, nó bị giật
+lên giật xuống mức độ nhẹ khi scroll chậm", plus two removals — the four shortcut
+cards on Home, and Cockpit in the app tab.
+
+**Two reports, one cause.** The first was "nó bị giật lên giật xuống mức độ nhẹ
+khi scroll chậm"; the fix for that shipped whole-row scrolling, and the second
+report rejected it: "nó bị nhích từng bậc chứ không liên tiếp". Both symptoms come
+from the same anchor bug, and the fix for the first one had removed the wrong
+thing.
+
+xterm scrolls whole rows — `scrollToLine` takes an integer and the row elements
+are repainted one animation frame later — so a `translateY` on the grid is the
+only way to get sub-row motion. The original code computed that offset from
+`floor(position)`, the row it **intended** to show. When a frame lands late, the
+painted rows are still on the previous row, so the offset was drawn over rows that
+were one behind: the content stepped back a full row and snapped forward. That
+reversal is the judder, and six orderings of the two writes did not remove it
+(shift before the row change, shift painted from `term.onRender`, shift deferred to
+a `requestAnimationFrame` registered after `scrollToLine`, the negative remainder,
+a ceiling-based mapping, and the renderer's own cell height in place of
+`clientHeight / rows`, 18.38 vs 18 at 1.25×) — because the ordering was never the
+problem.
+
+Anchoring the offset to `buffer.viewportY`, the row actually painted, does remove
+it, and `term.onRender` re-issues the row change until the viewport catches up
+before painting the remainder. A fraction outside one row paints no offset rather
+than a lie. Measured from painted DOM over 30 notches: 0 reversals at device pixel
+ratios 1, 1.25 and 2, every step exactly the 10 px asked for, resting on
+`translateY(-6px)` of an 18 px row. Rounding to a whole row at rest is itself a
+backwards jump up to half a row, so the view now rests on a fraction, like a
+native list; that rounding was the last source of judder.
+
+The contract in `tests/e2e/ux.spec.mjs` asserts what the owner asked for: 30 equal
+notches never move backwards, every painted step is the wheel's own distance and
+strictly smaller than a row, and the travel is the full notch distance. Verified
+inverted — with the `translateY` removed it fails with `Expected: < 16, Received:
+18`, which is exactly one row per notch.
+
+**Removals.** The four `<a>` shortcut cards on Home repeated tabs that already
+exist in the sidebar, and Cockpit is uninstalled. `web/static/index.html` lost the
+`<nav class="home-actions">` block, the two Cockpit links on Services/Processes
+and the Settings Cockpit row; `web/static/app.js` stopped requesting
+`/api/cockpit` (`operationsFor` no longer lists it), lost `renderCockpit()` and its
+two call sites — the second, inside the sign-out handler, was caught by the
+terminal browser test as `renderCockpit is not defined`. All `.home-actions` rules
+were deleted from both stylesheets. The Services subtitle now reads
+"Inspect here · start or stop in Applications". The `/api/cockpit` backend
+endpoint remains (it is covered by its own tests) but nothing polls it, and
+`tests/e2e/product.spec.mjs` asserts that no page does.
+
+The Cockpit card the owner still saw was **not** markup: it was a registry row.
+`~/.local/share/turtle-shell/apps.json` still held seven entries including
+`Cockpit Files → http://127.0.0.1:9090/system/files`, and the page renders whatever
+the registry contains. Removed from the registry (backup kept), leaving six; the
+deployed build now shows six cards, five with start/stop/restart, one
+`.app-no-service`, and no "Cockpit" text anywhere.
+
+**Removals.** The four `<a>` shortcut cards on Home repeated tabs that already
+exist in the sidebar, and Cockpit is uninstalled. `web/static/index.html` lost the
+`<nav class="home-actions">` block, the two Cockpit links on Services/Processes
+and the Settings Cockpit row; `web/static/app.js` stopped requesting
+`/api/cockpit` (`operationsFor` no longer lists it), lost `renderCockpit()` and its
+two call sites — the second, inside the sign-out handler, was caught by the
+terminal browser test as `renderCockpit is not defined`. All `.home-actions` rules
+were deleted from both stylesheets. The Services subtitle now reads
+"Inspect here · start or stop in Applications". The `/api/cockpit` backend
+endpoint remains (it is covered by its own tests) but nothing polls it, and
+`tests/e2e/product.spec.mjs` asserts that no page does.
+
+Verification: 58 Rust tests, 137 Python tests, `node tests/e2e/run.mjs` 33 passed,
+`TS_E2E_BACKEND=rust node tests/e2e/run.mjs` 33 passed, `tools/check-framework.py`
+OK.
+
+## Publication of 0.3.13, 2026-12-02
+
+`v0.3.13` publishes four follow-ups to 0.3.12, all reported by the owner on the
+same day: the Graphics engine rows overflowing their panel, and three successive
+terminal-scroll reports that ended with continuous, paint-anchored scrolling; the
+four Home shortcut cards and every Cockpit reference were removed, and the
+Cockpit card that survived that removal turned out to be a registry row rather
+than markup.
+
+The publication went through the same gate as 0.3.12: the `main-safety` ruleset
+still requires the `release-gate` check, so the commits went to a branch, a pull
+request, and only the merge commit was tagged. The package is built twice under
+`SOURCE_DATE_EPOCH` and compared, `cargo-audit` reports zero vulnerabilities,
+Lintian passes with `--fail-on error`, and the publish job is reachable only from
+a `v*` tag.
+
 ## Publication of 0.3.12, 2026-12-02
 
 The owner lifted the local-only scope and asked for the work to be pushed and
