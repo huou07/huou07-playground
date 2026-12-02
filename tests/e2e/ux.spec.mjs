@@ -18,7 +18,6 @@ test.beforeEach(async ({ page }) => {
       '/api/apps': { available: true, total: 0, apps: [] },
       '/api/processes': { available: true, total: 0, processes: [] },
       '/api/services': { available: true, total: 0, services: [] },
-      '/api/cockpit': { available: false, reason: 'Synthetic service unavailable' },
       '/api/files': { available: false, installed: false, reason: 'Synthetic files unavailable' },
       '/api/vpn': { available: false, wireguard: { state: 'Unavailable' }, tailscale: { state: 'Unavailable' } },
       '/api/private-service-ports': { ports: [] },
@@ -293,6 +292,47 @@ test('fan percentage, firewall status and app service controls render from live 
   expect(errors).toEqual([]);
 });
 
+test('graphics engine rows stay inside their panel at every width', async ({ page }) => {
+  // The owner reported the four engine bars overflowing the Graphics panel. The
+  // row is a grid with no fixed floors, so an engine name, its bar and its
+  // percentage always fit; a long name ellipsizes and keeps the full text in a
+  // title. This contract fails on the old fixed-width columns at 820 px and below.
+  await page.route('**/api/metrics', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({
+      supported: true, sampled_at: 1700000000,
+      cpu: { usage_percent: 12, logical_cores: 4 },
+      memory: { total: 8589934592, used: 2147483648, available: 6442450944, percent: 25 },
+      storage: { total: 107374182400, used: 21474836480, free: 85899345920, percent: 20 },
+      system: { hostname: 'fixture', os: 'Debian fixture' }, storage_devices: [],
+      gpu: {
+        available: true, model: 'Intel Arc Graphics', usage_percent: 47.5, measurement: 'Busiest GPU engine',
+        engines: { 'Render/3D/0': 47.5, 'Blitter/0': 12.25, 'Video/0': 3.5, 'VideoDecodeEnhanceEngineForHEVC/0': 100 },
+      },
+    }),
+  }));
+  for (const width of [1440, 1100, 820, 700, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/#/home');
+    await expect(page.locator('.gpu-engine-row')).toHaveCount(4);
+    const escapes = await page.evaluate(() => {
+      const bad = [];
+      for (const row of document.querySelectorAll('.gpu-engine-row')) {
+        const box = row.getBoundingClientRect();
+        for (const part of row.children) {
+          const child = part.getBoundingClientRect();
+          if (child.right > box.right + 1 || child.left < box.left - 1) bad.push(part.tagName);
+        }
+      }
+      return bad;
+    });
+    expect(escapes).toEqual([]);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  const long = page.locator('.gpu-engine-row > span').first();
+  expect(await long.getAttribute('title')).toBe('VideoDecodeEnhanceEngineForHEVC/0');
+});
+
 test('the dashboard fits a phone screen without a scroll', async ({ page }) => {
   // The owner asked for a dashboard that can be read whole, not a document that
   // becomes a scroll on a phone.
@@ -451,10 +491,10 @@ test('terminal opens xterm, sends one frame per keystroke batch and closes on si
   await selectionBar.getByRole('button', { name: 'Clear', exact: true }).click();
   await expect(selectionBar).toBeHidden();
 
-  // Vertical movement is continuous, not one row per wheel event: xterm's own
-  // handler is stopped in the capture phase and ours glides over sub-row
-  // offsets, then comes to rest on a whole row. A half-row transform left
-  // behind would clip the last line and misalign the cursor.
+  // Vertical movement is continuous, not one row per wheel event. xterm's own
+  // handler is stopped in the capture phase; ours moves the view by the pixel
+  // distance a native list would travel and keeps the sub-row remainder, so the
+  // content follows a slow wheel instead of stepping a whole row at a time.
   await page.setViewportSize({ width: 1000, height: 700 });
   await expect
     .poll(() => page.evaluate(() => document.getElementById('terminal-surface').querySelector('.xterm-rows').getBoundingClientRect().width))
@@ -465,11 +505,6 @@ test('terminal opens xterm, sends one frame per keystroke batch and closes on si
     const screen = document.getElementById('terminal-surface').querySelector('.xterm-screen');
     return { top: buffer.viewportY, floor: buffer.baseY, shift: screen.style.transform || '' };
   });
-  // Fill the scrollback through the websocket the test already stubbed.
-  const terminalSocket = [];
-  await page.routeWebSocket(/\/api\/terminal\/socket/, socket => {
-    socket.onMessage(message => terminalSocket.push(String(message)));
-  }).catch(() => {});
   await page.evaluate(() => {
     const terminal = window.__tsTerminal;
     for (let line = 0; line < 400; line += 1) terminal.write(`scrollback line ${line}\r\n`);
@@ -484,15 +519,70 @@ test('terminal opens xterm, sends one frame per keystroke batch and closes on si
   const before = (await viewport()).top;
   await wheelAt(-100);
   await expect.poll(async () => (await viewport()).top).toBeLessThan(before);
-  await expect.poll(async () => (await viewport()).shift).toBe('');
   const farther = (await viewport()).top;
   await wheelAt(-100);
   await expect.poll(async () => (await viewport()).top).toBeLessThan(farther);
-  // Down again, and the view has to come back without leaving a sub-row shift.
+  // Down again, and the view has to come back without a leftover shift.
   await wheelAt(400);
   await wheelAt(400);
   await expect.poll(async () => (await viewport()).shift).toBe('');
   await expect.poll(async () => (await viewport()).top).toBeGreaterThan(farther);
+
+  // The owner reported two things in sequence: first a light up-and-down judder,
+  // then that the fix stepped a whole row at a time instead of moving
+  // continuously. The judder came from the sub-row shift being measured against
+  // the row the code *intended* to show rather than the row actually painted;
+  // measuring it against `buffer.viewportY` removes the reversal and keeps the
+  // sub-row motion. A terminal that rests on a whole row cannot be continuous —
+  // it has to be allowed to stop half a row down, exactly like a native list.
+  const slowRun = await page.evaluate(async () => {
+    const term = window.__tsTerminal;
+    const surface = document.querySelector('#terminal-surface');
+    const shell = document.querySelector('.terminal-shell');
+    const rows = surface.querySelector('.xterm-rows');
+    const rowHeight = rows.getBoundingClientRect().height / term.rows;
+    const base = shell.getBoundingClientRect().top;
+    // Painted position: a row's own line number minus where it is drawn. Read
+    // only from the DOM, so a buffer that has moved but not been repainted yet
+    // cannot flatter the measurement.
+    const visual = () => {
+      for (const row of rows.children) {
+        const match = /^L(\d+)$/.exec((row.textContent || '').trim());
+        if (!match) continue;
+        return Number(match[1]) - (row.getBoundingClientRect().top - base) / rowHeight;
+      }
+      return null;
+    };
+    const samples = [];
+    let running = true;
+    const loop = () => { if (!running) return; const value = visual(); if (value !== null) samples.push(value); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+    for (let index = 0; index < 400; index += 1) term.write(`L${index}\r\n`);
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const start = samples.length ? samples[samples.length - 1] : visual();
+    for (let notch = 0; notch < 30; notch += 1) {
+      surface.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, deltaMode: 0, bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 45));
+    }
+    await new Promise(resolve => setTimeout(resolve, 400));
+    running = false;
+    const deltas = samples.slice(1).map((value, index) => value - samples[index]).filter(value => Math.abs(value) > 0.002);
+    return { rowHeight, deltas, travel: start - samples[samples.length - 1] };
+  });
+  // `deltas` and `travel` are in rows, so a notch of 10 px on an 18 px row is
+  // 0.55 rows. Thirty notches have to travel those 30 notches, not three rows.
+  expect(slowRun.travel).toBeGreaterThan(10);
+  expect(slowRun.deltas.length).toBeGreaterThan(10);
+  // Never the wrong way. This is the judder the owner could feel, and it is the
+  // reason the shift is anchored to the painted row.
+  expect(slowRun.deltas.filter(delta => delta > 0.002)).toHaveLength(0);
+  // Continuous, not one row at a time: every painted step is the 10 px the wheel
+  // asked for, which is less than a whole 18 px row. A whole-row implementation
+  // paints 18 px per notch and fails here even though it never reverses.
+  const pixels = slowRun.deltas.map(delta => Math.abs(delta) * slowRun.rowHeight);
+  expect(Math.max(...pixels)).toBeLessThan(16);
+  expect(Math.min(...pixels)).toBeGreaterThan(4);
+  expect(Math.min(...slowRun.deltas.map(Math.abs))).toBeGreaterThan(0.002);
 
   // Signing out ends the shell instead of leaving an orphaned session.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('ts-owner-session', { detail: false })));

@@ -52,10 +52,6 @@ test('navigation, browser preferences, and app launch work end to end', async ({
       tailscale: { available: true, connected: false, state: 'Disconnected' },
     }),
   }));
-  await page.route('**/api/cockpit', route => route.fulfill({
-    contentType: 'application/json',
-    body: JSON.stringify({ available: true }),
-  }));
   await page.route('**/api/nas/lan', route => route.fulfill({
     contentType: 'application/json',
     body: JSON.stringify({ available: true, enabled: false, running: false, address: '192.168.1.8', port: 8766, url: 'http://192.168.1.8:8766/', firewall_open: false, reason: '' }),
@@ -106,10 +102,11 @@ test('navigation, browser preferences, and app launch work end to end', async ({
   await expect(page.locator('#wg-easy-link')).toHaveAttribute('href', 'http://127.0.0.1:51821/');
 
   await page.locator('#sidebar [data-route="services"]').click();
-  await expect(page.locator('#cockpit-services-link')).toBeVisible();
-  await expect(page.locator('#cockpit-services-link')).toHaveAttribute('href', 'http://127.0.0.1:9090/system/services');
-  await expect(page.locator('#cockpit-process-link')).toBeVisible();
-  await expect(page.locator('#cockpit-process-link')).toHaveAttribute('href', 'http://127.0.0.1:9090/system/terminal');
+  // Cockpit is uninstalled, so the dashboard must not point at it anywhere.
+  await expect(page.locator('#cockpit-services-link')).toHaveCount(0);
+  await expect(page.locator('#cockpit-process-link')).toHaveCount(0);
+  await expect(page.locator('#page-services')).not.toContainText('Cockpit');
+  await expect(page.locator('#page-services .section-heading')).toContainText('start or stop in Applications');
   await expect(page.locator('#service-total')).toHaveText('1 running · 1 exited · 1 inactive · 1 failed');
   const stoppedService = page.locator('#service-list .service-row').filter({ hasText: 'stopped-demo' });
   await expect(stoppedService).toBeHidden();
