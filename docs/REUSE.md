@@ -12,6 +12,8 @@ Reuse dependencies and algorithms before copying large applications.
 | [Tokio](https://github.com/tokio-rs/tokio), [Serde](https://github.com/serde-rs/serde) | Async I/O, typed serialization | Reuse; no custom async runtime or JSON parser |
 | [systemd execution controls](https://github.com/systemd/systemd/blob/main/man/systemd.exec.xml) | Service supervision, cgroups and restricted execution | Existing Linux integration; used for the dashboard/helper units |
 | [Cockpit Files](https://github.com/cockpit-project/cockpit-files) | Mature file interaction patterns and operation recovery | Existing integration/reference; not a bypass around NAS/owner authorization |
+| [xterm.js](https://github.com/xtermjs/xterm.js) 6.0.0 + `@xterm/addon-fit` 0.11.0, MIT | Terminal rendering for the in-app owner shell | **Adopted 2026-12-02.** Vendored unmodified under `web/static/vendor/xterm/` (`xterm.js`, `addon-fit.js`, `xterm.css`, `LICENSE`). Served as external files, so the production CSP stays `style-src 'self'`. xterm builds part of its stylesheet at runtime through `document.createElement('style')`, which that policy blocks — the cursor block, the blink animation, ANSI colours, the monospace family and the selection highlight all live there. `web/static/terminal.js` mirrors each such sheet into `document.adoptedStyleSheets` (a constructed stylesheet is not covered by `style-src`), so the terminal renders correctly while the policy keeps rejecting inline `<style>`. The console still logs one violation line; it is cosmetic, not a rendering failure. No build step, no CDN and no runtime network fetch. |
+| [Termius mobile terminal](https://termius.com/blog/termius-for-android-a-final-milestone-in-termius-redesign), [Blink Shell](https://blink.sh/) | Mobile SSH ergonomics | Interface pattern reference only: special-key strip above the keyboard with a latched Ctrl, long-press repeat, explicit copy/paste buttons and an expand toggle. No code or assets were copied. |
 | [Gitleaks](https://github.com/gitleaks/gitleaks) | Secret rules/redacted detection | Candidate for owner-service scan; no scanner stdout/raw report exposure |
 | [cargo-deb](https://github.com/kornelski/cargo-deb) | Linux .deb assembly | Candidate; does not replace install/upgrade/isolation acceptance |
 | [Redis licensing](https://redis.io/legal/licenses/), [Valkey](https://github.com/valkey-io/valkey) | Optional shared cache | Deferred until evidence; compare no-cache/in-process/shared costs |
@@ -34,8 +36,14 @@ feature set. Crate checksums and SPDX metadata were checked against crates.io on
 (feature: fs); Tower 0.5.2, MIT,
 `d039ad9159c98b70ecfd540b2573b97f7f52c3e8d9f8ad57a24b916a536975f9`, test-only
 (feature: util).
-These are earlier registry archive checksum observations, not a substitute for
-[Cargo.lock](../Cargo.lock). The hosted-generated full graph was checked in at
+The owner terminal added `axum` feature `ws` and the direct crate
+`tokio-tungstenite = "=0.29.0"` (MIT, its own `tungstenite` 0.29.0); Cargo.lock
+also gained `sha1 0.10.7`, `data-encoding`, `rand 0.9.5` and the `getrandom`
+family, all MIT/Apache-2.0, resolved by `cargo build` on 2026-12-02. The PTY
+itself uses `libc` (`openpty`, `setsid`, `TIOCSCTTY`, `TIOCSWINSZ`) — no new
+crate. Pinned checksums for all of them live in
+[Cargo.lock](../Cargo.lock); the earlier rows below are archive observations, not
+a substitute for it. The hosted-generated full graph was checked in at
 c171e5e42799333aec72ea9b2a3c2c7608f240e3 and the recorded hosted build used it.
 CI now requires that lock and uses --locked; a missing lock fails rather than
 bootstrapping a new graph. Transitive licence/advisory review is still a separate

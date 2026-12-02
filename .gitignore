@@ -20,3 +20,7 @@ web/static/branding.png
 # Hub runtime state: the verification ledger and the gate report written by
 # tools/acceptance.sh are per-run evidence, never repository content.
 .hub/
+
+# Dated UI screenshots stay local: they are 7.5 MB of PNGs whose measurements
+# are recorded in docs/evidence/*.md, which is what the repository keeps.
+docs/evidence/*/*.png

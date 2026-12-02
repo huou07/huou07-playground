@@ -48,6 +48,7 @@ procedures or treat its reported state as current.
 | [evidence/product-native-20261015.md](evidence/product-native-20261015.md) | Dated native/guest acceptance results | Historical |
 | [evidence/gui-deployed-20261016.md](evidence/gui-deployed-20261016.md) | Dated GUI deployment evidence | Historical |
 | [evidence/dependency-release-audit-2026-10-16.md](evidence/dependency-release-audit-2026-10-16.md) | Dated dependency and licence audit | Historical |
+| [evidence/ui-2026-12-02.md](evidence/ui-2026-12-02.md) | Dated dashboard UX rework screenshots, executed gates and their limits | Current |
 
 They describe earlier deployments and samples; do not execute their host
 procedures or treat their reported state as current. Upstream licences and

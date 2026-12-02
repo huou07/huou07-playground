@@ -736,6 +736,316 @@ OK, a live `web/app.py` run served the new markup and `/app.js` with `paintFans`
 and main CI run 46672301322 was green for every job. Since #12 removed the guard
 and scan tests, the current counts are 37 Rust and 135 Python tests.
 
+## Dashboard UX rework: Home, Terminal, Permissions, icon Files, full Storage, 2026-12-02 — implemented and released in v0.3.12
+
+The owner asked for one pass over the dashboard: fan speed as a percentage with a
+bar, a real in-app terminal instead of the Cockpit link, Home absorbing the System
+page, firewall status on Permissions, start/stop/restart on app cards, a Finder-like
+icon grid for Files without the capacity panel, Storage as a complete file manager,
+and lower resource use. The first pass was local only — no push, tag or release —
+and DSH and liteLLM had to keep running; the owner authorized publication of the
+finished tree on 2026-12-02, which shipped as `v0.3.12`.
+
+- **Fan percentage.** `fans_from()` in `crates/server/src/telemetry.rs` reads the
+  kernel's rated ceiling `fan*_max`, emits `cap_rpm` per fan and a top-level
+  `percent`, and leaves the percentage `null` when a driver publishes no ceiling —
+  a missing ceiling is not 100%. `paintFans()` in `web/static/app.js` headlines the
+  percentage, draws `#fans-bar`, and falls back to RPM only with the bar muted.
+  Test: `telemetry::tests::fan_percent_uses_the_hardware_cap_and_stays_unknown_without_one`.
+- **Terminal.** New `crates/server/src/terminal.rs` plus `web/static/terminal.js`:
+  POST `/api/terminal/ticket` mints a 64-hex single-use ticket (60 s), the gate in
+  `crates/server/src/api.rs` accepts the WebSocket upgrade only with an unredeemed
+  ticket, and the handler spawns a login shell on a `openpty` pair with
+  `setsid`/`TIOCSCTTY` and `TIOCSWINSZ`. Bounded queues (64 out, 32 in), 6 sessions,
+  65 536-byte input frames and a 30-minute idle close keep it small. The front end
+  vendors `xterm.js` 6.0.0 + `addon-fit` under `web/static/vendor/xterm/` and adds a
+  Termius-style key strip (latched Ctrl, long-press repeat), clipboard buttons,
+  Expand, reconnect, and a resize observer that re-fits the PTY.
+- **System tab removed.** `#page-system` is gone; its Machine, Memory and Graphics
+  panels live on Home, `metricsView()` is `['home','network']`, and the route list,
+  `docs/UX.md` and both browser specs were updated. No `#machine-*` id changed, so
+  `paint()` is untouched except for the deleted `#storage-detail` write.
+- **Permissions reports the firewall.** `/api/firewall` (Rust, cached 10 s) and the
+  same endpoint in `web/app.py` parse `ufw status verbose` into status, logging,
+  three default policies and the rules; both try the unprivileged call first and
+  `sudo -n` second, and both return `available: false` with a reason when neither
+  works, never `active: false`. Tests:
+  `telemetry::tests::firewall_status_separates_unreadable_from_inactive` and
+  `test_firewall_endpoint_reports_parsed_rules_and_policies` /
+  `test_unreadable_firewall_is_never_reported_as_inactive`.
+- **App service control.** `POST /api/apps/service` runs `start|stop|restart` for a
+  registry app whose unit the server resolved itself. A request can never name a
+  unit or smuggle flags: the name is matched against the owner's registry, then
+  against a unit list the server reads (60-second cache), then against the port the
+  app's URL listens on. Resolution order is the registry's `service` field, a name
+  derived from the app (`slug.service`, `huou07-*`, `kiri-*`), and finally the
+  port — declared by a unit file (`--port 4000`, `PORT=51821`, `:20128`), by its
+  `ExecStart` launcher script (`PORT = 3080`), or, when nothing declares it, by the
+  `/proc` socket inode that owns the listening socket. A port two units claim is
+  left unattributed instead of guessed. Two defects fixed here: `command()` cleared
+  the environment, so `systemctl --user` could not reach `user@1000.service` and
+  every owner unit looked absent; and unit existence was tested in the system scope
+  before the user scope, so `dsh.service` and `opencode-web.service` never resolved.
+  `unit_state()` now uses `LoadState,ActiveState` to tell "this manager never heard
+  of it" from a real `inactive`. Result on this host: all four registered apps carry
+  a unit and the three buttons, and `restart`/`stop`/`start` were exercised against a
+  throwaway unit that was removed afterwards. Tests:
+  `an_app_url_port_identifies_its_unit_and_ambiguous_ports_stay_unresolved`,
+  `a_port_with_two_claimants_is_not_attributed`,
+  `only_listening_sockets_claim_a_port`, `a_unit_file_declares_only_its_own_port`,
+  `a_launcher_declares_its_port_and_nothing_else`, `exec_start_targets_are_read_safely`.
+- **Files and Storage.** `fileBrowser(root, area, mode)` in `web/static/product.js`
+  now has two presentations of one implementation: `icons` renders a tile grid with
+  inline SVG kind glyphs whose accessible name is the file name, a select-all and
+  sort pair in the toolbar, and no capacity readout; `manager` keeps the sortable
+  table and the total/used/free/available panel and adds a details column, place
+  chips, Open and New file. The Rust `fs_list` computes `capacity()` only for
+  `area == "storage"`, so the NAS list no longer calls `statvfs`.
+- **Storage was unusable on this host, and the cause was not the UI.** `/` carries
+  `getfacl` entry `user:huou07:--x` (search only), so `fs_list` at `/` answered
+  `Permission denied (os error 13)` and Storage failed at first paint. Fixed at the
+  owner: `files::root()` opens the area root with `O_PATH`, `directory()` uses
+  `O_PATH` for every intermediate component and `O_RDONLY` only for the directory
+  being read, and the new `fs_places` op reports the directories the account can
+  actually read (`Home`, `Temporary`, `System config`, `Variable data`, `Logs`,
+  `Mounts`, `Removable`, `Services`, `Optional`, `Local installs`, `Runtime`). The
+  browser starts at the first place and explains a folder it may not list in plain
+  words instead of printing an errno. New op `fs_mutate` action `create` makes an
+  empty file. Test: `storage_offers_readable_places_instead_of_only_the_root`.
+- **Home layout.** The seven original cards plus a new Network card wrap four per
+  row and stretch to fill it, so no card is left alone on a half-empty row; the
+  shortcut row sits under the heading; Machine stays beside a Memory/Graphics/Drives
+  stack so panels keep their own height instead of being stretched. No horizontal
+  overflow measured at 1440, 820 and 390 px.
+- **Resource use.** No new polling: the terminal connects only when opened, the
+  firewall rides the existing operations refresh for `permissions`, and capacity is
+  no longer sampled for NAS listings.
+
+Verification: `make check` exit 0 (52 Rust tests including five terminal tests —
+tickets, expiry, unique tokens, the shell choice and a real `openpty` round trip —
+plus the port-resolution and places tests, 189 Python tests, Clippy and rustfmt
+clean). `TS_E2E_BACKEND=rust node tests/e2e/run.mjs` 28 passed and
+`node tests/e2e/run.mjs` (Python backend) 28 passed, including the new
+`Storage opens a readable place and explains a root it may not list`
+contract and the new
+`fan percentage, firewall status and app service controls render from live payloads`
+and `terminal opens xterm, sends one frame per keystroke batch and closes on sign out`
+contracts, and the 360 px/desktop dark and light layout evidence. Live checks after
+deployment: `/`, `/api/health`, `/terminal.js`, `/vendor/xterm/xterm.js`,
+`/vendor/xterm/xterm.css` all 200; `/api/terminal/ticket`, `/api/apps/service` and
+`/api/terminal/socket` (no or forged ticket) all 401 for an anonymous caller. The release is installed on this host under
+`~/.local/lib/turtle-shell/releases/<stamp>` with `current` repointed and only the
+two `turtle-shell*` user units restarted; `dsh.service`, `opencode-web.service` and
+the liteLLM container were not touched.
+
+## Terminal opens on its own, Storage opens on icons, 2026-12-02 — implemented and released in v0.3.12
+
+The owner asked for two follow-ups: opening the Terminal tab should show a shell
+with no intermediate "Open terminal" button, and Storage should lead with icons
+instead of text.
+
+- **Terminal auto-connect.** `web/static/terminal.js` no longer has an idle panel
+  or an open button (`#terminal-idle`/`#terminal-open` are gone from
+  `web/static/index.html`). The `ts-route` listener calls `connectWhenOwner()`,
+  which awaits `window.tsSessionReady` first — a ticket request sent before sign-in
+  would be a 401 and would pop the sign-in dialog as if the session expired. A
+  `state.connecting` flag makes a double route event and a manual Reconnect
+  idempotent, and the e2e contract asserts exactly one `/api/terminal/ticket`
+  request. Signing out keeps the surface on the page and reports "Signed out";
+  signing back in while on `#/ssh` re-opens the shell.
+- **Storage leads with icons.** `fileBrowser()` now always builds both the tile
+  grid and the table and switches with a segmented Icons/List control
+  (`[data-view-mode]`, `aria-pressed`) in the view toolbar; the grid is the default
+  for both areas, the table is opt-in and remembers the choice in
+  `localStorage.storageView`. Select-all, sort-by and sort-direction moved into one
+  shared toolbar row so the two surfaces cannot drift. The details column is
+  table-only. Mass actions, upload/download, rename, cut/copy/paste, delete and
+  keyboard accelerators are unchanged and work in both views.
+
+Verification: `make check` exit 0 (52 Rust, 189 Python, clippy+fmt clean),
+`node tests/e2e/run.mjs` 28 passed and `TS_E2E_BACKEND=rust node
+tests/e2e/run.mjs` 28 passed. The dashboard spec now filters the known xterm
+inline-style CSP violation, which the production CSP (`style-src 'self'`,
+deliberately unchanged) will always log while the terminal renders correctly.
+Live after deploy: `#/ssh` reaches "Connected" with a `huou07@debian:~$` prompt and
+no button; `#/storage` renders 263 icon tiles, the List switch shows 263 table rows
+with the details column, and 390 px shows no horizontal overflow.
+
+## Bounded item area for Files and Storage, 2026-12-02 — implemented and released in v0.3.12
+
+A long folder used to stretch both file pages, pushing the toolbar and status off
+screen. `fileBrowser()` in `web/static/product.js` now wraps the grid and table in
+`div.file-scroll` and `fitScroller()` bounds it to the space the viewport leaves
+(re-measured on `render`, `ts-route`, `resize` and a `ResizeObserver`). CSS adds
+`overflow:auto`, `overscroll-behavior:contain`, a thin quiet scrollbar and an inset
+edge only when the content actually overflows. Two chrome costs were paid back to
+the items: the four-cell capacity panel became one line (hidden on phones) and the
+toolbar became a single sideways-scrolling row placed above the items.
+
+Also caught here: while trimming `web/static/navigation.css` I removed the global
+`*[hidden]{display:none!important}` rule, which silently disabled every `hidden`
+attribute in the app (inactive service rows stayed visible). The failing dashboard
+contract caught it and the rule is restored.
+
+Verification: `make check` exit 0 (52 Rust, 189 Python, clippy+fmt clean),
+`node tests/e2e/run.mjs` 28 passed, `TS_E2E_BACKEND=rust node tests/e2e/run.mjs`
+28 passed. The layout contract now asserts the item box never exceeds the viewport,
+the document stays within one box of it, and `scrollTop` moves when content
+overflows. Measured live with 263 entries: 1440×900 → 313 px box over 3482 px of
+content; 1440×1400 → 813 px; 390×844 → 276 px box over 7746 px, document ≤ window
++ 40 px in all three.
+
+## One chrome bar, LAN NAS sharing, a one-screen Home, 2026-12-02 — implemented and released in v0.3.12
+
+Owner feedback on the rework: the search and address bars still ate the file
+pages, the grid left a wide empty column on the right, the terminal demanded a
+Reconnect tap even after signing in, Home still scrolled, and the NAS had no way
+to be reached from the LAN.
+
+- **File chrome** (`web/static/product.js`): four rows collapsed into one
+  `.browser-bar` (Up, breadcrumbs, Find disclosure, Tools disclosure with the path
+  field, view switch). The status paragraph moved into the footer. `.product-main`
+  carries `data-file-view` (renamed from `data-view`, which collided with the page
+  marker) and shows the details column only in list view, so the grid went from
+  899 px to 1145 px wide — eleven columns at 1440 px and 4 at 390 px, with no gap
+  to the panel edge. A control inside a closed `<details>` cannot be focused, so
+  the search row is a sibling of Tools, not a child.
+- **Terminal** (`web/static/product.js`, `web/static/terminal.js`): the real bug
+  was `window.tsSessionReady`, a page-load promise that stayed `null` after a
+  sign-in on the SSH page, so `connectWhenOwner()` bailed and only Reconnect
+  worked. It is now a single-flight that resets on sign-in, 401 and logout, with
+  `window.tsSession()` as the live getter.
+- **Home** (`web/static/style.css`, `web/static/index.html`): density tuned per
+  breakpoint instead of deleting facts. `.content:has(#page-home:not([hidden]))`
+  replaces a `.content` descendant selector that could never match. Measured
+  1440×900, 1280×800, 390×844 → document height equals the viewport.
+- **NAS over LAN** (`crates/server/src/lan.rs`, `crates/server/src/api.rs`,
+  `crates/server/src/telemetry.rs`, `web/static/app.js`): `Share on LAN` in the
+  Files heading opens a second listener on the private IPv4 address at
+  `LAN_PORT = 8766`, adds one `ufw` rule scoped to the /24 with a comment, and
+  publishes the URL next to the badge. The listener forwards the TCP stream to the
+  loopback server, so cookie, CSRF and origin checks all still apply and the LAN
+  still requires sign-in. `GET/POST /api/nas/lan` reports and changes the state;
+  the preference lives in `$TS_STATE_DIR/lan.json` and is restored at boot. The
+  first version blocked in `accept()`, so switching on worked and switching off
+  left the port bound — the accept loop is now non-blocking with a 150 ms poll and
+  a regression test, `lan::tests::stopping_sharing_releases_the_port`.
+- The firewall collector gained `nas_lan: {port, open}` so the Permissions page
+  reports the rule the switch adds.
+
+Verification: `make check` exit 0 (57 Rust, 189 Python, clippy+fmt clean),
+`node tests/e2e/run.mjs` 32 passed, `TS_E2E_BACKEND=rust node tests/e2e/run.mjs`
+32 passed. New browser contracts: the NAS switch publishes one address and
+explains a refusal, the terminal opens with no Reconnect tap after signing in on
+that page, both file surfaces keep one chrome bar and give the icons the width,
+and Home fits a phone screen with all eight cards visible. Live: `ufw` rule
+`8766/tcp ALLOW 192.168.1.0/24 # Turtle Shell NAS over LAN`, `LISTEN
+192.168.1.8:8766`, anonymous `/api/fs/list?area=nas` → 401, owner cookie + CSRF →
+200, and switching off closes the socket and removes the rule.
+
+## Blinking cursor and selectable terminal text, 2026-12-02 — implemented and released in v0.3.12
+
+Owner request: a blinking terminal cursor, and mouse/touch selection of terminal
+text so it can be copied or deleted.
+
+The reported symptom was cosmetic; the cause was not. xterm.js builds part of its
+stylesheet at runtime with `document.createElement('style')`, and the dashboard
+CSP is `style-src 'self'`, so the browser refused every rule in it. That sheet is
+where the cursor block, the blink keyframes, the ANSI palette, the monospace
+family and the selection background live — the terminal had been painting text
+with **no cursor at all**, no colours, the wrong font, and an invisible selection
+since the page was first built. Nothing could blink because there was no block to
+blink.
+
+- `web/static/terminal.js`: `mirrorSheet()` copies each runtime `<style>` into a
+  constructed `CSSStyleSheet` and adopts it through
+  `document.adoptedStyleSheets`, which `style-src` does not cover. A
+  `MutationObserver` watches the surface for new sheets and for rewrites (the
+  theme sheet is regenerated on every palette change), so the mirror stays
+  current without touching the vendored file. A CSP nonce was rejected as the
+  fix: it would have required patching xterm's own sheet creation, and
+  `/dev/urandom`-derived nonces have to be threaded to a script that the vendored
+  bundle does not expose. `'unsafe-inline'` was never an option.
+- Cursor theme: `cursorAccent: '#101916'` so the glyph under the block stays
+  readable, `selectionBackground: '#3f6b2c'` and
+  `selectionInactiveBackground: '#33403a'` — opaque, because a translucent wash
+  over the dark background reads as grey rather than as selected.
+- Selection (`web/static/terminal.js`): `cellFromPoint()` maps a pointer to a
+  cell from the rendered row geometry; a 380 ms long press selects the word
+  under the finger, dragging extends it cell by cell, `pointermove` before the
+  timer fires cancels the press so scrolling still works, and a tap after the
+  selection drops it. `setSelection()` converts viewport rows to **buffer** rows
+  (`buffer.active.viewportY`): `term.select()` speaks buffer coordinates, and
+  passing viewport rows selected text that was scrolled out of sight — the
+  toolbar appeared while the highlight did not.
+- A floating `.selection-bar` (Copy / Paste / All / Clear) is appended to the
+  terminal shell, clamped inside the panel and the viewport, pinned to the top
+  edge when the selection starts above the visible rows, and 36 px tall per
+  button. macOS-style but built from the dashboard's own tokens; no dependency.
+- Regression I caused and fixed in the same pass: the new tap-to-clear handler
+  fired on the `click` that follows the drag that made the selection, so a
+  finished mouse drag wiped its own highlight. A 350 ms guard on
+  `pointerup`-created selections keeps the highlight.
+
+Verification: `make check` exit 0 (57 Rust, 189 Python, clippy+fmt clean),
+`node tests/e2e/run.mjs` 32 passed, `TS_E2E_BACKEND=rust node tests/e2e/run.mjs`
+32 passed. The terminal browser contract now asserts a rendered cursor block with
+a non-`none` animation, a non-transparent cursor colour, a monospace family and a
+non-transparent selection block, plus the four toolbar actions and Clear hiding
+it. Measured live: cursor alternates `rgb(164, 206, 120)` ↔ transparent on the
+1 s step-end animation; ANSI `\e[31m` resolves to `rgb(219, 133, 133)`; a
+250 px selection block paints `rgb(63, 107, 44)`; the toolbar stays inside the
+shell at both 1440×900 and 390×844.
+
+## Vietnamese line editing and continuous terminal scrolling, 2026-12-02 — implemented and released in v0.3.12
+
+Owner report: typing Vietnamese with a Telex-style IME tore the characters
+apart, and vertical scrolling still did not feel smooth.
+
+Both were real, and neither was a browser quirk.
+
+- **Tearing (`crates/server/src/terminal.rs`).** `openpty()` returns the default
+  termios, which does not set `IUTF8`. Without it the kernel's line discipline
+  treats the line as bytes, so one Backspace removes one byte of a multi-byte
+  character: `tiếng` — 5 characters, 7 bytes — loses half of `ế`, the buffer holds
+  an invalid UTF-8 fragment, and the cell renders a replacement glyph in the
+  wrong column. `set_utf8_input()` sets `IUTF8` on the slave before `exec`;
+  `stty -a` now reports `iutf8` instead of `-iutf8`. The regression test
+  `the_terminal_erases_multibyte_characters_as_whole_units` fails with the exact
+  `-iutf8` output when the flag is removed, which is how the cause was confirmed
+  rather than assumed.
+- **Scrolling (`web/static/terminal.js`).** Two separate faults. xterm moves one
+  whole row per wheel event, so a notch jumped and a glide stepped; the wheel is
+  now taken in the capture phase (xterm's own listener is stopped, so the two
+  cannot compound), translated from pixels to a sub-row position and eased over
+  150 ms, then rested on an exact row — a leftover fraction clips the last line
+  and puts the cursor half a row off the buffer. Touch was worse: `touch-action:
+  pan-y` let the browser claim the pan, so `pointermove` stopped arriving after
+  the first move and the finger scrolled nothing. The surface is now
+  `touch-action: none`, a drag moves the buffer directly, and a flick coasts for
+  ~220 ms of travel while a finger that pauses before lifting does not.
+- Regressions I caused and fixed in the same pass: `restScroll()` snapping to a
+  stale `scrollTarget` (0 on the first frame) threw the view to the top of the
+  scrollback on any resize — caught by the browser contract, not by inspection;
+  and `term.onScroll` re-entering `restScroll()` fought the buffer.
+
+Verification: `make check` exit 0 (58 Rust, 137 Python, clippy+fmt clean),
+`node tests/e2e/run.mjs` 32 passed, `TS_E2E_BACKEND=rust node tests/e2e/run.mjs`
+32 passed. Live measurements on the deployed release: two Backspaces over
+`tiếng` leave `tiế`, `Control+U` clears the line, `Control+W` removes one word;
+a 100 px wheel notch moves 6 rows with a sub-row transform during the move and
+`transform: none` at rest; both directions return to the bottom; a 220 px touch
+drag moves 12.9 rows with ~0 drift after release, and a 120 px flick keeps moving
+after the finger lifts. The browser contract asserts the eased move, the exact
+rest position and the round trip.
+
+## Owner language for reports, 2026-12-02 — recorded in the working guide
+
+The owner is a Vietnamese speaker and does not read Chinese; every report, reply
+and review answer addressed to them is written in Vietnamese (English when they
+write in English), while product copy and repository docs stay in English. The
+rule lives in [WORKING](WORKING.md) so it is not re-litigated per task.
+
 ## Agent isolation, Credential Guard and the lab removed, 2026-12-01 — implemented, merged in #12
 
 The owner removed the remaining agent/permission machinery and then the

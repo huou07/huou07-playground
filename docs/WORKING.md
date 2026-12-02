@@ -72,6 +72,14 @@ denial. CPU percentage is not measured electricity savings. Dated reports and ol
 CI passes do not prove current state. Author framework docs, AGENTS and skills in
 English; communicate with the owner in their preferred language.
 
+Owner language rule (set 2026-12-02): the owner is a Vietnamese speaker and does
+**not** read Chinese. Every report, explanation, chat reply, commit message and
+review answer addressed to the owner is written in **Vietnamese** (or English when
+the owner writes in English), never in Chinese and never in a mix that leaves
+Chinese prose in the answer. Product copy and repository docs stay in English as
+above. When a reply would otherwise be generated in another language, translate it
+before sending rather than assuming the owner can read it.
+
 ## Instruction ownership
 
 AGENTS is the navigation entrypoint; skills.md is the canonical skill router;
