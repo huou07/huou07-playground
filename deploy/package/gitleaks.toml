@@ -10,6 +10,17 @@ useDefault = true
 # a high-confidence secret. Upstream added the allowlist in a later release;
 # declaring it here keeps the shipped ruleset independent of the scanner build.
 # This suppresses exactly one literal string; every default rule is unchanged.
+# Two allowlist entries, each suppressing one known false positive.
+
 [allowlist]
-description = "Canonical AWS documentation example key"
+description = "Canonical AWS documentation example key and the vendored terminal bundle"
 regexes = ['''AKIAIOSFODNN7EXAMPLE''']
+# `web/static/vendor/xterm/` holds the published xterm.js 6.0.0 and addon-fit
+# 0.11.0 artifacts, not project code: the three files are byte-identical to the
+# upstream npm tarballs (sha256 14903579ff54664cd72f8e8699e6961a6272c21863ec1c3b118cdc8af5d4a972,
+# ba3ea256ce0620a0992a197d6c9baea64823fc93d8da07a9e366ca9943c18527, 854a7c0fb70e8b1a083c16797ab827299fb18744f5ad34f227b48337e33293c6).
+# Their minified identifiers trip the entropy rules (`Delayer`, `FourKeyMap`), so
+# the path is excluded instead of the rules being weakened. Any hand-edited
+# bundle in that directory would go unscanned, which is why the hashes are
+# recorded here: a diff against upstream is a one-line check, not an audit.
+paths = ['''^web/static/vendor/xterm/''']
