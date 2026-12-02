@@ -1,0 +1,585 @@
+//! Owner terminal over a WebSocket.
+//!
+//! The dashboard already authenticated the owner, so a session here is a plain
+//! login shell for the dashboard's own account: no second password, no extra
+//! privilege. The bridge stays small on purpose — one PTY child per socket and
+//! bounded queues in both directions, so a phone tab that stops reading blocks
+//! the shell instead of growing memory.
+use axum::{
+    extract::{
+        ws::{Message, WebSocket, WebSocketUpgrade},
+        Query, State,
+    },
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
+use futures_util::{stream::SplitSink, SinkExt, StreamExt};
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    os::unix::process::CommandExt,
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicU32, Ordering},
+        Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use tokio::sync::mpsc;
+
+use crate::api::App;
+
+/// Longest single client frame accepted as terminal input.
+const MAX_INPUT: usize = 65536;
+/// Largest row/column count a client may request.
+const MIN_DIMENSION: u16 = 2;
+const MAX_DIMENSION: u16 = 500;
+/// Outbound frames buffered before the PTY reader blocks (and the shell with it).
+const OUTPUT_QUEUE: usize = 64;
+/// Inbound frames buffered before the WebSocket reader waits.
+const INPUT_QUEUE: usize = 32;
+/// Concurrent owner terminals; each one is a real login shell.
+const MAX_SESSIONS: u32 = 6;
+/// Close a terminal nobody has typed into or read for this long.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(1800);
+/// A terminal ticket is single use and short lived.
+const TICKET_TTL: Duration = Duration::from_secs(60);
+
+static SESSIONS: AtomicU32 = AtomicU32::new(0);
+static TICKETS: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+
+const SHELL_CANDIDATES: [&str; 3] = ["/bin/bash", "/bin/zsh", "/bin/sh"];
+
+fn shell() -> PathBuf {
+    for candidate in SHELL_CANDIDATES {
+        let path = PathBuf::from(candidate);
+        if path.is_file() {
+            return path;
+        }
+    }
+    PathBuf::from("/bin/sh")
+}
+
+/// True while `token` is an unredeemed ticket. The gate runs before the
+/// upgrade handler, so it checks presence here and the handler redeems it.
+pub fn ticket_valid(token: &str) -> bool {
+    if token.len() != 64 {
+        return false;
+    }
+    let mut guard = TICKETS.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    let map = guard.get_or_insert_with(HashMap::new);
+    map.retain(|_, expires| *expires > now);
+    map.contains_key(token)
+}
+
+fn redeem(token: &str) -> bool {
+    let mut guard = TICKETS.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    let map = guard.get_or_insert_with(HashMap::new);
+    map.retain(|_, expires| *expires > now);
+    map.remove(token).is_some()
+}
+
+/// Issue a single-use ticket for one WebSocket upgrade.
+pub async fn ticket() -> Response {
+    let Ok(token) = crate::random_token() else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(json!({"error":"Terminal ticket generation failed"})),
+        )
+            .into_response();
+    };
+    let mut guard = TICKETS.lock().unwrap_or_else(|e| e.into_inner());
+    let now = Instant::now();
+    let map = guard.get_or_insert_with(HashMap::new);
+    map.retain(|_, expires| *expires > now);
+    if map.len() >= MAX_SESSIONS as usize * 8 {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            axum::Json(json!({"error":"Too many terminal tickets; retry in a minute"})),
+        )
+            .into_response();
+    }
+    map.insert(token.clone(), now + TICKET_TTL);
+    axum::Json(json!({"ticket":token,"expires_in":TICKET_TTL.as_secs()})).into_response()
+}
+
+pub async fn socket(
+    ws: WebSocketUpgrade,
+    Query(query): Query<HashMap<String, String>>,
+    State(_app): State<App>,
+) -> Response {
+    let authorized = query.get("ticket").map(|t| redeem(t)).unwrap_or(false);
+    if !authorized {
+        return (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({"error":"Terminal ticket is invalid or already used"})),
+        )
+            .into_response();
+    }
+    ws.max_message_size(MAX_INPUT + 4096)
+        .on_upgrade(serve)
+        .into_response()
+}
+
+/// One PTY child. Dropping it closes the terminal it belongs to.
+struct Pty {
+    master: OwnedFd,
+    pid: libc::pid_t,
+}
+
+/// Mark the terminal as UTF-8 so line editing deletes whole characters.
+fn set_utf8_input(slave: &OwnedFd) -> Result<(), String> {
+    let mut settings = std::mem::MaybeUninit::<libc::termios>::uninit();
+    let read = unsafe { libc::tcgetattr(slave.as_raw_fd(), settings.as_mut_ptr()) };
+    if read != 0 {
+        return Err("Cannot read the terminal settings".into());
+    }
+    let mut settings = unsafe { settings.assume_init() };
+    let wanted = settings.c_iflag | libc::IUTF8;
+    if wanted != settings.c_iflag {
+        settings.c_iflag = wanted;
+        let applied = unsafe { libc::tcsetattr(slave.as_raw_fd(), libc::TCSANOW, &settings) };
+        if applied != 0 {
+            return Err("Cannot configure the terminal".into());
+        }
+    }
+    Ok(())
+}
+
+impl Pty {
+    fn spawn(rows: u16, cols: u16) -> Result<Pty, String> {
+        if !crate::paths::single_user() {
+            return Err("The owner terminal runs as the dashboard account only".into());
+        }
+        let window = libc::winsize {
+            ws_row: rows.clamp(MIN_DIMENSION, MAX_DIMENSION),
+            ws_col: cols.clamp(MIN_DIMENSION, MAX_DIMENSION),
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        let (mut master, mut slave): (libc::c_int, libc::c_int) = (-1, -1);
+        let opened = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                &window,
+            )
+        };
+        if opened != 0 || master < 0 || slave < 0 {
+            return Err("Cannot allocate a terminal".into());
+        }
+        let master = unsafe { OwnedFd::from_raw_fd(master) };
+        let slave = unsafe { OwnedFd::from_raw_fd(slave) };
+        // Without IUTF8 the kernel's line discipline erases one *byte* per
+        // backspace, so editing a Vietnamese word leaves half of a multi-byte
+        // character behind and the line visibly tears. openpty() hands us the
+        // default termios, which does not set it.
+        set_utf8_input(&slave)?;
+        let mut command = Command::new(shell());
+        // A login shell gives the owner the PATH and aliases an SSH session
+        // would, which is the point of having a terminal here at all.
+        command
+            .arg("-l")
+            .env("TERM", "xterm-256color")
+            .env("COLORTERM", "truecolor")
+            .env("TERM_PROGRAM", "turtle-shell")
+            .stdin(Stdio::from(
+                slave.try_clone().map_err(|_| "Cannot share the terminal")?,
+            ))
+            .stdout(Stdio::from(
+                slave.try_clone().map_err(|_| "Cannot share the terminal")?,
+            ))
+            .stderr(Stdio::from(slave));
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::ioctl(0, libc::TIOCSCTTY, 0) == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let child = command.spawn().map_err(|_| "Cannot start a shell")?;
+        Ok(Pty {
+            master,
+            pid: child.id() as libc::pid_t,
+        })
+    }
+
+    /// Reap the child without blocking; `None` while it is still running.
+    fn status(&self) -> Option<i32> {
+        let mut status = 0;
+        let reaped = unsafe { libc::waitpid(self.pid, &mut status, libc::WNOHANG) };
+        if reaped != self.pid {
+            return None;
+        }
+        if libc::WIFEXITED(status) {
+            Some(libc::WEXITSTATUS(status))
+        } else if libc::WIFSIGNALED(status) {
+            Some(128 + libc::WTERMSIG(status))
+        } else {
+            Some(0)
+        }
+    }
+}
+
+impl Drop for Pty {
+    fn drop(&mut self) {
+        // `status()` already reaped an exited child, and a signal to an already
+        // reaped pid cannot hit a stranger: waitpid runs only here.
+        if self.status().is_none() {
+            unsafe {
+                libc::kill(self.pid, libc::SIGHUP);
+                libc::kill(self.pid, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+enum Out {
+    Data(Vec<u8>),
+    Resize(u16, u16),
+    Close,
+}
+
+async fn serve(mut socket: WebSocket) {
+    if SESSIONS
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+            (n < MAX_SESSIONS).then_some(n + 1)
+        })
+        .is_err()
+    {
+        let _ = socket
+            .send(text(
+                json!({"type":"error","message":"Close an open terminal before opening another"}),
+            ))
+            .await;
+        let _ = socket.send(Message::Close(None)).await;
+        return;
+    }
+    struct Lease;
+    impl Drop for Lease {
+        fn drop(&mut self) {
+            SESSIONS.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+    let _lease = Lease;
+    let pty = match Pty::spawn(24, 80) {
+        Ok(pty) => pty,
+        Err(message) => {
+            let _ = socket
+                .send(text(json!({"type":"error","message":message})))
+                .await;
+            let _ = socket.send(Message::Close(None)).await;
+            return;
+        }
+    };
+    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(OUTPUT_QUEUE);
+    let (in_tx, mut in_rx) = mpsc::channel::<Out>(INPUT_QUEUE);
+    let reader_fd = match pty.master.try_clone() {
+        Ok(fd) => fd,
+        Err(_) => return,
+    };
+    let writer_fd = match pty.master.try_clone() {
+        Ok(fd) => fd,
+        Err(_) => return,
+    };
+    let resize_fd = match pty.master.try_clone() {
+        Ok(fd) => fd,
+        Err(_) => return,
+    };
+    // One blocking thread per direction keeps the async runtime free and lets
+    // the kernel's PTY flow control do its job when a phone stops reading.
+    thread::Builder::new()
+        .name("ts-pty-read".into())
+        .spawn(move || {
+            let mut buffer = [0u8; 8192];
+            loop {
+                let read = unsafe {
+                    libc::read(
+                        reader_fd.as_raw_fd(),
+                        buffer.as_mut_ptr() as *mut _,
+                        buffer.len(),
+                    )
+                };
+                if read == 0 {
+                    break;
+                }
+                if read < 0 {
+                    if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                        continue;
+                    }
+                    break;
+                }
+                if out_tx
+                    .blocking_send(buffer[..read as usize].to_vec())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .ok();
+    thread::Builder::new()
+        .name("ts-pty-write".into())
+        .spawn(move || {
+            while let Some(message) = in_rx.blocking_recv() {
+                match message {
+                    Out::Data(bytes) => {
+                        let mut rest = &bytes[..];
+                        while !rest.is_empty() {
+                            let written = unsafe {
+                                libc::write(
+                                    writer_fd.as_raw_fd(),
+                                    rest.as_ptr() as *const _,
+                                    rest.len(),
+                                )
+                            };
+                            if written < 0 {
+                                if std::io::Error::last_os_error().kind()
+                                    == std::io::ErrorKind::Interrupted
+                                {
+                                    continue;
+                                }
+                                return;
+                            }
+                            rest = &rest[written as usize..];
+                        }
+                    }
+                    Out::Resize(rows, cols) => set_window(&resize_fd, rows, cols),
+                    Out::Close => return,
+                }
+            }
+        })
+        .ok();
+    let (mut writer, mut reader) = socket.split();
+    let mut last = Instant::now();
+    let mut exit_code: Option<i32> = None;
+    loop {
+        let idle = tokio::time::sleep(IDLE_TIMEOUT.saturating_sub(last.elapsed()));
+        tokio::select! {
+            output = out_rx.recv() => {
+                let Some(bytes) = output else {
+                    exit_code = pty.status();
+                    break;
+                };
+                last = Instant::now();
+                if writer.send(Message::Binary(bytes.into())).await.is_err() {
+                    break;
+                }
+            }
+            incoming = reader.next() => {
+                let Some(incoming) = incoming else { break };
+                let Ok(message) = incoming else { break };
+                last = Instant::now();
+                match message {
+                    Message::Binary(bytes) => {
+                        if in_tx.send(Out::Data(bytes.to_vec())).await.is_err() { break }
+                    }
+                    Message::Text(text) => {
+                        let Ok(value) = serde_json::from_str::<Value>(text.as_str()) else {
+                            continue;
+                        };
+                        match value["type"].as_str().unwrap_or_default() {
+                            "input" => {
+                                let Some(data) = value["data"].as_str() else { continue };
+                                if data.len() > MAX_INPUT { break }
+                                if in_tx.send(Out::Data(data.as_bytes().to_vec())).await.is_err() {
+                                    break;
+                                }
+                            }
+                            "resize" => {
+                                let rows = value["rows"].as_u64().unwrap_or(0) as u16;
+                                let cols = value["cols"].as_u64().unwrap_or(0) as u16;
+                                let _ = in_tx.try_send(Out::Resize(rows, cols));
+                            }
+                            "close" => break,
+                            _ => {}
+                        }
+                    }
+                    Message::Close(_) => break,
+                    _ => {}
+                }
+            }
+            _ = idle => {
+                let _ = send_json(&mut writer, json!({"type":"exit","code":-1,"idle":true})).await;
+                break;
+            }
+        }
+    }
+    if let Some(code) = exit_code.or_else(|| pty.status()) {
+        let _ = send_json(&mut writer, json!({"type":"exit","code":code})).await;
+    }
+    let _ = in_tx.try_send(Out::Close);
+    drop(pty);
+    let _ = writer.send(Message::Close(None)).await;
+}
+
+fn set_window(master: &OwnedFd, rows: u16, cols: u16) {
+    let window = libc::winsize {
+        ws_row: rows.clamp(MIN_DIMENSION, MAX_DIMENSION),
+        ws_col: cols.clamp(MIN_DIMENSION, MAX_DIMENSION),
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    unsafe {
+        libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ, &window);
+    }
+}
+
+fn text(value: Value) -> Message {
+    Message::Text(value.to_string().into())
+}
+
+async fn send_json(writer: &mut SplitSink<WebSocket, Message>, value: Value) -> Result<(), ()> {
+    writer.send(text(value)).await.map_err(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tickets are single use: the gate may check one many times, but only the
+    /// upgrade handler redeems it, and a second upgrade must fail.
+    #[test]
+    fn tickets_are_single_use_and_expired_one_is_rejected() {
+        let token = format!("{:064x}", 0xabc);
+        {
+            let mut guard = TICKETS.lock().unwrap();
+            let map = guard.get_or_insert_with(HashMap::new);
+            map.clear();
+            map.insert(token.clone(), Instant::now() + Duration::from_secs(60));
+        }
+        assert!(ticket_valid(&token));
+        assert!(ticket_valid(&token));
+        assert!(redeem(&token));
+        assert!(!ticket_valid(&token));
+        assert!(!redeem(&token));
+    }
+
+    #[test]
+    fn ticket_lookup_rejects_wrong_shape_and_drops_expired_entries() {
+        assert!(!ticket_valid("short"));
+        let token = format!("{:064x}", 0xdef);
+        {
+            let mut guard = TICKETS.lock().unwrap();
+            let map = guard.get_or_insert_with(HashMap::new);
+            map.insert(token.clone(), Instant::now() - Duration::from_secs(1));
+        }
+        assert!(!ticket_valid(&token));
+        // Other tests hold tickets in the same map concurrently, so the contract
+        // is "this token is gone", not "the map is now empty".
+        let retained = TICKETS
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|map| map.contains_key(&token));
+        assert!(!retained, "an expired ticket must not be retained");
+    }
+
+    /// Issuing a ticket never reuses an earlier one, so a leaked URL stays dead
+    /// even during the same second.
+    #[test]
+    fn issued_tickets_are_unique() {
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..64 {
+            let token = crate::random_token().unwrap();
+            assert_eq!(token.len(), 64);
+            assert!(seen.insert(token), "ticket tokens must not repeat");
+        }
+    }
+
+    /// The PTY really runs a shell: input written to the master reaches it and
+    /// its output comes back through the same descriptor. This exercises
+    /// `openpty`, `setsid`/`TIOCSCTTY`, `TIOCSWINSZ` and the read loop without a
+    /// browser.
+    #[test]
+    fn a_pty_runs_a_shell_and_round_trips_output() {
+        use std::io::{Read, Write};
+        let pty = Pty::spawn(24, 80).expect("pty spawn");
+        set_window(&pty.master, 30, 100);
+        let mut writer = std::fs::File::from(pty.master.try_clone().unwrap());
+        writer.write_all(b"echo turtle-ok\n").unwrap();
+        let mut reader = std::fs::File::from(pty.master.try_clone().unwrap());
+        let mut seen = Vec::new();
+        let mut buffer = [0u8; 4096];
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => {
+                    seen.extend_from_slice(&buffer[..n]);
+                    if String::from_utf8_lossy(&seen).contains("turtle-ok") {
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => panic!("pty read failed: {error}"),
+            }
+        }
+        let output = String::from_utf8_lossy(&seen);
+        assert!(
+            output.contains("turtle-ok"),
+            "no echo came back: {output:?}"
+        );
+    }
+
+    #[test]
+    fn the_terminal_erases_multibyte_characters_as_whole_units() {
+        use std::io::{Read, Write};
+        let pty = Pty::spawn(24, 80).expect("pty spawn");
+        // `stty -a` prints the flag as "iutf8" when set and "-iutf8" when not.
+        // Without it the kernel erases one byte per Backspace, which is exactly
+        // how a Vietnamese word loses half of its last character.
+        let mut writer = std::fs::File::from(pty.master.try_clone().unwrap());
+        writer.write_all(b"stty -a\n").unwrap();
+        let mut reader = std::fs::File::from(pty.master.try_clone().unwrap());
+        let mut seen = Vec::new();
+        let mut buffer = [0u8; 4096];
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            match reader.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => {
+                    seen.extend_from_slice(&buffer[..n]);
+                    let text = String::from_utf8_lossy(&seen);
+                    if text.contains("iutf8") || text.contains("-iutf8") {
+                        break;
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => panic!("pty read failed: {error}"),
+            }
+        }
+        let output = String::from_utf8_lossy(&seen);
+        assert!(
+            output.contains(" iutf8") || output.contains("\niutf8"),
+            "the terminal is not in UTF-8 mode: {output:?}"
+        );
+        assert!(
+            !output.contains("-iutf8"),
+            "the terminal erases bytes instead of characters: {output:?}"
+        );
+    }
+
+    #[test]
+    fn the_shell_choice_is_a_real_login_shell() {
+        let chosen = shell();
+        assert!(chosen.is_file(), "{} must exist", chosen.display());
+        assert!(
+            SHELL_CANDIDATES
+                .iter()
+                .any(|candidate| PathBuf::from(candidate) == chosen),
+            "an unexpected shell was selected"
+        );
+    }
+}

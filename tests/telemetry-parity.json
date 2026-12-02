@@ -50,7 +50,8 @@
       "category": "Application",
       "health_url": "http://127.0.0.1:8888/status",
       "health_method": "GET",
-      "management_url": null
+      "management_url": null,
+      "service": ""
     }
   ]
 }
