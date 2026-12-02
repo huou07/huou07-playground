@@ -1217,11 +1217,14 @@ Cockpit card that survived that removal turned out to be a registry row rather
 than markup.
 
 The publication went through the same gate as 0.3.12: the `main-safety` ruleset
-still requires the `release-gate` check, so the commits went to a branch, a pull
-request, and only the merge commit was tagged. The package is built twice under
-`SOURCE_DATE_EPOCH` and compared, `cargo-audit` reports zero vulnerabilities,
-Lintian passes with `--fail-on error`, and the publish job is reachable only from
-a `v*` tag.
+still requires the `release-gate` check, so the commit went to a branch, pull
+request #16, and only the merge commit `713c9c6a` was tagged. All sixteen checks
+passed, the Release run `46888892326` succeeded through `gates`, `package` and
+`publish`, and `turtle-shell_0.3.13_amd64.deb` (3443474 B) was published with its
+`.sha256`, SBOM, licence bundle, `report.json` and `ts-install.sh`. The package is
+built twice under `SOURCE_DATE_EPOCH` and compared, `cargo-audit` reports zero
+vulnerabilities, Lintian passes with `--fail-on error`, and the publish job is
+reachable only from a `v*` tag.
 
 ## Publication of 0.3.12, 2026-12-02
 
