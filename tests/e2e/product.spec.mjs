@@ -36,6 +36,11 @@ async function fixture(page, { authenticated = true, entries = [], apps = [], fa
     else if (path === '/api/fs/ticket') {
       const ticket = 'fixture-ticket-' + tickets.size; tickets.set(ticket, body);
       response = { url: '/api/fs/' + body.kind + '?' + new URLSearchParams({ area: body.area, path: body.path, ticket }) };
+    } else if (path === '/api/fs/places') {
+      // The shared fixture keeps `/` as the readable place so the existing
+      // journeys keep addressing the root; the dedicated places test overrides
+      // this route with a host-style list.
+      response = { places: [{ label: url.searchParams.get('area') === 'nas' ? 'Private NAS' : 'Root', path: '/' }] };
     } else if (path === '/api/fs/list') {
       if (listFailure) { listFailure = false; status = 403; response = { error: 'Permission denied for fixture path' }; }
       else response = { path: url.searchParams.get('path'), parent: '/', private: url.searchParams.get('area') === 'nas', entries: files, total: files.length, capacity: { total: 10737418240, used: 2147483648, free: 8589934592, available: 7516192768 } };
@@ -105,14 +110,83 @@ test('NAS safely previews text, downloads active formats and requires permanent-
   expect(calls.find(call => call.body?.action === 'delete').headers['x-ts-csrf']).toBe('fixture-csrf');
 });
 
+test('Storage opens a readable place and explains a root it may not list', async ({ page }) => {
+  // A hardened host grants `--x` on `/`: traversal works, listing does not. The
+  // browser must open somewhere readable instead of dead-ending on the root.
+  await fixture(page, { entries: [{ name: 'readme.txt', path: '/home/fixture/readme.txt', kind: 'file', size: 12 }] });
+  await page.route('**/api/fs/places*', route => route.fulfill({
+    json: { places: [{ label: 'Home', path: '/home/fixture' }, { label: 'Temporary', path: '/tmp' }] },
+  }));
+  const requests = [];
+  page.on('request', request => { if (request.url().includes('/api/fs/list')) requests.push(new URL(request.url()).searchParams.get('path')); });
+  await gotoOwner(page, '/#/storage');
+  const browser = page.locator('#host-browser');
+  await expect(browser.locator('.place-chip')).toHaveCount(2);
+  await expect(browser.locator('.place-chip').first()).toHaveAttribute('aria-current', 'true');
+  await expect(browser.getByRole('button', { name: 'Open Temporary at /tmp' })).toBeVisible();
+  await expect.poll(() => requests[0]).toBe('/home/fixture');
+  await browser.getByRole('button', { name: 'Open Temporary at /tmp' }).click();
+  await expect.poll(() => requests.at(-1)).toBe('/tmp');
+
+  // A folder the account cannot list is explained, and the places stay usable.
+  await page.route('**/api/fs/list*', route => route.fulfill({ status: 403, json: { error: 'Permission denied (os error 13)' } }));
+  await browser.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(browser.getByRole('status').first()).toContainText('cannot be listed by your account');
+  await expect(browser.getByRole('status').first()).toContainText('/tmp');
+  await expect(browser.locator('.place-chip')).toHaveCount(2);
+});
+
+test('both file surfaces keep the chrome to one bar and give the icons the width', async ({ page }) => {
+  // The complaint this guards: a button row, a search row and an address row
+  // each took height, and the grid stopped short of the panel's right edge.
+  await fixture(page, { entries: Array.from({ length: 24 }, (_, index) => ({ name: `item-${index}.txt`, path: `/item-${index}.txt`, kind: 'file', size: 10 + index })) });
+  for (const [route, root] of [['/#/files', '#nas-browser'], ['/#/storage', '#host-browser']]) {
+    await gotoOwner(page, route);
+    const browser = page.locator(root);
+    // One permanent bar: Up, breadcrumbs, the search disclosure, Tools and the
+    // view switch. The address and search forms are closed until asked for.
+    await expect(browser.locator('.browser-bar')).toBeVisible();
+    await expect(browser.getByRole('searchbox')).toHaveCount(0);
+    await expect(browser.locator('.browser-tools')).not.toHaveAttribute('open', '');
+    const grid = browser.locator('.file-grid');
+    await expect(grid).toBeVisible();
+    const metrics = await page.evaluate(selector => {
+      const grid = document.querySelector(selector + ' .file-grid').getBoundingClientRect();
+      const scroll = document.querySelector(selector + ' .file-scroll').getBoundingClientRect();
+      const main = document.querySelector(selector + ' .product-main').getBoundingClientRect();
+      const panel = document.querySelector(selector + ' .panel').getBoundingClientRect();
+      return {
+        gridRight: Math.round(grid.right), scrollRight: Math.round(scroll.right),
+        mainWidth: Math.round(main.width), panelWidth: Math.round(panel.width),
+        columns: getComputedStyle(document.querySelector(selector + ' .file-grid')).gridTemplateColumns.split(' ').length,
+      };
+    }, root);
+    // The items own the width: no reserved details column in icon view, and the
+    // grid reaches the panel edge it is drawn inside.
+    expect(metrics.gridRight).toBeGreaterThanOrEqual(metrics.scrollRight - 3);
+    expect(metrics.mainWidth).toBeGreaterThanOrEqual(metrics.panelWidth - 40);
+    expect(metrics.columns).toBeGreaterThanOrEqual(4);
+    // Search opens on one tap and closes again, so it never becomes permanent.
+    await browser.getByRole('button', { name: /Search (NAS|Storage) filenames/ }).click();
+    await expect(browser.getByRole('searchbox')).toBeVisible();
+    await browser.getByRole('button', { name: /Search (NAS|Storage) filenames/ }).click();
+    await expect(browser.getByRole('searchbox')).toHaveCount(0);
+  }
+});
+
 test('host errors retry and desktop/mobile themes retain usable layout', async ({ page }, testInfo) => {
   await fixture(page, { failList: true, entries: [{ name: 'ordinary-file-with-long-name.txt', path: '/ordinary-file-with-long-name.txt', kind: 'file', size: 4 }] });
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await gotoOwner(page, '/#/storage');
   const browser=page.locator('#host-browser');
-  await expect(browser.getByRole('status').first()).toContainText('Permission denied');
+  await expect(browser.getByRole('status').first()).toContainText('cannot be listed by your account');
   await browser.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(browser.getByText('7.00 GiB')).toBeVisible();
+  await expect(browser.locator('.file-grid')).toBeVisible();
+  await browser.locator('[data-view-mode="list"]').click();
+  await expect(browser.locator('.product-side')).toBeVisible();
+  const nasCapacity = page.locator('#nas-browser .product-capacity');
+  await expect(nasCapacity).toHaveCount(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   for (const width of [1440, 360]) {
     await page.setViewportSize({ width, height: 900 });
@@ -232,12 +306,19 @@ test('NAS and Storage search scopes filenames and opens a result folder', async 
   for(const [routeName,area,label] of [['files','nas','Search NAS filenames'],['storage','storage','Search Storage filenames']]){
     await gotoOwner(page,'/#/'+routeName);
     const browser=page.locator(area==='nas'?'#nas-browser':'#host-browser');
+    // Search is a disclosure: the toggle is the only permanent control, so the
+    // items keep the height instead of a permanent form row.
+    await browser.getByRole('button',{name:label,exact:true}).click();
     await browser.getByRole('searchbox',{name:label}).fill('Report');
     await browser.getByRole('button',{name:'Search',exact:true}).click();
     await expect(browser.getByRole('status').first()).toContainText('Partial results');
     await expect(browser.getByText('/nested/Report.txt',{exact:true})).toBeVisible();
     expect(requests.at(-1)).toMatchObject({area,path:'/',query:'Report',recursive:true});
     await browser.getByRole('button',{name:'Open folder',exact:true}).click();
+    // The address input lives inside the `Tools` disclosure now, so the path is
+    // read from there after opening it; the contract "this is the open folder"
+    // is unchanged.
+    await browser.getByText('Tools',{exact:true}).click();
     await expect(browser.getByRole('textbox',{name:area==='nas'?'NAS path':'Host path',exact:true})).toHaveValue('/nested');
   }
 });
@@ -268,6 +349,10 @@ test('cookie alone reveals no owner proof and reload requires signing in again',
   await signInOwner(page);
   const confirmation = calls.filter(call => call.path === '/api/owner/session').at(-1);
   expect(confirmation.headers['x-ts-csrf']).toBe('fixture-csrf');
+  // Signing in opens the page's own data, so let that settle before the reload
+  // snapshot; otherwise the post-reload window also holds the pre-reload load.
+  await expect.poll(() => calls.some(call => call.path === '/api/fs/list')).toBe(true);
+  await page.locator('#nas-browser').getByRole('status').first().waitFor();
   const beforeReload = calls.length;
   await page.reload();
   await expect(page.getByRole('dialog', { name: 'Owner sign in' })).toBeVisible();

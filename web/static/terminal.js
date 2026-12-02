@@ -1,0 +1,811 @@
+// Owner terminal: xterm.js over the dashboard's own WebSocket PTY.
+//
+// Every keystroke is buffered here and flushed on the next frame, so a paste
+// of thousands of characters sends one frame instead of thousands, and the
+// server never sees a key before the browser has painted.
+(() => {
+  const host = document.getElementById('terminal-host');
+  const surface = document.getElementById('terminal-surface');
+  if (!host || !surface) return;
+
+  const state = {
+    term: null,
+    fit: null,
+    socket: null,
+    openedAt: 0,
+    closeWanted: false,
+    connecting: false,
+    styleObserver: null,
+    pending: [],
+    scheduled: false,
+    ctrlLatched: false,
+    reconnectTimer: null,
+  };
+
+  const $ = id => document.getElementById(id);
+  const setStatus = (text, tone) => {
+    const stateLabel = $('terminal-state');
+    if (stateLabel) stateLabel.textContent = text;
+    const dot = $('terminal-dot');
+    if (dot) dot.className = `status-dot${tone === 'error' ? ' error' : ''}`;
+    const badge = $('terminal-badge');
+    if (badge) {
+      const mark = document.createElement('i');
+      mark.setAttribute('aria-hidden', 'true');
+      badge.replaceChildren(mark, document.createTextNode(text));
+      badge.className = `badge${tone === 'ready' ? '' : ' pending'}`;
+    }
+  };
+
+  // xterm builds its renderer stylesheet at runtime with document.createElement
+  // ('style'): the cursor block, the blink animation, ANSI colours and the
+  // selection highlight all live in that sheet. The dashboard CSP is
+  // `style-src 'self'`, so the browser refuses to apply it and the terminal ends
+  // up with no cursor at all, no visible selection and no colours. A
+  // constructed stylesheet is not covered by `style-src` (only inline <style>
+  // is), so mirroring the text into `document.adoptedStyleSheets` applies the
+  // exact same rules without weakening the policy.
+  const mirrored = new Map();
+  function mirrorSheet(element) {
+    if (!('adoptedStyleSheets' in document) || !element.isConnected) return;
+    const text = element.textContent || '';
+    if (!text.trim()) return;
+    let sheet = mirrored.get(element);
+    try {
+      if (!sheet) {
+        sheet = new CSSStyleSheet();
+        mirrored.set(element, sheet);
+      }
+      if (sheet.cssRules && [...sheet.cssRules].map(rule => rule.cssText).join('') === text) return;
+      sheet.replaceSync(text);
+    } catch {
+      return;
+    }
+    if (!document.adoptedStyleSheets.includes(sheet)) {
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    }
+  }
+
+  function mirrorStyles(root) {
+    if (!root) return;
+    for (const element of root.querySelectorAll('style')) mirrorSheet(element);
+    if (!state.styleObserver) {
+      state.styleObserver = new MutationObserver(records => {
+        for (const record of records) {
+          if (record.type === 'characterData') {
+            const element = record.target.parentElement;
+            if (element?.tagName === 'STYLE') mirrorSheet(element);
+            continue;
+          }
+          for (const node of record.addedNodes) {
+            if (node.nodeName === 'STYLE') mirrorSheet(node);
+            else if (node.nodeType === 1) mirrorStyles(node);
+          }
+        }
+      });
+      state.styleObserver.observe(surface, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    }
+  }
+
+  function ensureTerminal() {
+    if (state.term) return state.term;
+    const term = new Terminal({
+      cursorBlink: true,
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+      fontSize: window.matchMedia('(max-width: 700px)').matches ? 12 : 13,
+      lineHeight: 1.25,
+      scrollback: 5000,
+      convertEol: false,
+      allowTransparency: true,
+      theme: {
+        background: '#101916', foreground: '#f0f3ee', cursor: '#a4ce78',
+        cursorAccent: '#101916',
+        // Opaque enough to read as a highlight without hiding the glyphs: the
+        // terminal draws selection as a block behind the text, so a translucent
+        // wash over a dark background reads as grey, not as "selected".
+        selectionBackground: '#3f6b2c',
+        selectionInactiveBackground: '#33403a',
+        black: '#101916', red: '#db8585',
+        green: '#82c995', yellow: '#e5bd78', blue: '#8fb8d8', magenta: '#c9a0d8',
+        cyan: '#86c9c9', white: '#f0f3ee', brightBlack: '#718176',
+        brightRed: '#e8a0a0', brightGreen: '#9fd8ad', brightYellow: '#efcb91',
+        brightBlue: '#a6c8e6', brightMagenta: '#d9b6e6', brightCyan: '#9cdcdc',
+        brightWhite: '#ffffff',
+      },
+    });
+    const fit = new FitAddon.FitAddon();
+    term.loadAddon(fit);
+    term.open(surface);
+    state.term = term;
+    // Exposed for diagnostics and for the browsers contract that checks the
+    // measured cell width; nothing in the product reads it.
+    window.__tsTerminal = term;
+    state.fit = fit;
+    // The renderer's own sheet only appears once the first row paints, and the
+    // theme sheet is rewritten on every palette change, so both are mirrored as
+    // soon as they land.
+    mirrorStyles(surface);
+    term.onSelectionChange(() => {
+      if (term.hasSelection()) placeSelectionBar();
+      else selectionBar.hidden = true;
+    });
+    // Output that scrolls the view (a new prompt, `clear`, typing while scrolled
+    // back) moves the buffer behind this file's back: drop the shift so the grid
+    // lands exactly on the row the buffer is showing.
+    term.onScroll(() => {
+      // A scroll this file did not start (new output, `clear`, typing while
+      // scrolled back) leaves any sub-row shift behind. Clearing it is enough:
+      // moving the viewport here would fight the buffer.
+      if (scrollFrame) return;
+      const screen = surface.querySelector('.xterm-screen');
+      if (screen?.style.transform) screen.style.transform = '';
+      lastApplied = term.buffer.active.viewportY;
+    });
+    term.onData(data => queue(data));
+    term.onBinary(data => queue(data));
+    // Focus mode: the browser scrolls the terminal into view when the on-screen
+    // keyboard opens, which is the behaviour a phone user expects.
+    term.textarea?.addEventListener('focus', () => {
+      setTimeout(() => surface.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 120);
+    });
+    return term;
+  }
+
+  function fitNow() {
+    if (!state.fit) return;
+    try {
+      state.fit.fit();
+    } catch {
+      // A zero-sized surface (page hidden) cannot be measured; the next resize
+      // event will try again.
+    }
+    sendResize();
+  }
+
+  function sendResize() {
+    if (!state.term) return;
+    const { rows, cols } = state.term;
+    send({ type: 'resize', rows, cols });
+  }
+
+  function send(message) {
+    if (state.socket?.readyState !== WebSocket.OPEN) return false;
+    state.socket.send(JSON.stringify(message));
+    return true;
+  }
+
+  // Coalesce keystrokes into one frame per animation frame.
+  function queue(data) {
+    if (!data) return;
+    if (state.ctrlLatched) {
+      state.ctrlLatched = false;
+      updateCtrl();
+      const code = data.toUpperCase().charCodeAt(0);
+      if (data.length === 1 && code >= 64 && code <= 95) data = String.fromCharCode(code - 64);
+    }
+    state.pending.push(data);
+    if (state.scheduled) return;
+    state.scheduled = true;
+    requestAnimationFrame(() => {
+      state.scheduled = false;
+      const payload = state.pending.join('');
+      state.pending.length = 0;
+      if (payload) send({ type: 'input', data: payload });
+    });
+  }
+
+  function updateCtrl() {
+    const button = document.querySelector('[data-key="Control"]');
+    if (button) button.setAttribute('aria-pressed', String(state.ctrlLatched));
+  }
+
+  async function connect() {
+    if (state.socket?.readyState === WebSocket.OPEN || state.connecting) return;
+    state.connecting = true;
+    clearTimeout(state.reconnectTimer);
+    state.closeWanted = false;
+    setStatus('Connecting…', 'pending');
+    let ticket;
+    try {
+      const response = await window.tsFetch('/api/terminal/ticket', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Terminal is unavailable.');
+      ticket = data.ticket;
+    } catch (error) {
+      state.connecting = false;
+      setStatus(error.message || 'Terminal is unavailable.', 'error');
+      return;
+    }
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+    const socket = new WebSocket(`${scheme}://${location.host}/api/terminal/socket?ticket=${encodeURIComponent(ticket)}`);
+    socket.binaryType = 'arraybuffer';
+    state.socket = socket;
+    socket.addEventListener('open', () => {
+      state.connecting = false;
+      state.openedAt = Date.now();
+      host.hidden = false;
+      const term = ensureTerminal();
+      fitNow();
+      term.focus();
+      setStatus('Connected', 'ready');
+    });
+    socket.addEventListener('message', async event => {
+      if (typeof event.data === 'string') {
+        let message = null;
+        try {
+          message = JSON.parse(event.data);
+        } catch {
+          return;
+        }
+        if (message.type === 'exit') {
+          const reason = message.idle ? 'Closed after being idle' : `Session ended (code ${message.code})`;
+          setStatus(reason, 'error');
+          scheduleReconnect();
+        } else if (message.type === 'error') {
+          setStatus(message.message || 'Terminal error', 'error');
+        }
+        return;
+      }
+      const bytes = new Uint8Array(event.data);
+      ensureTerminal().write(bytes);
+    });
+    socket.addEventListener('close', () => {
+      if (state.socket !== socket) return;
+      state.socket = null;
+      state.connecting = false;
+      if (!state.closeWanted) {
+        setStatus(currentStatus().startsWith('Session ended') || currentStatus().startsWith('Closed after') ? currentStatus() : 'Disconnected', 'error');
+      }
+    });
+    socket.addEventListener('error', () => { state.connecting = false; setStatus('Connection failed', 'error'); });
+  }
+
+  function currentStatus() {
+    return $('terminal-state')?.textContent || '';
+  }
+
+  function scheduleReconnect() {
+    clearTimeout(state.reconnectTimer);
+    if (document.hidden) return;
+    state.reconnectTimer = setTimeout(() => {
+      if (host.hidden || document.hidden) return;
+      connect();
+    }, 1500);
+  }
+
+  function disconnect() {
+    state.closeWanted = true;
+    clearTimeout(state.reconnectTimer);
+    if (state.socket) {
+      send({ type: 'close' });
+      state.socket.close();
+      state.socket = null;
+    }
+    // Signing out ends the shell; the next visit reconnects on navigation.
+    state.openedAt = 0;
+    host.hidden = false;
+    setStatus('Disconnected', 'pending');
+  }
+
+  $('terminal-reconnect').addEventListener('click', () => {
+    disconnect();
+    host.hidden = false;
+    connect();
+  });
+
+  $('terminal-clear').addEventListener('click', () => {
+    state.term?.clear();
+    state.term?.focus();
+  });
+
+  $('terminal-copy').addEventListener('click', async () => {
+    const selection = state.term?.getSelection();
+    if (!selection) {
+      setStatus('Select text in the terminal first', 'pending');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(selection);
+      setStatus('Copied selection', 'ready');
+    } catch {
+      setStatus('Clipboard is blocked by the browser', 'error');
+    }
+  });
+
+  $('terminal-paste').addEventListener('click', async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        ensureTerminal();
+        queue(text);
+      }
+    } catch {
+      setStatus('Paste directly into the terminal instead', 'error');
+      state.term?.focus();
+    }
+  });
+
+  $('terminal-fullscreen').addEventListener('click', event => {
+    const button = event.currentTarget;
+    const expanded = host.classList.toggle('expanded');
+    button.setAttribute('aria-pressed', String(expanded));
+    button.textContent = expanded ? 'Collapse' : 'Expand';
+    requestAnimationFrame(fitNow);
+  });
+
+  for (const button of document.querySelectorAll('[data-key]')) {
+    button.addEventListener('click', () => {
+      const key = button.dataset.key;
+      if (key === 'Control') {
+        state.ctrlLatched = !state.ctrlLatched;
+        updateCtrl();
+        return;
+      }
+      const sequences = {
+        Escape: '\u001b', Tab: '\t', ArrowUp: '\u001b[A', ArrowDown: '\u001b[B',
+        ArrowLeft: '\u001b[D', ArrowRight: '\u001b[C',
+        'C-c': '\u0003', 'C-d': '\u0004', 'C-z': '\u001a',
+      };
+      queue(sequences[key] ?? key);
+      state.term?.focus();
+    });
+  }
+
+  // Long-press repeats an arrow or a letter key, the way mobile terminals do.
+  let pressTimer = null;
+  let repeatTimer = null;
+  const stopRepeat = () => {
+    clearTimeout(pressTimer);
+    clearInterval(repeatTimer);
+    pressTimer = repeatTimer = null;
+  };
+  for (const button of document.querySelectorAll('[data-key]:not([data-key="Control"])')) {
+    button.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'mouse') return;
+      const key = button.dataset.key;
+      pressTimer = setTimeout(() => {
+        repeatTimer = setInterval(() => queue(key.length === 1 ? key : ''), 90);
+      }, 420);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(type, stopRepeat);
+  }
+
+  // ── Scrolling ────────────────────────────────────────────────────────────
+  // xterm's own wheel handler moves the view a whole row per event, so a
+  // trackpad notch jumps and a phone pan is not supported at all (the finger
+  // only sees the hidden viewport, which never scrolls because xterm paints on
+  // the grid instead). Both are handled here: the wheel is translated into a
+  // sub-row position with a short ease, and a finger drag moves the buffer
+  // directly with momentum when the finger is still moving at release.
+  const SCROLL_MS = 150;      // length of one eased move
+  const MOMENTUM_MS = 220;    // how far a flick coasts, in milliseconds of travel
+  const DRAG_SLOP = 10;       // px before a touch becomes a pan instead of a press
+
+  let scrollFrame = 0;
+  let scrollFrom = 0;
+  let scrollTarget = 0;
+  let scrollStarted = 0;
+
+  function bufferTop() {
+    return state.term ? state.term.buffer.active.baseY : 0;
+  }
+
+  // The last whole row this file moved the view to. Anything else moving the
+  // viewport (typing, a fresh prompt, a full-screen app) has to drop the
+  // sub-row shift, or the grid stays half a row off from the real buffer.
+  let lastApplied = -1;
+
+  function applyScroll(position) {
+    const term = state.term;
+    if (!term) return;
+    const clamped = Math.max(0, Math.min(bufferTop(), position));
+    const whole = Math.floor(clamped);
+    const fraction = clamped - whole;
+    lastApplied = whole;
+    if (whole !== term.buffer.active.viewportY) term.scrollToLine(whole);
+    const screen = surface.querySelector('.xterm-screen');
+    if (screen) {
+      // The sub-row shift is what makes the motion continuous instead of
+      // stepping one 13 px row at a time.
+      screen.style.transform = fraction > 0.01 ? `translateY(${(fraction * screen.clientHeight / term.rows).toFixed(2)}px)` : '';
+    }
+  }
+
+  // A whole number of rows is the only stable resting place: a leftover
+  // fraction clips the last row and puts the cursor half a row off the buffer.
+  function restScroll() {
+    // Only a move this file is making has a target worth snapping to; without
+    // one, `scrollTarget` is stale (0 on the first frame) and resting on it
+    // would yank the view to the top of the scrollback on a resize.
+    const pending = Boolean(scrollFrame);
+    if (scrollFrame) {
+      cancelAnimationFrame(scrollFrame);
+      scrollFrame = 0;
+    }
+    const term = state.term;
+    if (!term) return;
+    if (pending) {
+      const row = Math.round(scrollTarget);
+      if (row !== term.buffer.active.viewportY) term.scrollToLine(row);
+    }
+    lastApplied = term.buffer.active.viewportY;
+    const screen = surface.querySelector('.xterm-screen');
+    if (screen) screen.style.transform = '';
+  }
+
+  function step(now) {
+    const elapsed = now - scrollStarted;
+    const progress = SCROLL_MS > 0 ? Math.min(1, elapsed / SCROLL_MS) : 1;
+    const eased = 1 - (1 - progress) ** 3;
+    if (progress >= 1) {
+      scrollFrame = 0;
+      scrollTarget = Math.round(scrollTarget);
+      applyScroll(scrollTarget);
+      restScroll();
+      return;
+    }
+    applyScroll(scrollFrom + (scrollTarget - scrollFrom) * eased);
+    scrollFrame = requestAnimationFrame(step);
+  }
+
+  function glideTo(target) {
+    const term = state.term;
+    if (!term) return;
+    scrollTarget = Math.max(0, Math.min(bufferTop(), target));
+    scrollFrom = term.buffer.active.viewportY;
+    scrollStarted = performance.now();
+    if (!scrollFrame) scrollFrame = requestAnimationFrame(step);
+  }
+
+  function rowHeight() {
+    const term = state.term;
+    const rows = surface.querySelector('.xterm-rows');
+    if (!term || !rows) return 0;
+    return rows.getBoundingClientRect().height / term.rows;
+  }
+
+  // xterm installs its own wheel listener on the grid element and moves a whole
+  // row per event, so this one runs in the capture phase and stops the event
+  // before it can compound with ours.
+  surface.addEventListener('wheel', event => {
+    if (!state.term || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.target.closest('.selection-bar')) return;
+    if (state.term.buffer.active.type === 'alternate') return; // full-screen apps keep the arrows
+    if (event.deltaY === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // Line and page deltas are normalised to pixels so a mouse notch and a
+    // trackpad glide both travel a sensible distance.
+    const pixels = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
+    const height = rowHeight();
+    if (!height) return;
+    glideTo(state.term.buffer.active.viewportY + pixels / height);
+  }, { passive: false, capture: true });
+
+  // Touch and pen pan the buffer like a scrollable list, and a flick keeps
+  // going for a moment afterwards.
+  let dragScroll = null;
+  surface.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse' || !event.isPrimary) return;
+    if (!state.term) return;
+    if (event.target.closest('.selection-bar')) return;
+    dragScroll = { y: event.clientY, samples: [{ t: performance.now(), y: event.clientY }], active: false };
+  }, true);
+
+  surface.addEventListener('pointermove', event => {
+    if (!dragScroll || event.pointerType === 'mouse' || !event.isPrimary) return;
+    if (!dragScroll.active) {
+      // Wait for a clear vertical intent before taking the gesture over, so a
+      // long press can still turn into a selection.
+      if (Math.abs(event.clientY - dragScroll.y) < DRAG_SLOP) return;
+      dragScroll.active = true;
+      dragScroll.y = event.clientY;
+      return;
+    }
+    const step = event.clientY - dragScroll.y;
+    dragScroll.y = event.clientY;
+    dragScroll.samples.push({ t: performance.now(), y: event.clientY });
+    if (dragScroll.samples.length > 6) dragScroll.samples.shift();
+    if (scrollFrame) {
+      cancelAnimationFrame(scrollFrame);
+      scrollFrame = 0;
+    }
+    scrollTarget = Math.max(0, Math.min(bufferTop(), state.term.buffer.active.viewportY - step / rowHeight()));
+    applyScroll(scrollTarget);
+    event.preventDefault();
+  }, { passive: false });
+
+  const endDragScroll = () => {
+    if (!dragScroll) return;
+    const samples = dragScroll.samples;
+    const wasActive = dragScroll.active;
+    dragScroll = null;
+    if (!wasActive || samples.length < 2) {
+      restScroll();
+      return;
+    }
+    const first = samples[0];
+    const last = samples[samples.length - 1];
+    // A finger that stopped before lifting is a placement, not a flick: no
+    // coasting, or the view keeps sliding after the user let go.
+    if (performance.now() - last.t > 90) {
+      restScroll();
+      return;
+    }
+    const elapsed = Math.max(16, last.t - first.t);
+    const velocity = (last.y - first.y) / elapsed; // px per ms, positive = downward
+    if (Math.abs(velocity) < 0.05) {
+      restScroll();
+      return;
+    }
+    glideTo(state.term.buffer.active.viewportY - velocity * MOMENTUM_MS / rowHeight());
+  };
+  surface.addEventListener('pointerup', endDragScroll);
+  surface.addEventListener('pointercancel', endDragScroll);
+
+  // ── Selection ────────────────────────────────────────────────────────────
+  // A pointer drag over the grid already selects on a desktop; on a touch
+  // screen there is no hover and no native drag-selection, so a long press has
+  // to start it. A press selects the word under the finger, a drag after that
+  // extends the selection cell by cell, and a toolbar floats above the
+  // highlight with Copy, Paste, All and Clear. The highlight itself comes from
+  // xterm's own selection layer, which the stylesheet mirror above re-enabled.
+  const WORD_BREAK = /[\s"'`@#$%^&*()\[\]{}<>,;:|=+\\/?!~]/;
+
+  function cellFromPoint(clientX, clientY) {
+    const term = state.term;
+    const rows = surface.querySelector('.xterm-rows');
+    if (!term || !rows) return null;
+    const box = rows.getBoundingClientRect();
+    const cellWidth = box.width / term.cols;
+    const cellHeight = box.height / term.rows;
+    if (!cellWidth || !cellHeight) return null;
+    const column = Math.min(term.cols - 1, Math.max(0, Math.floor((clientX - box.left) / cellWidth)));
+    const row = Math.min(term.rows - 1, Math.max(0, Math.floor((clientY - box.top) / cellHeight)));
+    return { column, row };
+  }
+
+  function lineText(row) {
+    const term = state.term;
+    if (!term) return '';
+    const buffer = term.buffer.active;
+    const line = buffer.getLine(buffer.viewportY + row);
+    return line ? line.translateToString(true) : '';
+  }
+
+  // `term.select()` and `getSelectionPosition()` speak buffer rows, not viewport
+  // rows: after any scrollback the two differ by `viewportY`, and passing a
+  // viewport row selects text that is scrolled out of sight (no visible block at
+  // all). Everything inside this file stays in viewport coordinates and converts
+  // exactly here.
+  function toBufferRow(row) {
+    return (state.term?.buffer.active.viewportY ?? 0) + row;
+  }
+
+  function wordAt(column, row) {
+    const text = lineText(row);
+    if (!text) return { column, length: 1 };
+    let start = Math.min(column, text.length - 1);
+    while (start > 0 && !WORD_BREAK.test(text[start - 1])) start -= 1;
+    let end = Math.min(column, text.length - 1);
+    while (end + 1 < text.length && !WORD_BREAK.test(text[end + 1])) end += 1;
+    if (end < start) return { column, length: 1 };
+    return { column: start, length: end - start + 1 };
+  }
+
+  function setSelection(start, end) {
+    const term = state.term;
+    if (!term) return;
+    const forward = end.row > start.row || (end.row === start.row && end.column >= start.column);
+    const from = forward ? start : end;
+    const to = forward ? end : start;
+    const startRow = toBufferRow(from.row);
+    const endRow = toBufferRow(to.row);
+    const length = (endRow - startRow) * term.cols + (to.column - from.column) + 1;
+    term.select(from.column, startRow, Math.max(1, length));
+    placeSelectionBar();
+  }
+
+  const selectionBar = document.createElement('div');
+  selectionBar.className = 'selection-bar';
+  selectionBar.hidden = true;
+  selectionBar.setAttribute('role', 'toolbar');
+  selectionBar.setAttribute('aria-label', 'Selection actions');
+  for (const [action, label] of [['copy', 'Copy'], ['paste', 'Paste'], ['all', 'All'], ['clear', 'Clear']]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.selection = action;
+    button.textContent = label;
+    selectionBar.appendChild(button);
+  }
+  host.appendChild(selectionBar);
+
+  function placeSelectionBar() {
+    const term = state.term;
+    const position = term?.getSelectionPosition?.();
+    if (!position) {
+      selectionBar.hidden = true;
+      return;
+    }
+    const rows = surface.querySelector('.xterm-rows');
+    const shell = host.getBoundingClientRect();
+    const box = rows?.getBoundingClientRect();
+    if (!box) {
+      selectionBar.hidden = true;
+      return;
+    }
+    const cellWidth = box.width / term.cols;
+    const cellHeight = box.height / term.rows;
+    const anchorX = box.left - shell.left + position.start.x * cellWidth;
+    const viewportY = state.term.buffer.active.viewportY;
+    const anchorY = box.top - shell.top + (position.start.y - viewportY) * cellHeight;
+    if (anchorY < -cellHeight) {
+      // The selection starts above the visible area: the toolbar would float off
+      // the top of the panel, so it is pinned to the top edge instead.
+      selectionBar.hidden = false;
+      selectionBar.style.left = '6px';
+      selectionBar.style.top = '6px';
+      return;
+    }
+    selectionBar.hidden = false;
+    const width = selectionBar.offsetWidth || 220;
+    const left = Math.max(6, Math.min(anchorX, shell.width - width - 6));
+    selectionBar.style.left = `${Math.round(left)}px`;
+    selectionBar.style.top = `${Math.round(Math.max(6, anchorY - 42))}px`;
+  }
+
+  async function copySelection() {
+    const selection = state.term?.getSelection() || '';
+    if (!selection) {
+      setStatus('Select text in the terminal first', 'pending');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(selection);
+      setStatus('Copied selection', 'ready');
+    } catch {
+      setStatus('Clipboard is blocked by the browser', 'error');
+    }
+  }
+
+  async function pasteClipboard() {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        ensureTerminal();
+        queue(text);
+      }
+    } catch {
+      setStatus('Paste directly into the terminal instead', 'error');
+      state.term?.focus();
+    }
+  }
+
+  selectionBar.addEventListener('click', event => {
+    const action = event.target.closest('[data-selection]')?.dataset.selection;
+    if (!action) return;
+    if (action === 'copy') copySelection();
+    else if (action === 'paste') pasteClipboard();
+    else if (action === 'all') {
+      state.term?.selectAll();
+      placeSelectionBar();
+    } else {
+      state.term?.clearSelection();
+      selectionBar.hidden = true;
+    }
+  });
+
+  // Long press starts a selection on a touch screen; dragging afterwards extends
+  // it. A short tap stays a tap, so tapping still places the caret and opens the
+  // keyboard like any terminal.
+  let selectPressStart = null;
+  let selectPressTimer = null;
+  let selecting = { active: false, anchor: null };
+
+  surface.addEventListener('pointerdown', event => {
+    if (event.pointerType === 'mouse' || !event.isPrimary) return;
+    if (event.target.closest('.selection-bar')) return;
+    const cell = cellFromPoint(event.clientX, event.clientY);
+    if (!cell) return;
+    selectPressStart = { x: event.clientX, y: event.clientY, cell };
+    clearTimeout(selectPressTimer);
+    selectPressTimer = setTimeout(() => {
+      if (!selectPressStart) return;
+      if (navigator.vibrate) navigator.vibrate(12);
+      const word = wordAt(cell.column, cell.row);
+      const anchor = { column: word.column, row: cell.row };
+      const focus = { column: word.column + word.length - 1, row: cell.row };
+      selecting = { active: true, anchor };
+      setSelection(anchor, focus);
+    }, 380);
+  });
+
+  surface.addEventListener('pointermove', event => {
+    if (event.pointerType === 'mouse' || !event.isPrimary) return;
+    const cell = cellFromPoint(event.clientX, event.clientY);
+    if (!cell) return;
+    if (selecting.active) {
+      event.preventDefault();
+      setSelection(selecting.anchor, cell);
+      return;
+    }
+    if (!selectPressStart) return;
+    // A finger that travels before the long-press fires is a scroll, not a
+    // selection: cancel the timer so the viewport keeps panning.
+    if (Math.abs(event.clientX - selectPressStart.x) > 8 || Math.abs(event.clientY - selectPressStart.y) > 8) {
+      clearTimeout(selectPressTimer);
+      selectPressStart = null;
+    }
+  }, { passive: false });
+
+  const endPress = () => {
+    clearTimeout(selectPressTimer);
+    selectPressStart = null;
+    selecting = { active: false, anchor: null };
+  };
+  surface.addEventListener('pointerup', endPress);
+  surface.addEventListener('pointercancel', endPress);
+
+  // A tap after a selection drops it, which is how every mobile terminal
+  // behaves. `pointerup` of the selecting drag also fires `click`, so the flag
+  // keeps a finished drag from immediately clearing its own highlight.
+  let selectedAt = 0;
+  surface.addEventListener('pointerup', () => {
+    if (state.term?.hasSelection()) selectedAt = Date.now();
+  }, true);
+  surface.addEventListener('click', event => {
+    if (event.target.closest('.selection-bar')) return;
+    if (Date.now() - selectedAt < 350) return;
+    if (!state.term?.hasSelection()) return;
+    state.term.clearSelection();
+    selectionBar.hidden = true;
+  });
+
+  let resizeFrame = 0;
+  const resize = () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => {
+      restScroll();
+      fitNow();
+    });
+  };
+  window.addEventListener('resize', resize);
+  new ResizeObserver(resize).observe(surface);
+
+  // Opening the tab opens a shell: there is no separate "Open terminal" step.
+  // The owner session is resolved first, because a ticket request sent before
+  // sign-in would otherwise look like an expired session and prompt a re-login.
+  async function connectWhenOwner() {
+    if (state.socket || state.connecting) return;
+    try { await window.tsSessionReady; } catch { /* the live state decides */ }
+    // `tsSessionReady` settles once, on page load. `tsSession()` is the live
+    // answer, so signing in on this page opens the shell without a reload.
+    const session = window.tsSession?.();
+    if (!session) { setStatus('Sign in to open a shell', 'pending'); return; }
+    if (document.hidden || state.socket) return;
+    connect();
+  }
+  window.addEventListener('ts-route', event => {
+    if (event.detail !== 'ssh') return;
+    requestAnimationFrame(fitNow);
+    connectWhenOwner();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.socket?.readyState === WebSocket.OPEN) resize();
+  });
+
+  // Signing out ends the shell: the PTY belongs to the authenticated session.
+  window.addEventListener('ts-owner-session', event => {
+    if (event.detail) {
+      if (location.hash.slice(2) === 'ssh') connectWhenOwner();
+      return;
+    }
+    disconnect();
+    setStatus('Signed out', 'pending');
+  });
+})();

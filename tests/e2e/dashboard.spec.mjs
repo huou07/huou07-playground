@@ -5,14 +5,29 @@ import { test, expect } from '@playwright/test';
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/owner/session', route => route.fulfill({ json: { authenticated: true, username: 'fixture-owner', csrf: 'fixture-csrf' } }));
   await page.route('**/api/fs/list?**', route => route.fulfill({ json: { path: '/', parent: '/', entries: [], total: 0, private: true } }));
+  // The legacy Python server has no owner file API; the browser asks for the
+  // readable places before listing, so this keeps that request out of the
+  // console-error assertions without pretending the route exists.
+  await page.route('**/api/fs/places*', route => route.fulfill({ json: { places: [{ label: 'Private NAS', path: '/' }] } }));
+  // The terminal tab now connects by itself, so the route walk below reaches the
+  // ticket endpoint; the legacy Python server has none. A fake socket keeps that
+  // walk free of console errors without asserting terminal behaviour here.
+  await page.route('**/api/terminal/ticket', route => route.fulfill({ json: { ticket: 'd'.repeat(64), expires_in: 60 } }));
+  await page.routeWebSocket(/\/api\/terminal\/socket/, socket => { socket.onMessage(() => {}); });
 });
 
 test('navigation, browser preferences, and app launch work end to end', async ({ page }) => {
   const pageErrors = [];
   const consoleErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
+  // xterm.js builds its renderer `<style>` at runtime, so the production CSP
+  // (`style-src 'self'`, deliberately unchanged) reports it as a violation. The
+  // terminal mirrors those rules into an adopted stylesheet, which CSP allows,
+  // so the cursor, selection and colours do render; only the console line
+  // remains, and this filter keeps the assertion on real errors.
+  const xtermCsp = /Applying inline style violates the following Content Security Policy directive 'style-src 'self''/;
   page.on('console', message => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
+    if (message.type() === 'error' && !xtermCsp.test(message.text())) consoleErrors.push(message.text());
   });
   await page.route('**/api/services', route => route.fulfill({
     contentType: 'application/json',
@@ -41,6 +56,10 @@ test('navigation, browser preferences, and app launch work end to end', async ({
     contentType: 'application/json',
     body: JSON.stringify({ available: true }),
   }));
+  await page.route('**/api/nas/lan', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ available: true, enabled: false, running: false, address: '192.168.1.8', port: 8766, url: 'http://192.168.1.8:8766/', firewall_open: false, reason: '' }),
+  }));
   await page.route('**/api/private-service-ports', route => route.fulfill({
     contentType: 'application/json',
     body: JSON.stringify({ ports: [8765, 9090, 3080, 51821] }),
@@ -52,21 +71,26 @@ test('navigation, browser preferences, and app launch work end to end', async ({
   await expect.poll(() => brand.evaluate(image => image.complete && image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator('.metric-card[data-metric="swap"]')).toContainText('Swap');
   await expect(page.locator('.metric-card[data-metric="fans"]')).toContainText('Fan');
-  await page.locator('#sidebar [data-route="system"]').click();
-  await expect(page.locator('#page-system')).toContainText('Total active swap');
-  await expect(page.locator('#page-system')).toContainText('Disk-backed swap');
-  await expect(page.locator('#page-system')).toContainText('ZRAM device');
-  await expect(page.locator('#page-system')).toContainText('actual memory occupied by compressed pages');
-  await page.locator('#sidebar [data-route="home"]').click();
+  await expect(page.locator('#sidebar [data-route="system"]')).toHaveCount(0);
+  await expect(page.locator('#page-home')).toContainText('Total active swap');
+  await expect(page.locator('#page-home')).toContainText('Disk-backed swap');
+  await expect(page.locator('#page-home')).toContainText('ZRAM device');
+  await expect(page.locator('#page-home')).toContainText('actual memory occupied by compressed pages');
+  await expect(page.locator('#page-home #machine-os')).not.toHaveText('Loading…');
+  // Home is a dashboard, not a document: it fits one screen instead of asking
+  // for a scroll at a normal desktop height. Measured at an explicit viewport so
+  // the assertion never depends on Playwright's default window size.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => page.evaluate(() => document.body.scrollHeight <= window.innerHeight)).toBe(true);
   const applicationLinkSetting = page.locator('#application-link-setting');
   await expect(applicationLinkSetting).toHaveValue('new-tab');
   const staticShortcut = page.locator('#wg-easy-link');
   await expect(staticShortcut).toHaveAttribute('target', '_blank');
   await expect(staticShortcut).toHaveAttribute('rel', 'noopener noreferrer');
   const routes = [
-    ['home', 'Home'], ['apps', 'Applications'], ['system', 'System'],
-    ['services', 'Services & Processes'], ['files', 'Files'], ['ssh', 'SSH'],
-    ['network', 'Network & VPN'], ['storage', 'Storage'], ['settings', 'Settings'],
+    ['home', 'Home'], ['apps', 'Applications'],
+    ['services', 'Services & Processes'], ['files', 'Files'], ['ssh', 'Terminal'],
+    ['network', 'Network & VPN'], ['storage', 'Storage'], ['permissions', 'Permissions'], ['settings', 'Settings'],
   ];
   for (const [route, title] of routes) {
     await page.locator(`#sidebar [data-route="${route}"]`).click();
@@ -128,7 +152,7 @@ test('navigation, browser preferences, and app launch work end to end', async ({
   await expect(page.locator('#refresh-interval')).toHaveValue('15000');
   await expect(page.locator('#theme-setting')).toHaveValue('light');
   await page.locator('#metrics-reset').click();
-  await expect(page.locator('.metric-card:not([hidden])')).toHaveCount(7);
+  await expect(page.locator('.metric-card:not([hidden])')).toHaveCount(8);
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.locator('#app-form input[name="name"]').fill('Browser Acceptance App');
