@@ -1039,6 +1039,23 @@ drag moves 12.9 rows with ~0 drift after release, and a 120 px flick keeps movin
 after the finger lifts. The browser contract asserts the eased move, the exact
 rest position and the round trip.
 
+## Publication of 0.3.12, 2026-12-02
+
+The owner lifted the local-only scope and asked for the work to be pushed and
+released. `main` is protected by the `main-safety` ruleset, whose required
+`release-gate` check cannot be satisfied by a direct push, so the eight commits
+went up as `release/dashboard-ux-2026-12-02`, PR #14 passed every job, and the
+merge landed as `44f1c5df`. Tag `v0.3.12` then ran the release workflow: gates,
+audit, a package built twice with matching hashes, Lintian clean, and the publish
+job created [the release](https://github.com/huou07/turtle-shell/releases/tag/v0.3.12)
+with the `.deb`, SBOM, licence bundle, audit report and `SOURCE.txt`.
+
+Three defects were found by CI rather than locally and fixed before the merge:
+`places("nas")` depended on a NAS directory that only exists on this host, the
+services page stopped polling `/api/cockpit` so its two links stayed hidden, and
+`.quick-links` selectors outlived the Home markup that had been renamed to
+`.home-actions`.
+
 ## Owner language for reports, 2026-12-02 — recorded in the working guide
 
 The owner is a Vietnamese speaker and does not read Chinese; every report, reply
