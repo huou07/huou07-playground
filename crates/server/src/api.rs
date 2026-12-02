@@ -1,5 +1,5 @@
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{DefaultBodyLimit, Path, Query, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::{self, Next},
@@ -172,6 +172,16 @@ async fn gate(State(app): State<App>, mut request: Request, next: Next) -> Respo
             return next.run(request).await;
         }
     }
+    if request.uri().path() == "/api/terminal/socket"
+        && request
+            .uri()
+            .query()
+            .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("ticket=")))
+            .map(super::terminal::ticket_valid)
+            .unwrap_or(false)
+    {
+        return next.run(request).await;
+    }
     let Some((_, csrf)) = session(&app, request.headers()) else {
         return fail(StatusCode::UNAUTHORIZED, "Owner sign in required");
     };
@@ -332,6 +342,11 @@ fn rpc_response(result: Result<Value, String>) -> Response {
 }
 async fn listing(Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
     let v = json!({"op":"fs_list","area":q.get("area").map_or("nas",String::as_str),"path":q.get("path").map_or("/",String::as_str),"offset":q.get("offset").and_then(|s|s.parse::<u64>().ok()).unwrap_or(0)});
+    rpc_response(rpc(&v).await)
+}
+/// Directories Storage may open, so a root the owner cannot list is not fatal.
+async fn places(Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
+    let v = json!({"op":"fs_places","area":q.get("area").map_or("storage",String::as_str)});
     rpc_response(rpc(&v).await)
 }
 async fn vpn_apps_get() -> Response {
@@ -599,6 +614,7 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
         .route("/api/setup/logins/change", post(app_logins_change))
         .route("/api/setup/vpn/apps/{op}", post(vpn_apps_post))
         .route("/api/fs/list", get(listing))
+        .route("/api/fs/places", get(places))
         .route("/api/fs/search", post(file_search))
         .route("/api/fs/mutate", post(mutate))
         .route("/api/fs/ticket", post(ticket))
@@ -607,6 +623,9 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
             put(upload).layer(DefaultBodyLimit::disable()),
         )
         .route("/api/fs/{kind}", get(download))
+        .route("/api/nas/lan", get(lan_status).post(lan_set))
+        .route("/api/terminal/ticket", post(super::terminal::ticket))
+        .route("/api/terminal/socket", get(super::terminal::socket))
         // An unknown API path must not fall through to the static directory:
         // ServeDir answers a POST with 405 and a GET with the SPA shell, which
         // hides a removed endpoint behind a misleading status.
@@ -619,6 +638,24 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
         .layer(middleware::from_fn_with_state(app, gate))
         .layer(middleware::from_fn(security));
     Ok(router)
+}
+async fn lan_status() -> Response {
+    Json(super::lan::status()).into_response()
+}
+async fn lan_set(body: Bytes) -> Response {
+    let request: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "Invalid request body"),
+    };
+    let Some(enabled) = request["enabled"].as_bool() else {
+        return fail(StatusCode::BAD_REQUEST, "`enabled` must be true or false");
+    };
+    let worker = enabled;
+    match tokio::task::spawn_blocking(move || super::lan::set(worker)).await {
+        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Err(error)) => fail(StatusCode::BAD_REQUEST, &error),
+        Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, "LAN update failed"),
+    }
 }
 async fn unknown_api() -> Response {
     fail(StatusCode::NOT_FOUND, "Unknown API endpoint")

@@ -1,6 +1,7 @@
 const routeTitles = {
-  home: 'Home', apps: 'Applications', system: 'System', services: 'Services & Processes',
-  files: 'Files', ssh: 'SSH', network: 'Network & VPN', storage: 'Storage', settings: 'Settings'
+  home: 'Home', apps: 'Applications', services: 'Services & Processes',
+  files: 'Files', ssh: 'Terminal', network: 'Network & VPN', storage: 'Storage',
+  permissions: 'Permissions', settings: 'Settings'
 };
 
 const navigation = document.getElementById('sidebar');

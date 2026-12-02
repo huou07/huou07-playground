@@ -4,3 +4,209 @@
 
 
 .product-list td small{display:block;overflow-wrap:anywhere}.product-path input[type=search]{flex:1;min-width:140px!important}.product-path label:has(input[type=checkbox]){display:flex;gap:5px;align-items:center;font-size:12px}
+
+/* ---- Files (icon grid) and Storage (manager) ---- */
+.file-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:10px 0}
+.file-tile{position:relative;min-width:0}
+.file-tile .file-open{width:100%;display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 6px 9px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--text);font:inherit;font-size:12px;cursor:pointer;text-align:center}
+.file-tile .file-open:hover{background:var(--raised);border-color:var(--border)}
+.file-tile[data-selected=true] .file-open{background:#a4ce7822;border-color:#a4ce7855}
+.file-tile .file-tile-mark{display:grid;place-items:center;width:52px;height:52px;color:var(--muted)}
+.file-tile .file-glyph{width:44px;height:44px}
+.file-tile[data-kind=folder] .file-glyph{color:var(--accent)}
+.file-tile[data-kind=image] .file-glyph{color:#8fb8d8}
+.file-tile[data-kind=video] .file-glyph{color:#c9a0d8}
+.file-tile[data-kind=audio] .file-glyph{color:#86c9c9}
+.file-tile[data-kind=archive] .file-glyph,.file-tile[data-kind=package] .file-glyph{color:var(--warning)}
+.file-tile[data-kind=code] .file-glyph{color:#9fd8ad}
+.file-tile[data-kind=pdf] .file-glyph{color:#db8585}
+.file-tile .file-tile-name{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-tile .file-tile-warn{color:var(--warning);font-size:10px}
+.file-tile .file-tile-check{position:absolute;top:5px;left:5px;width:18px;height:18px;opacity:0;transition:opacity .12s;accent-color:var(--accent)}
+.file-tile:hover .file-tile-check,.file-tile:focus-within .file-tile-check,.file-tile .file-tile-check:checked{opacity:1}
+.file-toolbar{border-top:1px solid var(--border);padding-top:10px;margin-top:4px}
+.file-footer{margin-top:2px}
+.file-empty{grid-column:1/-1}
+.file-tile-path{grid-column:1/-1;color:var(--muted);font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;padding:0 4px}
+.file-tile .file-tile-folder{align-self:stretch;min-height:0;padding:2px 0;border:0;background:transparent;color:var(--accent);font-size:10px;text-decoration:underline;cursor:pointer}
+.file-tile[data-selected=true] .file-tile-check{opacity:1}
+.file-bulk{display:flex;align-items:center;gap:12px;margin-left:auto;flex-wrap:wrap}
+.view-toggle{display:inline-flex;border:1px solid var(--border);border-radius:9px;overflow:hidden}
+.view-toggle .view-button{border:0;border-radius:0;background:transparent;color:var(--muted);font-size:11px;padding:0 11px;min-height:30px}
+.view-toggle .view-button+.view-button{border-left:1px solid var(--border)}
+.view-toggle .view-button[aria-pressed="true"]{background:var(--raised);color:var(--text)}
+.file-bulk{display:flex;align-items:center;gap:12px;margin-left:auto}
+.file-bulk label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px;cursor:pointer;white-space:nowrap}
+.file-bulk-check{accent-color:var(--accent);width:15px;height:15px;margin:0}
+.file-bulk select{min-height:32px}
+.product.dropping .panel{outline:2px dashed var(--accent);outline-offset:-6px}
+.product-list .file-open{display:flex;align-items:center;gap:8px}
+.product-list .file-glyph{width:17px;height:17px;flex:none;color:var(--muted)}
+@media(max-width:700px){.file-grid{grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:4px}.file-tile .file-tile-mark{width:44px;height:44px}.file-tile .file-glyph{width:38px;height:38px}.file-tile .file-open{font-size:11px;padding:9px 3px 7px}.file-tile .file-tile-check{opacity:1;width:16px;height:16px}}
+
+/* ---- Terminal ---- */
+.terminal-shell{position:relative;display:flex;flex-direction:column;gap:0;border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden;margin-bottom:12px}
+.terminal-shell.expanded{position:fixed;inset:0;z-index:40;border-radius:0;margin:0;gap:0}
+.terminal-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.terminal-status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);min-width:0}
+.terminal-status #terminal-state{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.terminal-actions{display:flex;gap:6px;flex-wrap:wrap}
+.terminal-surface{height:min(62vh,560px);padding:8px;background:#0d1512;min-height:220px;touch-action:none}
+/* A long press selects text; without this the OS text-selection callout takes
+   the gesture and the terminal never sees it. */
+.terminal-surface .xterm-rows{touch-action:none;-webkit-touch-callout:none}
+.selection-bar{position:absolute;z-index:5;display:flex;gap:2px;padding:3px;border-radius:9px;background:var(--raised);border:1px solid var(--border);box-shadow:var(--shadow)}
+.selection-bar[hidden]{display:none}
+.selection-bar button{border:0;background:transparent;color:var(--text);font:12px/1 inherit;padding:8px 11px;border-radius:6px;cursor:pointer;min-height:36px}
+.selection-bar button:hover{background:var(--surface);color:var(--accent)}
+.selection-bar button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.terminal-shell.expanded .terminal-surface{height:calc(100dvh - 116px);min-height:0}
+.terminal-surface .xterm{height:100%}
+.terminal-surface .xterm-viewport{background:transparent!important;scrollbar-color:var(--track) transparent}
+.terminal-keys{display:flex;gap:5px;overflow-x:auto;padding:7px 8px;border-top:1px solid var(--border);background:var(--raised);scrollbar-width:thin}
+.terminal-keys button{flex:none;min-width:40px;min-height:36px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);font:12px ui-monospace,monospace;cursor:pointer}
+.terminal-keys button:hover{border-color:var(--accent);color:var(--accent)}
+.terminal-keys button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#182117;font-weight:600}
+#terminal-idle .app-open{margin-top:6px}
+@media(max-width:700px){.terminal-surface{height:min(56vh,440px);padding:5px}.terminal-bar{padding:6px 8px;gap:6px}.terminal-actions .quiet-button{font-size:10px;padding:4px 6px}.terminal-keys button{min-width:38px;min-height:38px;padding:5px 8px}}
+/* Focus mode: while typing on a phone the surrounding chrome gets out of the way. */
+@media(max-width:700px){.terminal-shell:focus-within .terminal-status{display:none}}
+
+/* ---- Permissions / firewall ---- */
+.firewall-rules{display:grid;gap:6px}
+.firewall-rule{display:grid;grid-template-columns:minmax(0,1.4fr) auto minmax(0,1fr);gap:8px;align-items:center;font-size:12px;padding:7px 0;border-bottom:1px solid var(--border)}
+.firewall-rule:last-child{border-bottom:0}
+.firewall-rule strong{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.firewall-action{justify-self:start;padding:2px 7px;border-radius:20px;border:1px solid var(--border);background:var(--raised);font-size:11px;color:var(--muted);white-space:nowrap}
+.firewall-from{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.firewall-comment{grid-column:1/-1;color:var(--muted);font-size:11px}
+@media(max-width:700px){.firewall-rule{grid-template-columns:minmax(0,1fr) auto}.firewall-from{grid-column:1/-1}}
+
+/* ---- App service controls ---- */
+.app-service-controls{display:flex;gap:5px;flex-wrap:wrap;padding:0 14px 10px}
+.app-service-controls .quiet-button{font-size:11px;padding:4px 8px}
+.app-unit{font-size:11px;color:var(--muted);text-transform:lowercase}
+
+.visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0}
+
+/* Touch targets: 44px minimum on narrow screens, without changing desktop density. */
+@media(max-width:700px){
+  .product .file-open,.product button,.app-service-button,.quiet-button,.subtle-button,.file-bulk select{min-height:40px}
+  .file-bulk label{min-height:40px}
+  .file-tile .file-open{min-height:0}
+  .file-bulk-check,.file-tile-check,.product input[type=checkbox]{width:20px;height:20px}
+  /* A breadcrumb segment is a short word, so widen its hit area instead of its text. */
+  .product-breadcrumbs button{min-width:40px;min-height:40px}
+  .product-breadcrumbs{flex-wrap:wrap}
+}
+.row-select{display:grid;place-items:center;min-width:40px;min-height:40px;cursor:pointer}
+.product-list .select-cell{padding:0}
+@media(max-width:700px){.row-select{min-width:44px;min-height:44px}}
+
+/* Storage places: one-click targets for directories the owner can actually read.
+   A hardened root is `--x`, so this row is what keeps Storage usable. */
+/* ---- Compact browser chrome ----
+   One row carries the way around (Up + breadcrumbs), the search disclosure and
+   the view switch; the address form and the search form are inside `Tools` and
+   only take height when opened. This is what gives the items the screen. */
+.browser-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;margin:8px 0 6px;min-width:0}
+.browser-bar .product-breadcrumbs{flex:1 1 auto;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;min-width:0}
+.browser-bar .product-breadcrumbs::-webkit-scrollbar{display:none}
+.browser-bar .product-breadcrumbs button{padding:4px 7px;min-height:32px;white-space:nowrap}
+.browser-bar>button,.browser-bar .view-toggle{flex:none}
+.browser-bar .view-toggle{margin-left:auto}
+.browser-tools{flex:none;position:relative}
+.browser-tools-summary{list-style:none;display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:4px 9px;border:1px solid var(--border);border-radius:8px;background:var(--raised);color:var(--muted);font-size:12px;cursor:pointer}
+.browser-tools-summary::-webkit-details-marker{display:none}
+.browser-tools-summary::after{content:'⌄';font-size:11px;line-height:1}
+.browser-tools[open]>.browser-tools-summary{color:var(--accent);border-color:var(--accent)}
+.browser-tools-body{position:absolute;right:0;top:calc(100% + 5px);z-index:20;width:min(340px,calc(100vw - 40px));display:grid;gap:8px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:var(--shadow)}
+.browser-tools-body .product-path{margin:0;gap:6px;display:grid;grid-template-columns:minmax(0,1fr)}
+.browser-tools-body .product-path form{min-width:0}
+.browser-tools-body .product-path button{min-height:34px}
+.browser-tools-body form.product-path{flex-wrap:nowrap}
+/* Search disclosure: the button toggles the same form the Search action uses. */
+.search-toggle[aria-expanded=true]{color:var(--accent);border-color:var(--accent)}
+.product form.product-path[hidden]{display:none}
+.product-places{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.place-chip{min-height:34px;padding:6px 11px;border:1px solid var(--border);border-radius:20px;background:var(--raised);color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.place-chip:hover{color:var(--text);border-color:var(--accent)}
+.place-chip[aria-current="true"]{background:#a4ce7824;border-color:#a4ce7877;color:var(--accent)}
+@media(max-width:700px){.product-places{gap:5px;margin-bottom:8px}.place-chip{min-height:40px;padding:8px 13px;font-size:12px}}
+
+/* Storage manager layout: the table keeps the width, a details column follows
+   the selection the way a desktop file manager does. The column collapses
+   entirely on a phone, where the row itself already shows size and date. */
+.product-main{display:grid;grid-template-columns:minmax(0,1fr) 232px;gap:14px;align-items:start}
+.product-main[data-file-view=grid]{grid-template-columns:minmax(0,1fr)}
+.product-main[data-file-view=grid] .product-side{display:none}
+.product-main>.product-list-wrap{min-width:0;overflow-x:auto}
+/* One scrollable row of actions at every width: a wrapping toolbar costs a row of
+   buttons and the files below it lose that height. */
+.product .product-toolbar{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+.product .product-toolbar::-webkit-scrollbar{display:none}
+.product .product-toolbar>*{flex:none}
+/* The footer is status + paging on one line; the status takes the slack. */
+.product .file-footer,.product .product-toolbar.file-footer{gap:10px;margin:6px 0 0;flex-wrap:wrap}
+.product .file-footer .product-status{flex:1 1 240px;min-height:0;font-size:11px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){
+  /* Two lines at most: the status line owns the first, the paging buttons the
+     second. Pager labels are long words, so the pair may wrap inside itself. */
+  .product .file-footer{gap:4px 8px}
+  .product .file-footer .product-status{flex:1 1 100%}
+  .product .file-footer .product-status+.product-status{display:none}
+  .product .file-footer button{flex:1 1 0;min-width:0;font-size:11px;padding:4px 6px}
+}
+.product .file-footer button{min-height:32px;padding:5px 10px}
+@media(max-width:700px){.product .file-footer{flex-wrap:wrap}}
+/* The item area owns its height. `--file-scroll-height` is set by the page so
+   the scroll box ends where the viewport does instead of the folder's size
+   deciding the page length. */
+.file-scroll{max-height:min(58vh,620px);overflow:auto;overscroll-behavior:contain;min-width:0;border-radius:9px;scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+.file-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.file-scroll>.file-grid{margin-top:0;padding-right:2px}
+.file-scroll>.product-list-wrap{overflow:visible}
+/* A thin, unobtrusive scrollbar: visible on hover/focus, quiet otherwise. */
+.file-scroll::-webkit-scrollbar{width:10px;height:10px}
+.file-scroll::-webkit-scrollbar-thumb{background:var(--border);border-radius:6px;border:2px solid transparent;background-clip:content-box}
+.file-scroll::-webkit-scrollbar-thumb:hover{background:var(--muted);background-clip:content-box}
+.file-scroll::-webkit-scrollbar-track{background:transparent}
+@media(max-width:700px){
+  .file-scroll{max-height:min(52vh,420px)}
+  /* Chrome on a phone is the expensive part: one row each, scrolled sideways,
+     instead of three wrapped rows that leave no space for the items. */
+  .product .product-places{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;padding-bottom:2px}
+  .product .product-places::-webkit-scrollbar{display:none}
+  .product .product-path{gap:6px}
+  /* The search row wraps to four rows on a phone (~130 px). Keep the input and
+     Search on one row and let the rest scroll sideways with the toolbar. */
+  .product form.product-path{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+  .product form.product-path::-webkit-scrollbar{display:none}
+  .product form.product-path>*{flex:none}
+  .product form.product-path input[type=search]{flex:1 1 auto;min-width:7rem}
+  .product .file-bulk{margin-left:0}
+  /* On a phone the capacity line costs a whole item row and the same numbers are
+     one tap away in the List view's status; the items win. */
+  .product .product-capacity-line{display:none}
+  .product .product-status{font-size:11px;line-height:1.35}
+}
+/* A faint edge appears only when the items really overflow, so a short folder
+   does not look clipped. */
+.file-scroll.is-scrollable{box-shadow:inset 0 -10px 12px -12px #0009}
+/* The capacity readout is one line of context, not a four-cell panel. */
+.product-capacity-line{margin:0 0 8px;color:var(--muted);font-size:11px;line-height:1.5}
+.product-side{position:sticky;top:12px;padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--raised);font-size:12px;min-width:0}
+.product-side h3{margin:0 0 8px;font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.product-side-name{display:block;margin-bottom:9px;overflow-wrap:anywhere;font-size:13px}
+.product-side-row{display:grid;gap:2px;padding:6px 0;border-top:1px solid var(--border)}
+.product-side-row span{color:var(--muted);font-size:11px}
+.product-side-row strong{font-weight:550;overflow-wrap:anywhere}
+.product-side .panel-note{margin:0}
+@media(max-width:1100px){.product-main{grid-template-columns:minmax(0,1fr)}.product-side{position:static;order:-1}}
+/* ---- NAS over LAN ---- */
+.nas-lan{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.lan-toggle{min-height:32px;font-size:12px}
+.lan-toggle[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#182117;font-weight:600}
+.lan-address{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--accent);padding:3px 7px;border:1px dashed #a4ce7855;border-radius:7px;user-select:all}
+@media(max-width:700px){.nas-lan{gap:6px}.lan-address{font-size:11px}}
+.app-no-service{margin:0;padding:0 14px 11px;color:var(--muted);font-size:11px;line-height:1.5}

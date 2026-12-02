@@ -624,6 +624,114 @@ def wg_status_sample() -> dict | None:
         return None
 
 
+def firewall_status() -> dict:
+    """Report the host firewall exactly once, or say it is unreadable.
+
+    A missing or unreadable firewall is never reported as "inactive": that
+    would claim the host is unprotected when the dashboard simply cannot read
+    the rules. `sudo -n` is the same non-interactive fallback the VPN helpers
+    use; it fails closed when no nopasswd entry exists.
+    """
+    conf = Path("/etc/ufw/ufw.conf")
+    enabled = None
+    try:
+        for line in conf.read_text(encoding="utf-8", errors="replace").splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "ENABLED":
+                enabled = value.strip().lower() in {"yes", "1", "true"}
+    except OSError:
+        enabled = None
+    text = _run_firewall_text()
+    if text is None:
+        return {"available": False, "enabled": enabled, "reason": "The firewall is not readable from the dashboard account."}
+    return {"available": True, **_parse_firewall(text), "enabled": enabled}
+
+
+def _run_firewall_text() -> str | None:
+    for command in (["ufw", "status", "verbose"], ["sudo", "-n", "ufw", "status", "verbose"]):
+        binary = shutil.which(command[0])
+        if not binary:
+            continue
+        try:
+            result = subprocess.run(
+                [binary, *command[1:]], capture_output=True, text=True, timeout=4, check=False,
+                env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if result.returncode == 0 and "Status:" in result.stdout:
+            return result.stdout
+    return None
+
+
+def _parse_firewall(text: str) -> dict:
+    payload = {"active": None, "logging": None, "default_incoming": None,
+               "default_outgoing": None, "default_routed": None, "rules": [], "rule_count": 0}
+    lines = text.splitlines()
+    in_rules = False
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if not in_rules:
+            if stripped.startswith("Status:"):
+                payload["active"] = stripped.split(":", 1)[1].strip().lower() == "active"
+            elif stripped.startswith("Logging:"):
+                payload["logging"] = stripped.split(":", 1)[1].strip()
+            elif stripped.startswith("Default:"):
+                for part in stripped.split(":", 1)[1].split(","):
+                    piece = part.strip()          # e.g. "deny (incoming)"
+                    keyword, _, rest = piece.partition(" ")
+                    action = keyword or rest.strip().strip("()")
+                    if "incoming" in piece:
+                        payload["default_incoming"] = action
+                    elif "outgoing" in piece:
+                        payload["default_outgoing"] = action
+                    elif "routed" in piece:
+                        payload["default_routed"] = action
+            elif set(stripped) <= {"-", " "}:
+                in_rules = True
+            continue
+        body, _, comment = stripped.partition("#")
+        body = body.rstrip()
+        if not body:
+            continue
+        to, action, from_ = _firewall_columns(body)
+        if not to or not action:
+            continue
+        payload["rules"].append({"to": to, "action": action, "from": from_, "comment": comment.strip() or None})
+        if len(payload["rules"]) >= 200:
+            break
+    payload["rule_count"] = len(payload["rules"])
+    return payload
+
+
+def _firewall_columns(body: str) -> tuple[str, str, str]:
+    """Split a ufw rule row on runs of two or more spaces.
+
+    Single spaces are meaningful inside a field ("Anywhere on wg0",
+    "ALLOW IN"), so a whitespace split would shred every rule.
+    """
+    columns, current = [], []
+    spaces = 0
+    for character in body.strip():
+        if character == " ":
+            spaces += 1
+            continue
+        if spaces >= 2 and current:
+            columns.append("".join(current).strip())
+            current = []
+        elif spaces == 1 and current:
+            current.append(" ")
+        spaces = 0
+        current.append(character)
+    if current:
+        columns.append("".join(current).strip())
+    while len(columns) < 3:
+        columns.append("")
+    return columns[0], columns[1], columns[2]
+
+
 def vpn_status() -> dict:
     if platform.system() != "Linux":
         unavailable = {"available": False, "connected": False, "state": "Unavailable"}
@@ -969,6 +1077,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/private-service-ports":
             self.send_json(200, {"ports": PRIVATE_SERVICE_PORTS})
+            return
+        if self.path == "/api/firewall":
+            self.send_json(200, firewall_status())
             return
         if self.path.startswith("/api/apps/launch?"):
             if len(self.headers.get_all("Authorization", [])) != 1 or not owner_launch_authorized(self.headers.get("Authorization")):

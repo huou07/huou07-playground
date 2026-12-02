@@ -4,8 +4,12 @@
 
 Reuse web/static/style.css and navigation.css tokens: dark green surfaces,
 green accent, light theme, compact panels, sidebar, branding and visible focus.
-Keep existing route names. Files becomes NAS; Storage remains host storage.
-Add one Permissions route rather than scattering security controls across pages.
+Keep existing route names, except System, which Home absorbed: the machine,
+memory and graphics panels now live on Home so one page answers "what is this
+host doing". Files becomes NAS with an icon grid; Storage is the complete host
+file manager. SSH is labelled Terminal and opens a real shell inside the
+dashboard rather than linking to Cockpit. Permissions reports the host firewall.
+Do not scatter security controls across pages.
 Do not introduce a frontend framework or replace branding for this work.
 Source inspection is not visual acceptance; capture desktop and 360px CI screenshots.
 
@@ -15,24 +19,47 @@ second UI for another principal: single-user mode has one account.
 ## Dashboard telemetry
 
 The home dashboard samples the host once per refresh and renders one card per
-metric: CPU, RAM, Storage, GPU, Swap, CPU power and Fan. Every card follows the
+metric: CPU, RAM, Storage, GPU, Swap, CPU power, Fan and Network (the combined
+up/down rate, with both directions spelled out underneath). Every card follows the
 same three surfaces — headline value, a one-line note naming the source, and a
-progress bar when a percentage exists. The Fan card headlines the fastest
-tachometer reading in RPM and notes every fan with its kernel label; the Machine
+progress bar when a percentage exists. The Fan card headlines the fan
+percentage derived from the kernel's rated ceiling (`fan*_max`) with a bar, and
+the note names every fan with its own percentage and RPM; a fan whose driver
+exposes no ceiling shows RPM only rather than a fabricated 100%. The Machine
 panel repeats the per-fan detail. A host with no fan sensor shows `N/A` and a
 reason, never `0 RPM`, because a stopped fan and a missing sensor are different
 claims. Metric cards are independent of each other: hiding one through Settings →
 Visible metrics must leave the rest of the sample and the refresh cadence intact.
-Fans ride the existing `/api/metrics` payload, so adding them costs no extra
-request or mobile data.
+Fans and the Network rate ride the existing `/api/metrics` payload, so adding
+them costs no extra request or mobile data.
+
+Home is also the old System page: Machine, Memory, Graphics engines and Drives
+appear below the cards, so there is one page to read instead of two overlapping
+ones. The layout is chosen to avoid empty space rather than to fill a grid: a
+shortcut row (Applications, Terminal, Files, Storage) sits under the heading,
+the metric cards wrap four per row and stretch to fill it, and the detail area is
+a two-column stack (Machine beside Memory/Graphics/Drives) whose panels keep
+their own height instead of being stretched to the tallest one.
 
 ## Security journey
 
 There is no Security page. Security Levels, the rule editor, approvals, Auto
 Detect and Credential Guard were removed on 2026-12-01; the navigation now has
-Home, Files, SSH, Network & VPN, Storage and Settings. The owner boundary is the
+Home, Apps, Services, Files, Terminal, Network, Storage, Permissions and
+Settings. Permissions reports the firewall — status, default policies, logging
+and the active rules — and never offers a control that is not enforced. An
+unreadable firewall is reported as unreadable, never as inactive. The owner boundary is the
 PAM sign-in dialog, the session cookie and WireGuard for remote access, described
 in [SECURITY.md](SECURITY.md).
+
+Application cards carry Start, Stop and Restart for the systemd unit behind an
+app. The controls exist only when the server resolved a unit for that entry, and
+the server never takes a unit name from the browser: it matches the app against
+the owner's registry, then against a unit list it read itself, then against the
+port the app's URL listens on. Start is disabled while the unit is active and
+Stop while it is not, so a click always changes something. A registry entry with
+an empty `service` field still gets controls — `LiteLLM Gateway` lives in
+`kiri-litellm-proxy.service`, which no name match would ever produce.
 
 Do not reintroduce a security page, detection panel, audit browser or "scan"
 dialog without enforcement to back it. A control that only reports reads as
@@ -41,24 +68,150 @@ that reason.
 
 ## Files and Storage
 
-Shared small file-browser component, distinct data adapters and authorization.
-Breadcrumbs, back/up, sortable paginated list, selection count and keyboard context
-menu. Path input/copy path lives in Storage and path picker; NAS uses its logical
-root without exposing host topology to unauthenticated callers.
+Shared file-manager component, distinct adapters and authorization, and two
+presentations of the same data:
 
-Primary toolbar: New folder, Upload, Download; contextual Rename, Cut, Copy, Paste.
-Paste shows destination and collision choices; default skips conflicts. Cross-device
-moves explain progress and remaining source. Clear clipboard state after a completed
-cut, preserve it on partial failure with per-item results. Uploads support cancel and
-never show a corrupt partial file as complete. Drag/drop has equivalent buttons.
+- **Files (NAS)** is an icon grid that keeps icons first and text short: a tile
+  is the file name with a kind glyph, and the accessible name is the file name.
+  It shows no capacity readout; Storage owns that. Search results add the full
+  path and an Open folder action per tile. The toolbar (New folder, Upload,
+  Download, Rename, Cut, Copy, Paste, Delete, Refresh) and the select-all and
+  sort controls sit below the tiles so the grid is not crowded.
 
-Preview drawer/dialog: close returns focus to selected row; bounded text, lazy
-images, video controls with no autoplay; unsupported formats offer Download.
-Show total/used/free/available filesystem space with units and sampling timestamp
-in Storage. Distinguish free blocks from space available to the browsing identity;
-explain reserved space instead of displaying four ambiguously labelled numbers.
-Network errors, permission denied, vanished objects, quota/full disk and unsupported
+The chrome above the items is one bar, not four. Up, breadcrumbs, a Find
+disclosure, a Tools disclosure (the path field and Go) and the view switch share
+a single `.browser-bar`; the address field and the search field are closed until
+the owner asks for them, and both stay real form controls with their own labels,
+so typing a path and pressing Go still works. Search must not live inside a closed
+disclosure: a control inside a collapsed `<details>` cannot be focused. Dropping
+four rows to one is what let the grid move from eight columns to eleven at 1440 px
+and stop leaving a 232 px empty column on the right. Android file managers set the
+bar: the items own the screen, the controls come back on demand.
+
+Files also carries the LAN switch. `Share on LAN` binds a second listener on the
+private address (default port 8766, never the loopback port), adds one firewalled
+rule scoped to the LAN subnet, and prints the URL next to the badge while it is
+on. Sign-in is never bypassed: the LAN listener forwards the TCP stream to the
+same origin server, so cookie, CSRF and origin checks all still apply. Turning it
+off closes the socket and removes the rule. The badge changes from "Private ·
+owner only" to "Private · sign-in required on LAN", which is the promise the
+switch makes.
+- **Storage** is the complete host file manager and it also opens on icons, not
+  text: the same tile grid is the default surface, and a segmented Icons/List
+  switch in the view toolbar swaps in a sortable paginated table for column work.
+  The choice is remembered in `localStorage`, because a table is a working
+  preference, not a one-off. The details column (Kind/Size/Modified/Path) belongs
+  to the table only — the icon surface stays "icons first, little text". Storage
+  additionally shows the total/used/free/available readout for the current
+  directory, which Files deliberately does not. A row of place chips (Home, Temporary,
+  System config, Variable data, Logs, Mounts, Removable, Services, Optional,
+  Local installs, Runtime — only those the account can read) replaces the plain
+  root, and a details column beside the table names the selected entry's kind,
+  size, modification time and path.
+
+The item area is its own scroll container. A folder with hundreds of entries
+scrolls inside a box bounded by the viewport instead of lengthening the document:
+the path, search row, toolbar, status and paging stay where they are, a phone does
+not lose its place, and the scrollbar is thin and only fully visible on hover.
+`overscroll-behavior: contain` keeps a scroll from carrying on into the page
+behind it, and the box is keyboard-focusable so arrow keys and Page Down work
+without a pointer. Controls above the box never wrap into a second row on a phone
+— they scroll sideways — because every wrapped row is an item row the owner loses.
+
+Storage must open somewhere readable. A hardened Debian host commonly grants
+`--x` on `/` (search only, no listing), so a browser that always starts at the
+root fails with `Permission denied` on the first paint even though every
+sub-directory works. The server therefore reports the readable places and the
+browser starts at the first one; a folder that still cannot be listed says so in
+plain words ("This folder cannot be listed by your account (…). Choose a place
+below instead.") instead of surfacing a raw errno, and the place chips stay
+usable. Intermediate path components are traversed with `O_PATH`, which needs
+only search permission.
+
+Both support breadcrumbs, Up, selection counts, keyboard context menus, drag and
+drop upload, cancelable uploads and the same confirmation dialogs. Paste shows
+the destination and skips conflicts by default; a completed cut clears the
+clipboard, a partial failure keeps failed items with per-item results. Never
+show a corrupt partial file as complete.
+
+Preview dialog: close returns focus to the selected row or tile; bounded text,
+lazy images, video controls with no autoplay; unsupported formats offer Download.
+Explain reserved space instead of four ambiguously labelled numbers. Network
+errors, permission denied, vanished objects, quota/full disk and unsupported
 operations have specific recoverable states. Empty directories offer New folder.
+
+## Terminal
+
+The Terminal page opens a real login shell in this dashboard, in this browser
+session, as the owner account: the same POSIX permissions an SSH login has. The
+route stays `ssh`. Opening the tab is the whole gesture: the page connects by
+itself once the owner session is confirmed, with no "Open terminal" button and no
+second step. The request is gated on `window.tsSessionReady` so an anonymous visit
+sees "Sign in to open a shell" instead of a ticket request that would look like an
+expired session. Exactly one ticket is minted per open (a re-entrancy guard plus a
+single route listener), and Reconnect is the only explicit retry after a failure.
+A single-use ticket minted by the authenticated page authorizes
+one WebSocket upgrade, so the shell URL is never reusable and no owner proof
+travels in a query string.
+
+Mobile ergonomics follow the Termius/Blink pattern rather than a desktop
+terminal squeezed onto a phone: a scrollable special-key strip (Esc, Tab, a
+latched Ctrl, arrows, ^C/^D/^Z and shell punctuation) sits directly above the
+keyboard with long-press repeat, Copy/Paste read the clipboard through explicit
+buttons, Expand makes the terminal full-screen, and the session reconnects after
+an unexpected close. Pinch or window resize re-fits the PTY. The header collapses
+while typing on a narrow screen. Signing out closes the shell.
+
+The cursor is a solid block that blinks once a second. Text is selectable with a
+pointer drag on a desktop and with a long press on a touch screen: the press
+selects the word under the finger, dragging after it extends the selection cell by
+cell, a vibration acknowledges the latch, and a tap anywhere clears it. A floating
+toolbar appears above the selection with Copy, Paste, All and Clear, sized for a
+thumb (36 px) and pinned inside the panel so it never escapes the viewport when
+the selection starts above the visible rows. Selection uses opaque colours
+(`#3f6b2c` while focused) because a translucent wash over the dark background
+reads as grey rather than as "selected".
+
+The renderer's stylesheet is created by xterm at runtime, which `style-src 'self'`
+blocks; `terminal.js` mirrors those sheets into `document.adoptedStyleSheets`,
+which the policy does permit. Without that mirror the terminal still paints text,
+but the cursor has no block at all, nothing blinks, ANSI colours collapse to the
+default foreground, the font falls back to the UI sans-serif and a selection is
+invisible. A browser contract asserts the cursor animation, a non-transparent
+cursor colour, the monospace family and a non-transparent selection block, so the
+mirror cannot silently regress.
+
+Line editing deletes characters, not bytes. The PTY is opened with `IUTF8` in
+`c_iflag`; `openpty()` hands back the default termios, which does not set it, and
+without the flag the kernel's line discipline walks back a single byte per
+Backspace. A Vietnamese word such as `tiếng` then loses half of its last
+character and the line visibly tears — the buffer holds an invalid UTF-8
+fragment, so the terminal renders a replacement glyph in the wrong cell. The flag
+is set on the slave before `exec`, and a Rust test asserts `stty -a` reports
+`iutf8` rather than `-iutf8` on a freshly spawned shell.
+
+Vertical movement is continuous in both directions. xterm maps one wheel event
+to one whole row, so a trackpad notch jumped and a slow flick stepped; the
+dashboard takes the wheel in the capture phase, stops xterm's own handler and
+glides over sub-row offsets for 150 ms, then rests on an exact row (a leftover
+fraction would clip the last line and put the cursor half a row off the buffer).
+A finger pans the buffer directly — `touch-action: none` on the surface, because
+`pan-y` let the browser claim the gesture and the hidden viewport absorbed it —
+and a flick keeps coasting for about 220 ms of travel. A finger that stops before
+lifting is a placement, not a flick, so releasing after a pause does not drift.
+A scroll this file did not start (new output, `clear`, typing while scrolled
+back) drops any sub-row shift instead of moving the viewport.
+
+## Home fits one screen
+
+Home is a dashboard, not a document: at 1440×900, 1280×800 and 390×844 the page
+height equals the viewport and nothing needs a scroll. It owns the eight metric
+cards (including Network), the shortcut strip, and the machine, memory, graphics
+and drive panels that used to be the System page. Density is tuned per breakpoint
+rather than by deleting information: on a phone the note under each reading is
+suppressed (the number and the bar are the reading), the four shortcuts become a
+single strip, and graphics and drives share a row. Nothing is hidden from a screen
+reader — suppressed notes are still in the DOM.
 
 ## Acceptance
 

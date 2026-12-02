@@ -39,6 +39,7 @@ struct Api {
     caches: Mutex<HashMap<String, Arc<Mutex<Cached>>>>,
     registry: Mutex<()>,
     icons: Mutex<HashMap<String, IconSample>>,
+    units: Mutex<Option<(Instant, Arc<UnitScope>)>>,
     work: Arc<tokio::sync::Semaphore>,
 }
 impl Default for Api {
@@ -48,6 +49,7 @@ impl Default for Api {
             caches: Mutex::new(HashMap::new()),
             registry: Mutex::new(()),
             icons: Mutex::new(HashMap::new()),
+            units: Mutex::new(None),
             work: Arc::new(tokio::sync::Semaphore::new(8)),
         }
     }
@@ -64,6 +66,8 @@ pub fn router() -> Router {
         .route("/api/vpn", get(vpn))
         .route("/api/private-service-ports", get(ports))
         .route("/api/apps", get(apps).post(mutate))
+        .route("/api/apps/service", axum::routing::post(app_service))
+        .route("/api/firewall", get(firewall))
         .route("/api/apps/discover", axum::routing::post(discover))
         .route("/api/apps/icon", get(icon))
         .route("/api/apps/launch", get(launch))
@@ -179,9 +183,44 @@ async fn vpn(State(a): State<Shared>) -> Response {
 async fn apps(State(a): State<Shared>) -> Response {
     cached(a, "apps", 5, |a| {
         let _guard = a.registry.lock().unwrap();
-        collect_apps()
+        collect_apps(a)
     })
     .await
+}
+async fn firewall(State(a): State<Shared>) -> Response {
+    cached(a, "firewall", 10, |_| collect_firewall()).await
+}
+async fn app_service(State(a): State<Shared>, body: Bytes) -> Response {
+    let Ok(value) = serde_json::from_slice::<Value>(&body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error":"Send a JSON object with name and action"})),
+        )
+            .into_response();
+    };
+    let Ok(permit) = a.work.clone().try_acquire_owned() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let worker = a.clone();
+    match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        control_app_service(&worker, &value)
+    })
+    .await
+    {
+        Ok(Ok(value)) => {
+            a.caches.lock().unwrap().remove("apps");
+            json_response(value)
+        }
+        Ok(Err(message)) => {
+            (StatusCode::BAD_REQUEST, Json(json!({"error":message}))).into_response()
+        }
+        Err(_) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error":"Service control unavailable."})),
+        )
+            .into_response(),
+    }
 }
 async fn ports() -> Response {
     json_response(
@@ -377,8 +416,19 @@ pub(crate) fn command(binary: &str, args: &[&str], seconds: u64) -> Option<Strin
     cmd.args(args)
         .env_clear()
         .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
-        .env("LANG", "C.UTF-8")
-        .stdin(Stdio::null())
+        .env("LANG", "C.UTF-8");
+    // `systemctl --user` answers nothing without the owner's runtime directory:
+    // it cannot find `user@1000.service` to talk to. Only that pair is forwarded,
+    // so no other inherited variable can influence a privileged command.
+    for key in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"] {
+        if let Ok(value) = std::env::var(key) {
+            if key == "XDG_RUNTIME_DIR" && !value.starts_with('/') || value.contains('\n') {
+                continue;
+            }
+            cmd.env(key, value);
+        }
+    }
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     unsafe {
@@ -656,8 +706,14 @@ fn fan_entry(hw: &Path) -> Option<Value> {
         } else {
             label
         };
+        // `fan*_max` is the hardware ceiling the driver advertises, so it is the
+        // only honest denominator for a percentage. Drivers that omit it leave
+        // the fan at an unknown cap instead of inventing 100 %.
+        let cap = num(&read(hw.join(format!("{stem}_max"))))
+            .filter(|v| (1..=40_000).contains(v))
+            .unwrap_or(0);
         fans.push(
-            json!({"label":label,"rpm":rpm,"sensor":name.chars().take(40).collect::<String>()}),
+            json!({"label":label,"rpm":rpm,"cap_rpm":cap,"sensor":name.chars().take(40).collect::<String>()}),
         );
     }
     fans.sort_by(|a, b| {
@@ -709,9 +765,14 @@ fn fans_from(root: &Path) -> Option<Value> {
                     existing["label"] = json!(label);
                     existing["sensor"] = json!(sensor);
                 }
+                if existing["cap_rpm"].as_u64().unwrap_or(0) == 0
+                    && fan["cap_rpm"].as_u64().unwrap_or(0) > 0
+                {
+                    existing["cap_rpm"] = fan["cap_rpm"].clone();
+                }
                 continue;
             }
-            fans.push(json!({"label":label,"rpm":rpm,"sensor":sensor}));
+            fans.push(json!({"label":label,"rpm":rpm,"cap_rpm":fan["cap_rpm"],"sensor":sensor}));
         }
     }
     fans.sort_by(|a, b| {
@@ -722,9 +783,32 @@ fn fans_from(root: &Path) -> Option<Value> {
     });
     fans.truncate(16);
     let maximum = fans.iter().filter_map(|f| f["rpm"].as_u64()).max();
+    // One cap for the whole panel: the highest hardware ceiling any fan
+    // advertises. A fan whose own driver reports no ceiling stays unknown
+    // rather than borrowing another fan's, so the UI never claims a
+    // percentage it cannot compute.
+    let cap = fans
+        .iter()
+        .filter_map(|f| f["cap_rpm"].as_u64())
+        .filter(|v| *v > 0)
+        .max();
+    let mut percent = 0_u64;
+    for fan in fans.iter_mut() {
+        let rpm = fan["rpm"].as_u64().unwrap_or(0);
+        let own = fan["cap_rpm"].as_u64().unwrap_or(0);
+        if own > 0 {
+            let p = (rpm.saturating_mul(100) / own).min(100);
+            fan["percent"] = json!(p);
+            percent = percent.max(p);
+        } else {
+            fan["percent"] = Value::Null;
+        }
+    }
     Some(json!({
         "available": true,
         "fans": fans,
+        "percent": if fans.iter().any(|f| !f["percent"].is_null()) { json!(percent) } else { Value::Null },
+        "cap_rpm": cap,
         "max_rpm": maximum,
         "count": fans.len(),
         "measurement": "Fan tachometer",
@@ -1092,6 +1176,152 @@ fn collect_services() -> Value {
     });
     json!({"available":true,"sampled_at":now(),"total":units.len(),"services":units})
 }
+/// Firewall state for the Permissions page.
+///
+/// `ufw` needs root, so the dashboard tries the direct call first and then
+/// passwordless `sudo -n`, exactly like the VPN relay rules do. When neither
+/// path works the answer is explicitly unavailable instead of "inactive":
+/// a firewall that cannot be read is not a firewall that is off.
+fn collect_firewall() -> Value {
+    if !cfg!(target_os = "linux") {
+        return unavailable("Firewall status is available when deployed on Linux.");
+    }
+    let conf = read("/etc/ufw/ufw.conf");
+    let enabled = conf.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("ENABLED=")
+            .map(|v| v.trim().eq_ignore_ascii_case("yes"))
+    });
+    let Some(status) = firewall_ufw(&["status", "verbose"], 4) else {
+        return json!({
+            "available": false,
+            "enabled": enabled,
+            "reason": "The firewall is not readable from the dashboard account.",
+        });
+    };
+    let mut value = parse_firewall_status(&status);
+    // The NAS switch owns exactly one rule; reporting it next to the rules makes
+    // the Permissions page agree with the NAS page instead of guessing.
+    value["nas_lan"] = json!({
+        "port": crate::lan::LAN_PORT,
+        "open": crate::lan::firewall_open(),
+    });
+    value["available"] = json!(true);
+    if value["active"].is_null() {
+        value["active"] = json!(enabled.unwrap_or(false));
+    }
+    value
+}
+
+/// Parse `ufw status verbose` output.
+///
+/// Columns are separated by runs of two or more spaces, so a single space
+/// inside `ALLOW IN` or `Anywhere (v6)` never splits a field. An absent
+/// `Status:` line leaves `active` null: the caller decides what that means.
+fn parse_firewall_status(text: &str) -> Value {
+    let mut active: Option<bool> = None;
+    let mut logging = String::new();
+    let mut incoming = String::new();
+    let mut outgoing = String::new();
+    let mut routed = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(value) = line.strip_prefix("Status:") {
+            active = Some(value.trim().eq_ignore_ascii_case("active"));
+        } else if let Some(value) = line.strip_prefix("Logging:") {
+            logging = value.trim().chars().take(40).collect();
+        } else if let Some(value) = line.strip_prefix("Default:") {
+            // `Default: deny (incoming), allow (outgoing), deny (routed)`
+            for part in value.split(',') {
+                let part = part.trim();
+                let Some((policy, rest)) = part.split_once(' ') else {
+                    continue;
+                };
+                let policy = policy.trim();
+                match rest.trim().trim_matches(['(', ')']) {
+                    "incoming" => incoming = policy.to_string(),
+                    "outgoing" => outgoing = policy.to_string(),
+                    "routed" => routed = policy.to_string(),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let mut rules = Vec::new();
+    let mut in_table = false;
+    for line in text.lines() {
+        if !in_table {
+            if line.trim_start().starts_with("--") {
+                in_table = true;
+            }
+            continue;
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        if rules.len() == 200 {
+            break;
+        }
+        let (body, comment) = match line.split_once('#') {
+            Some((body, comment)) => (body, comment.trim().chars().take(80).collect::<String>()),
+            None => (line, String::new()),
+        };
+        let fields = split_columns(body);
+        let Some(to) = fields.first() else { continue };
+        let action = fields.get(1).cloned().unwrap_or_default();
+        let from = fields.get(2).cloned().unwrap_or_default();
+        if action.is_empty() {
+            continue;
+        }
+        rules.push(json!({"to":to,"action":action,"from":from,"comment":comment}));
+    }
+    let count = rules.len();
+    json!({
+        "active": active,
+        "logging": logging,
+        "default_incoming": incoming,
+        "default_outgoing": outgoing,
+        "default_routed": routed,
+        "rules": rules,
+        "rule_count": count,
+    })
+}
+
+/// Split a `ufw` table row on runs of two or more spaces.
+fn split_columns(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut gaps = 0;
+    for character in line.trim().chars() {
+        if character == ' ' {
+            gaps += 1;
+            continue;
+        }
+        if gaps >= 2 && !current.is_empty() {
+            fields.push(current.trim().to_string());
+            current = String::new();
+        } else if gaps == 1 && !current.is_empty() {
+            current.push(' ');
+        }
+        gaps = 0;
+        current.push(character);
+    }
+    if !current.trim().is_empty() {
+        fields.push(current.trim().to_string());
+    }
+    fields
+}
+
+/// Run `ufw` directly, then through passwordless `sudo -n`.
+fn firewall_ufw(args: &[&str], seconds: u64) -> Option<String> {
+    if let Some(output) = command("ufw", args, seconds) {
+        return Some(output);
+    }
+    let mut sudo = vec!["-n", "ufw"];
+    sudo.extend_from_slice(args);
+    command("sudo", &sudo, seconds)
+}
+
 fn collect_cockpit() -> Value {
     if !cfg!(target_os = "linux") {
         return unavailable("Cockpit is available when deployed on Linux.");
@@ -1344,6 +1574,22 @@ fn validate_apps(config: &Value) -> Result<Vec<Value>, ()> {
         if !e["management_url"].is_null() && valid_url(&e["management_url"]).is_none() {
             return Err(());
         }
+        // An optional systemd unit the owner pointed at this app. It is a name,
+        // never a command line: start/stop/restart is the whole vocabulary.
+        let service = e
+            .get("service")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if service.len() > 96
+            || service
+                .chars()
+                .any(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '@')))
+            || (!service.is_empty() && !service.ends_with(".service"))
+        {
+            return Err(());
+        }
         let method = e
             .get("health_method")
             .and_then(Value::as_str)
@@ -1356,7 +1602,7 @@ fn validate_apps(config: &Value) -> Result<Vec<Value>, ()> {
         {
             return Err(());
         }
-        out.push(json!({"name":name.trim(),"url":e["url"],"description":description,"category":category,"health_url":e["health_url"],"health_method":method,"management_url":e["management_url"]}));
+        out.push(json!({"name":name.trim(),"url":e["url"],"description":description,"category":category,"health_url":e["health_url"],"health_method":method,"management_url":e["management_url"],"service":service}));
     }
     Ok(out)
 }
@@ -1399,9 +1645,30 @@ fn health(url: &str, method: &str) -> String {
         "unavailable".into()
     }
 }
-fn collect_apps() -> Value {
+fn collect_apps(api: &Api) -> Value {
     let Ok(items) = validate_apps(&read_json(registry_path())) else {
         return json!({"available":false,"reason":"Application configuration is unavailable or invalid.","apps":[]});
+    };
+    // Resolving the unit is what lets the card offer start/stop/restart at all,
+    // so it happens here instead of on a click: an app without a unit simply
+    // reports `service: null` and the buttons stay hidden.
+    // The unit list is always needed: an app whose name does not spell a unit
+    // still gets one from the port its URL listens on, and an owner who never
+    // filled the `service` field would otherwise never see a control at all.
+    let scope = known_units(api);
+    let unit_for = |item: &Value| -> Option<String> {
+        let configured = item["service"].as_str().unwrap_or("");
+        if !configured.is_empty() && scope.units.contains(configured) {
+            return Some(configured.to_string());
+        }
+        if let Some(unit) = service_units(item["name"].as_str().unwrap_or(""))
+            .into_iter()
+            .find(|u| scope.units.contains(u))
+        {
+            return Some(unit);
+        }
+        let port = port_of(item["url"].as_str().unwrap_or(""))?;
+        scope.by_port.get(&port).cloned()
     };
     let mut result = Vec::new();
     for batch in items.chunks(8) {
@@ -1418,12 +1685,490 @@ fn collect_apps() -> Value {
                 })
                 .collect();
             for (item, check) in batch.iter().zip(checks) {
-                result.push(json!({"name":item["name"],"url":item["url"],"description":item["description"],"category":item["category"],"management_url":item["management_url"],"status":check.join().unwrap_or_else(|_|"unavailable".into())}));
+                let unit = unit_for(item);
+                let state = unit.as_deref().map(unit_state);
+                result.push(json!({"name":item["name"],"url":item["url"],"description":item["description"],"category":item["category"],"management_url":item["management_url"],"status":check.join().unwrap_or_else(|_|"unavailable".into()),"unit":unit,"service_state":state}));
             }
         })
     }
     json!({"available":true,"sampled_at":now(),"total":result.len(),"apps":result})
 }
+/// Derived systemd unit names a registered app may control.
+///
+/// The dashboard never accepts a unit name from the browser: it matches the
+/// submitted app name against the owner's registry and then against a unit list
+/// it reads itself, so a request can only start or stop something the owner
+/// already registered and the host already ships.
+fn service_units(name: &str) -> Vec<String> {
+    let slug = name
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>();
+    let slug = slug.trim_matches('-').to_string();
+    let compact = slug.replace('-', "");
+    let mut units = Vec::new();
+    for candidate in [
+        format!("{slug}.service"),
+        format!("{compact}.service"),
+        format!("huou07-{slug}.service"),
+        format!("huou07-{compact}.service"),
+        format!("kiri-{slug}.service"),
+        format!("kiri-{compact}.service"),
+    ] {
+        if candidate.len() <= 96
+            && candidate
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-')
+            && !units.contains(&candidate)
+        {
+            units.push(candidate);
+        }
+    }
+    units
+}
+
+/// Every unit the host knows, plus which one publishes a listening TCP port.
+///
+/// An app's registered URL is already the endpoint the owner cares about, so the
+/// socket that answers on that port identifies its unit even when the app name
+/// and the unit name have nothing in common (`LiteLLM Gateway` lives in
+/// `kiri-litellm-proxy.service`). The mapping is built from `/proc`, never from
+/// the browser, and a port with two claimants is dropped instead of guessed.
+pub(crate) struct UnitScope {
+    pub(crate) units: BTreeSet<String>,
+    pub(crate) by_port: BTreeMap<u16, String>,
+}
+
+impl UnitScope {
+    fn read() -> Self {
+        let units = scan_units();
+        // A port a unit declares is authoritative: the dashboard's own relay
+        // also listens on the forwarded ports (10.8.0.1:4000 …), so `/proc`
+        // attributes those sockets to the dashboard's own unit. Only ports no
+        // unit declares fall back to socket ownership.
+        let mut by_port = socket_ports(&units);
+        by_port.extend(declared_ports(&units));
+        Self { units, by_port }
+    }
+}
+
+/// Port → unit, read from the unit files themselves.
+///
+/// A container's published port belongs to the runtime's cgroup, so `/proc`
+/// cannot name the unit behind it. The unit that starts the container does say
+/// so in its own command line (`--port 4000`, `PORT=51821`, `:20128`), which is
+/// authoritative and needs no privilege. Only ports a unit spells out are taken,
+/// and two units naming one port resolves to neither.
+fn declared_ports(units: &BTreeSet<String>) -> BTreeMap<u16, String> {
+    let mut claims: BTreeMap<u16, Option<String>> = BTreeMap::new();
+    for unit in units {
+        let Some(ports) = unit_ports(unit) else {
+            continue;
+        };
+        for port in ports {
+            match claims.get(&port) {
+                Some(Some(existing)) if existing != unit => {
+                    claims.insert(port, None);
+                }
+                Some(_) => {}
+                None => {
+                    claims.insert(port, Some(unit.clone()));
+                }
+            }
+        }
+    }
+    claims
+        .into_iter()
+        .filter_map(|(port, unit)| unit.map(|u| (port, u)))
+        .collect()
+}
+
+/// Ports a single unit's own file declares.
+///
+/// A wrapper script can set its port without the unit file ever naming it (the
+/// DeepSeek Harness launcher picks 3080 itself), so `ExecStart` targets are
+/// asked the same question: a file that says `--port 3080` or `PORT = 3080`
+/// declares that port for the unit that runs it.
+fn unit_ports(unit: &str) -> Option<BTreeSet<u16>> {
+    // Owner units live in the user manager, system oneshots in the system one;
+    // try both so a `dsh.service` under `~/.config/systemd/user` is readable.
+    let text = command("systemctl", &["cat", unit], 2)
+        .or_else(|| command("systemctl", &["--user", "cat", unit], 2))?;
+    let mut ports = ports_in_unit_text(&text);
+    for target in exec_targets(&text) {
+        let Ok(script) = std::fs::read_to_string(&target) else {
+            continue;
+        };
+        // Bounded: a launcher is a script, not a data file.
+        if script.len() > 131072 {
+            continue;
+        }
+        ports.extend(ports_in_script(&script));
+    }
+    Some(ports)
+}
+
+/// Absolute files named on `ExecStart=` lines.
+fn exec_targets(unit_text: &str) -> Vec<String> {
+    let mut targets = Vec::new();
+    for line in unit_text.lines() {
+        let Some(rest) = line.trim().strip_prefix("ExecStart=") else {
+            continue;
+        };
+        // `-@`/`@` prefixes mark an ignored failure and a dispatch argument.
+        let rest = rest.trim_start_matches(['-', '@', '+', '!', ':']);
+        for word in rest.split_whitespace() {
+            let word = word.trim_matches(['"', '\'']);
+            if word.starts_with('/') && word.len() <= 4096 && !word.contains("..") {
+                targets.push(word.to_string());
+            }
+        }
+    }
+    targets
+}
+
+fn ports_in_script(script: &str) -> BTreeSet<u16> {
+    let mut ports = BTreeSet::new();
+    for line in script.lines().take(400) {
+        let trimmed = line.trim();
+        // Comments and prose are not declarations.
+        if trimmed.starts_with('#') || trimmed.starts_with("//") {
+            continue;
+        }
+        // Only lines that talk about a port can declare one; a version or a
+        // timeout elsewhere in a launcher must not become a control hint.
+        let lowered = trimmed.to_ascii_lowercase();
+        if !lowered.contains("port") {
+            continue;
+        }
+        for word in trimmed.split_whitespace() {
+            let word = word.trim_matches(['"', '\'', ',', ';', ')', '(']);
+            let digits = word
+                .trim_end_matches([')', ','])
+                .rsplit(['=', ':'])
+                .next()
+                .unwrap_or(word);
+            if let Ok(port) = digits.parse::<u16>() {
+                if (1024..=65535).contains(&port) {
+                    ports.insert(port);
+                }
+            }
+        }
+    }
+    ports
+}
+
+/// Port literals in a unit file: `--port 4000`, `PORT=51821`, `:20128`.
+fn ports_in_unit_text(text: &str) -> BTreeSet<u16> {
+    let mut ports = BTreeSet::new();
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        if !bytes[index].is_ascii_digit() {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < bytes.len() && bytes[index].is_ascii_digit() {
+            index += 1;
+        }
+        // A port literal is 4-5 digits and must follow a separator, so a version
+        // number or a date in a comment never becomes a control hint.
+        if !(4..=5).contains(&(index - start)) {
+            continue;
+        }
+        let before = text[..start].trim_end_matches([' ', '\t']);
+        let separated =
+            before.ends_with('=') || before.ends_with(':') || before.ends_with("--port");
+        if !separated {
+            continue;
+        }
+        if let Ok(port) = text[start..index].parse::<u16>() {
+            if port >= 1024 {
+                ports.insert(port);
+            }
+        }
+    }
+    ports
+}
+
+/// The local port an application URL points at.
+fn port_of(url: &str) -> Option<u16> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    if parsed.port().is_some() {
+        return parsed.port();
+    }
+    match parsed.scheme() {
+        "http" => Some(80),
+        "https" => Some(443),
+        _ => None,
+    }
+}
+
+/// Listening TCP port → the unit whose cgroup owns the socket.
+///
+/// `/proc/<pid>/net/tcp` is per network namespace, not per process, so it cannot
+/// attribute a port on its own (every container and host process would see the
+/// same table). The owning inode is what is per process: socket descriptors in
+/// `/proc/<pid>/fd` point at `socket:[inode]`, and the namespace's socket table
+/// maps that inode to its local port.
+fn socket_ports(units: &BTreeSet<String>) -> BTreeMap<u16, String> {
+    let sockets = listening_inodes();
+    if sockets.is_empty() {
+        return BTreeMap::new();
+    }
+    let mut owners: BTreeMap<u16, Option<String>> = BTreeMap::new();
+    let Ok(proc_entries) = std::fs::read_dir("/proc") else {
+        return BTreeMap::new();
+    };
+    for entry in proc_entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name.to_str().and_then(|n| n.parse::<u32>().ok()) else {
+            continue;
+        };
+        let Ok(cgroup) = std::fs::read_to_string(format!("/proc/{pid}/cgroup")) else {
+            continue;
+        };
+        let Some(unit) = cgroup
+            .split('/')
+            .filter(|part| part.ends_with(".service"))
+            .find(|part| units.contains(*part))
+        else {
+            continue;
+        };
+        for port in process_ports(pid, &sockets) {
+            match owners.get(&port) {
+                // Two units on one port would be a host conflict; keep the
+                // ambiguity visible instead of picking one at random.
+                Some(Some(existing)) if existing != unit => {
+                    owners.insert(port, None);
+                }
+                Some(_) => {}
+                None => {
+                    owners.insert(port, Some(unit.to_string()));
+                }
+            }
+        }
+    }
+    owners
+        .into_iter()
+        .filter_map(|(port, unit)| unit.map(|u| (port, u)))
+        .collect()
+}
+
+/// Socket inode → local port, for sockets in the LISTEN state.
+fn listening_inodes() -> BTreeMap<u64, u16> {
+    let mut out = BTreeMap::new();
+    for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        let Ok(text) = std::fs::read_to_string(table) else {
+            continue;
+        };
+        out.extend(parse_listening(&text));
+    }
+    out
+}
+
+/// Parse one socket table. Only `0A` (TCP_LISTEN) rows claim a port; an accepted
+/// connection shares the listening port but must not be attributed again.
+fn parse_listening(text: &str) -> BTreeMap<u64, u16> {
+    let mut out = BTreeMap::new();
+    for line in text.lines().skip(1) {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        // 0 `sl:`, 1 local, 2 remote, 3 state, 4 queues, 5 timer, 6 retrnsmt,
+        // 7 uid, 8 timeout, 9 inode — index rather than count offsets so a
+        // malformed row is skipped instead of shifting every later column.
+        let (Some(local), Some(state), Some(inode)) = (fields.get(1), fields.get(3), fields.get(9))
+        else {
+            continue;
+        };
+        if *state != "0A" {
+            continue;
+        }
+        let Some((_, port)) = local.rsplit_once(':') else {
+            continue;
+        };
+        let (Ok(inode), Ok(port)) = (inode.parse::<u64>(), u16::from_str_radix(port, 16)) else {
+            continue;
+        };
+        if inode > 0 {
+            out.insert(inode, port);
+        }
+    }
+    out
+}
+
+/// Ports a single process is listening on, read from its own descriptors.
+fn process_ports(pid: u32, sockets: &BTreeMap<u64, u16>) -> BTreeSet<u16> {
+    let mut ports = BTreeSet::new();
+    let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) else {
+        return ports;
+    };
+    // A process with thousands of descriptors should not be walked in full;
+    // the owner's own services keep far fewer.
+    for (index, fd) in fds.flatten().enumerate() {
+        if index >= 4096 {
+            break;
+        }
+        let Ok(target) = std::fs::read_link(fd.path()) else {
+            continue;
+        };
+        let Some(inode) = target
+            .to_str()
+            .and_then(|t| t.strip_prefix("socket:["))
+            .and_then(|t| t.strip_suffix(']'))
+            .and_then(|t| t.parse::<u64>().ok())
+        else {
+            continue;
+        };
+        if let Some(port) = sockets.get(&inode) {
+            ports.insert(*port);
+        }
+    }
+    ports
+}
+
+/// Units the host actually knows about, as a bounded set of names.
+fn scan_units() -> BTreeSet<String> {
+    let mut units = BTreeSet::new();
+    for scope in [Some("--user"), None] {
+        let mut args = vec![
+            "list-unit-files",
+            "--type=service",
+            "--plain",
+            "--no-pager",
+            "--no-legend",
+        ];
+        if let Some(scope) = scope {
+            args.push(scope);
+        }
+        let Some(text) = command("systemctl", &args, 3) else {
+            continue;
+        };
+        for line in text.lines() {
+            if let Some(name) = line.split_whitespace().next() {
+                if units.len() == 8192 {
+                    break;
+                }
+                units.insert(name.to_string());
+            }
+        }
+    }
+    units
+}
+
+/// The host's service units, refreshed at most once a minute.
+///
+/// Two `systemctl list-unit-files` calls take tens of milliseconds, which is too
+/// much for a health poll every five seconds but far too little to matter once a
+/// minute, and unit files change only when the owner installs something.
+fn known_units(api: &Api) -> Arc<UnitScope> {
+    let mut guard = api.units.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, scope)) = guard.as_ref() {
+        if at.elapsed() < Duration::from_secs(60) {
+            return scope.clone();
+        }
+    }
+    let scope = Arc::new(UnitScope::read());
+    *guard = Some((Instant::now(), scope.clone()));
+    scope
+}
+
+fn unit_state(unit: &str) -> String {
+    // `systemctl is-active` exits non-zero while a unit is inactive and
+    // `command` treats a non-zero exit as no output, so the state is read with
+    // `show`. `LoadState` separates "this manager never heard of it" from a real
+    // `inactive`, which is what decides whether the other scope is asked.
+    let read = |scope: &[&str]| -> Option<String> {
+        let mut args: Vec<&str> = scope.to_vec();
+        args.extend(["show", "-p", "LoadState,ActiveState", "--value", unit]);
+        let text = command("systemctl", &args, 2)?;
+        let mut lines = text.lines().map(str::trim);
+        let load = lines.next().unwrap_or_default();
+        let active = lines.next().unwrap_or_default();
+        if load != "loaded" || active.is_empty() {
+            return None;
+        }
+        Some(active.chars().take(24).collect())
+    };
+    let user = read(&["--user"]);
+    let system = read(&[]);
+    // An owner unit answers in the user manager; a root oneshot only in the
+    // system manager. Prefer the scope that actually loaded the unit.
+    user.or(system).unwrap_or_else(|| "unknown".into())
+}
+
+/// Start, stop or restart the systemd unit behind a registered app.
+fn control_app_service(api: &Api, request: &Value) -> Result<Value, String> {
+    let action = request["action"].as_str().unwrap_or_default();
+    if !["start", "stop", "restart"].contains(&action) {
+        return Err("Action must be start, stop or restart".into());
+    }
+    let name = request["name"].as_str().unwrap_or_default().trim();
+    if name.is_empty() {
+        return Err("Choose an application".into());
+    }
+    let items = validate_apps(&read_json(registry_path()))
+        .map_err(|_| "Application registry unavailable")?;
+    let app = items
+        .iter()
+        .find(|i| folded(i["name"].as_str().unwrap_or("")) == folded(name))
+        .ok_or("Unknown application")?;
+    // The unit the owner attached to the app wins, then a name derived from the
+    // app name, then whichever unit listens on the port the app's URL uses.
+    // Every step is matched against a list the server read itself.
+    let scope = known_units(api);
+    let configured = app["service"].as_str().unwrap_or("");
+    let unit = if !configured.is_empty() && scope.units.contains(configured) {
+        configured.to_string()
+    } else if let Some(derived) = service_units(app["name"].as_str().unwrap_or(name))
+        .into_iter()
+        .find(|u| scope.units.contains(u))
+    {
+        derived
+    } else {
+        let port = port_of(app["url"].as_str().unwrap_or(""))
+            .ok_or("No systemd service is attached to this application")?;
+        scope
+            .by_port
+            .get(&port)
+            .cloned()
+            .ok_or("No systemd service listens on this application's port")?
+    };
+    // Owner units and system oneshots both have to work: turtle-shell itself,
+    // DSH and OpenCode run under the owner's systemd, while LiteLLM, OmniRoute
+    // and wg-easy are root oneshots. Try the owner scope when the owner's
+    // systemd knows the unit, otherwise use the system scope.
+    let user_known = command("systemctl", &["--user", "cat", &unit], 2).is_some();
+    let args: Vec<&str> = if user_known {
+        vec!["--user", action, &unit]
+    } else {
+        vec![action, &unit]
+    };
+    let output = command(
+        if user_known { "systemctl" } else { "sudo" },
+        &if user_known {
+            args.clone()
+        } else {
+            let mut sudo = vec!["-n", "systemctl"];
+            sudo.extend_from_slice(&args);
+            sudo
+        },
+        60,
+    )
+    .ok_or_else(|| format!("The host refused to {action} {unit}"))?;
+    let state = unit_state(&unit);
+    Ok(json!({
+        "available": true,
+        "app": app["name"],
+        "unit": unit,
+        "action": action,
+        "state": state,
+        "output": output.chars().take(2000).collect::<String>(),
+        "sampled_at": now(),
+    }))
+}
+
 fn save_apps(path: &Path, items: Vec<Value>) -> std::io::Result<()> {
     let data = serde_json::to_vec(&json!({"apps":items}))?;
     let parent = path
@@ -1527,7 +2272,7 @@ async fn mutate(State(api): State<Shared>, headers: HeaderMap, body: Bytes) -> R
         let _permit = permit;
         let _guard = api.registry.lock().unwrap();
         change_apps(&change)?;
-        let value = collect_apps();
+        let value = collect_apps(&api);
         api.caches.lock().unwrap().remove("apps");
         api.icons.lock().unwrap().clear();
         Ok::<_, ()>(value)
@@ -2046,6 +2791,68 @@ mod tests {
         fs::remove_dir_all(empty).unwrap();
     }
     #[test]
+    fn fan_percent_uses_the_hardware_cap_and_stays_unknown_without_one() {
+        // 2000 of a 4000 RPM ceiling is 50 %, while a fan whose driver reports
+        // no ceiling keeps a null percentage instead of a fabricated 100 %.
+        let root = fixture();
+        let capped = root.join("hwmon1");
+        fs::create_dir(&capped).unwrap();
+        fs::write(
+            capped.join("name"),
+            "dell_smm
+",
+        )
+        .unwrap();
+        fs::write(
+            capped.join("fan1_input"),
+            "2000
+",
+        )
+        .unwrap();
+        fs::write(
+            capped.join("fan1_max"),
+            "4000
+",
+        )
+        .unwrap();
+        fs::write(
+            capped.join("fan1_label"),
+            "CPU Fan
+",
+        )
+        .unwrap();
+        let escaped = root.join("hwmon2");
+        fs::create_dir(&escaped).unwrap();
+        fs::write(
+            escaped.join("name"),
+            "acpi
+",
+        )
+        .unwrap();
+        fs::write(
+            escaped.join("fan1_input"),
+            "990
+",
+        )
+        .unwrap();
+        let report = fans_from(&root).unwrap();
+        assert_eq!(report["cap_rpm"], 4000);
+        assert_eq!(report["count"], 2);
+        let by_label = |label: &str| {
+            report["fans"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|f| f["label"] == label)
+                .cloned()
+                .unwrap()
+        };
+        assert_eq!(by_label("CPU Fan")["percent"], 50);
+        assert!(by_label("fan1")["percent"].is_null());
+        assert_eq!(report["max_rpm"], 2000);
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn launch_json_requires_exact_format_and_one_harness_name() {
         let query = |items: &[(&str, &str)]| {
             items
@@ -2147,6 +2954,141 @@ mod tests {
             expected["apps"]
         );
         fs::remove_dir_all(root).unwrap();
+    }
+    /// A registered URL identifies its unit by port when the name gives nothing
+    /// away. This is the difference between a card with controls and one without
+    /// for `LiteLLM Gateway` / `kiri-litellm-proxy.service`.
+    #[test]
+    fn an_app_url_port_identifies_its_unit_and_ambiguous_ports_stay_unresolved() {
+        assert_eq!(port_of("http://127.0.0.1:4000/ui"), Some(4000));
+        assert_eq!(port_of("http://127.0.0.1:51821/"), Some(51821));
+        assert_eq!(port_of("http://127.0.0.1/"), Some(80));
+        assert_eq!(port_of("https://127.0.0.1/"), Some(443));
+        assert_eq!(port_of("not a url"), None);
+        // A URL without a port still means 80/443, but a non-HTTP scheme has no
+        // listening port and must not be guessed.
+        assert_eq!(port_of("ssh://127.0.0.1:22/"), Some(22));
+        assert_eq!(port_of("ftp://127.0.0.1/file"), None);
+    }
+
+    /// A listening socket is claimed by port; an accepted connection to the same
+    /// port is not a second claim, and a non-listen row is ignored entirely.
+    #[test]
+    fn only_listening_sockets_claim_a_port() {
+        let table = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+             0: 0100007F:0FA0 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 4242 1 0\n\
+             1: 0100007F:0FA0 0100007F:9C40 01 00000000:00000000 00:00000000 00000000  1000        0 5151 1 0\n";
+        let ports = parse_listening(table);
+        assert_eq!(ports.get(&4242), Some(&4000));
+        assert!(
+            !ports.contains_key(&5151),
+            "an established socket is not a listener"
+        );
+    }
+
+    /// A launcher script declares the port it knows; unrelated numbers do not.
+    #[test]
+    fn a_launcher_declares_its_port_and_nothing_else() {
+        let script = "#!/usr/bin/env python3\nPORT = 3080\n# the release 1.104.2 note\ntimeout = 4097\nargv = [\"--port\", str(PORT)]\n";
+        assert_eq!(ports_in_script(script), BTreeSet::from([3080]));
+        assert!(ports_in_script("x = 12\ny = 65536\n").is_empty());
+        assert!(ports_in_script("# port 4000\n").is_empty());
+    }
+
+    /// `ExecStart=` yields the absolute files a unit runs.
+    #[test]
+    fn exec_start_targets_are_read_safely() {
+        let unit = "EnvironmentFile=/etc/thing.env\nExecStart=/usr/bin/python3 /home/u/.local/lib/x/libexec/run.py --flag\nExecStart=-@/usr/bin/other\n";
+        assert_eq!(
+            exec_targets(unit),
+            vec![
+                "/usr/bin/python3".to_string(),
+                "/home/u/.local/lib/x/libexec/run.py".to_string(),
+                "/usr/bin/other".to_string()
+            ]
+        );
+        // Relative names and traversal are never read.
+        assert_eq!(
+            exec_targets("ExecStart=../run.sh /absolute/path"),
+            vec!["/absolute/path".to_string()]
+        );
+        assert!(exec_targets("ExecStart=../run.sh relative/run.sh").is_empty());
+    }
+
+    /// A unit file's command line names its port; unrelated numbers do not.
+    #[test]
+    fn a_unit_file_declares_only_its_own_port() {
+        let text = "ExecStart=/usr/libexec/kiri/docker run --network host --user 1000:1000 --env LITELLM_MASTER_KEY --memory 2g ghcr.io/berriai/litellm:v1.104.2 --config /app/config.yaml --host 127.0.0.1 --port 4000\nEnvironment=PORT=51821\nExecStart=/usr/bin/thing :20128\n";
+        let ports = ports_in_unit_text(text);
+        assert_eq!(
+            ports.iter().copied().collect::<Vec<_>>(),
+            vec![4000, 20128, 51821]
+        );
+        // Versions, dates and bare numbers are not ports.
+        assert!(ports_in_unit_text("v1.104.2 released 2026-12-02").is_empty());
+        assert!(ports_in_unit_text("--memory 2g").is_empty());
+        // Privileged ports never become a control hint.
+        assert!(ports_in_unit_text(":22").is_empty());
+    }
+
+    /// Two units claiming one port is a host conflict, not a control hint.
+    #[test]
+    fn a_port_with_two_claimants_is_not_attributed() {
+        let mut owners: std::collections::BTreeMap<u16, Option<String>> =
+            std::collections::BTreeMap::new();
+        for unit in ["a.service", "b.service"] {
+            match owners.get(&4000) {
+                Some(Some(existing)) if existing != unit => {
+                    owners.insert(4000, None);
+                }
+                Some(_) => {}
+                None => {
+                    owners.insert(4000, Some(unit.to_string()));
+                }
+            }
+        }
+        assert_eq!(owners.get(&4000).cloned().flatten(), None);
+    }
+
+    #[test]
+    fn service_unit_names_are_derived_from_the_registered_app_only() {
+        // The browser never supplies a unit name; these are the only shapes a
+        // registered application can be mapped to.
+        let units = service_units("LiteLLM Gateway");
+        assert!(units.contains(&"litellm-gateway.service".to_string()));
+        assert!(units.contains(&"litellmgateway.service".to_string()));
+        assert!(units.contains(&"huou07-litellm-gateway.service".to_string()));
+        assert!(service_units("!!").iter().all(|u| !u.starts_with('-')));
+        // An app named after a hostile argument cannot smuggle a flag through.
+        let hostile = service_units("--now; reboot");
+        assert!(hostile.iter().all(|u| u.ends_with(".service")));
+        assert!(hostile.iter().all(|u| !u.contains(';') && !u.contains(' ')));
+    }
+    #[test]
+    fn firewall_status_separates_unreadable_from_inactive() {
+        // A firewall that cannot be read must not be reported as switched off;
+        // `collect_firewall` answers `available: false` in that case, and the
+        // parser reports the policies and rules it did read.
+        let text = "Status: active\nLogging: on (low)\nDefault: deny (incoming), allow (outgoing), deny (routed)\nNew profiles: skip\n\nTo                         Action      From\n--                         ------      ----\n192.168.1.8 18880/tcp      ALLOW IN    192.168.1.0/24             # LAN Arcade dashboard\n8765/tcp on wg0            ALLOW IN    Anywhere                   # private app\nAnywhere on wg0            ALLOW FWD   Anywhere (v6)              # routed v6\n";
+        let parsed = parse_firewall_status(text);
+        assert_eq!(parsed["active"], true);
+        assert_eq!(parsed["logging"], "on (low)");
+        assert_eq!(parsed["default_incoming"], "deny");
+        assert_eq!(parsed["default_outgoing"], "allow");
+        assert_eq!(parsed["default_routed"], "deny");
+        assert_eq!(parsed["rule_count"], 3);
+        let rules = parsed["rules"].as_array().unwrap();
+        assert_eq!(rules[0]["to"], "192.168.1.8 18880/tcp");
+        assert_eq!(rules[0]["action"], "ALLOW IN");
+        assert_eq!(rules[0]["from"], "192.168.1.0/24");
+        assert_eq!(rules[0]["comment"], "LAN Arcade dashboard");
+        assert_eq!(rules[1]["to"], "8765/tcp on wg0");
+        assert_eq!(rules[2]["action"], "ALLOW FWD");
+        assert_eq!(rules[2]["from"], "Anywhere (v6)");
+        // An unreadable or truncated answer has no `Status:` line and is left
+        // null for the caller, never guessed as inactive.
+        assert!(parse_firewall_status("").get("active").unwrap().is_null());
+        assert_eq!(parse_firewall_status("").get("rule_count"), Some(&json!(0)));
     }
     #[tokio::test]
     async fn real_router_returns_json_and_launch_requires_exact_query() {

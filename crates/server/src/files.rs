@@ -50,6 +50,30 @@ fn parts(path: &str) -> Result<Vec<String>> {
         })
         .collect()
 }
+/// Open a directory component, on the way to somewhere else.
+///
+/// `O_PATH` needs only search permission on the directory itself, so an
+/// intermediate directory carrying `--x` (this host grants exactly that on `/`
+/// and `/home`) can still be traversed. The final component of a listing must be
+/// readable, so `directory()` asks for `O_RDONLY` on the last step.
+fn open_dir(dir: &File, name: &str) -> Result<File> {
+    open_at(dir, name, libc::O_PATH | libc::O_DIRECTORY, 0)
+}
+/// Reopen a directory so it can be fsynced.
+///
+/// `O_PATH` descriptors carry no I/O rights, so `fsync()` on one reports `EBADF`.
+/// A directory that is about to receive a rename is reopened relative to itself:
+/// listing the directory is not required, only writing to it, which `O_RDONLY`
+/// on a directory permits for `fsync`.
+fn open_dir_durable(dir: &File) -> Result<File> {
+    open_at(dir, ".", libc::O_RDONLY | libc::O_DIRECTORY, 0)
+}
+/// Root of a file area.
+///
+/// `/` on a hardened host is often `drwxr-xr-x` with an owner ACL of `--x`: you
+/// may walk through it but not list it. Storage therefore starts at the first
+/// directory the owner can actually read and reach a real file tree from,
+/// instead of failing the whole page on a root that is unreadable by design.
 fn root(area: &str) -> Result<File> {
     let path = match area {
         "nas" => std::env::var("TS_NAS_DIR").unwrap_or_else(|_| {
@@ -62,10 +86,14 @@ fn root(area: &str) -> Result<File> {
         _ => return Err("Unknown file area".into()),
     };
     let path = c(&path)?;
+    // `O_PATH` is enough to hold the root as a starting point: it needs execute
+    // (search) permission, and `openat`/`fstatat`/`fstatvfs` all accept an O_PATH
+    // descriptor. Reading the root's own entries is what needs `O_RDONLY`, and
+    // that happens only when the owner asks to list it.
     let fd = unsafe {
         libc::open(
             path.as_ptr(),
-            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
         )
     };
     if fd < 0 {
@@ -74,20 +102,132 @@ fn root(area: &str) -> Result<File> {
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 fn directory(area: &str, path: &str) -> Result<File> {
+    let parts = parts(path)?;
+    if parts.is_empty() {
+        // The area root is itself the directory to read, so it needs `O_RDONLY`.
+        return open_readable(area);
+    }
     let mut dir = root(area)?;
-    for p in parts(path)? {
-        dir = open_at(&dir, &p, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+    let last = parts.len() - 1;
+    for (index, p) in parts.iter().enumerate() {
+        // Only the final directory has to be readable; the ones above it need
+        // search permission alone, which is all `O_PATH` requires.
+        let flags = if index == last {
+            libc::O_RDONLY | libc::O_DIRECTORY
+        } else {
+            libc::O_PATH | libc::O_DIRECTORY
+        };
+        dir = open_at(&dir, p, flags, 0)?;
     }
     Ok(dir)
+}
+/// Open an area root for reading.
+///
+/// This is the one place that needs `O_RDONLY` on the root itself, so it is kept
+/// separate from `root()`: a root the account cannot list still works as a
+/// starting point for traversal, and only fails when listing it is the request.
+fn open_readable(area: &str) -> Result<File> {
+    let base = match area {
+        "nas" => std::env::var("TS_NAS_DIR").unwrap_or_else(|_| {
+            crate::paths::state()
+                .join("nas")
+                .to_string_lossy()
+                .into_owned()
+        }),
+        "storage" => "/".into(),
+        _ => return Err("Unknown file area".into()),
+    };
+    let base = c(&base)?;
+    let fd = unsafe {
+        libc::open(
+            base.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(io(std::io::Error::last_os_error()));
+    }
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+/// Directories the Storage browser offers as starting points.
+///
+/// `/` on a hardened host can be `--x` for the owner account, which forbids
+/// listing it even though traversal is allowed. Offering the directories the
+/// account can actually read keeps Storage usable instead of dead at the root.
+pub(crate) fn places(area: &str) -> Value {
+    let mut out = Vec::new();
+    let mut push = |label: &str, path: &str| {
+        if directory(area, path).is_ok() {
+            out.push(json!({"label": label, "path": path}));
+        }
+    };
+    if area == "nas" {
+        // The private area has exactly one root by contract, so it is offered
+        // whether or not this account can list it right now: an unreadable NAS is
+        // reported by the listing itself, and hiding the only place would leave
+        // the Files surface with nothing to open.
+        out.push(json!({"label": "Private NAS", "path": "/"}));
+        return json!({"places": out});
+    }
+    if let Some(home) = home_directory() {
+        push("Home", &home);
+    }
+    for (label, path) in [
+        ("Root", "/"),
+        ("Temporary", "/tmp"),
+        ("System config", "/etc"),
+        ("Variable data", "/var"),
+        ("Logs", "/var/log"),
+        ("Mounts", "/mnt"),
+        ("Removable", "/media"),
+        ("Services", "/srv"),
+        ("Optional", "/opt"),
+        ("Local installs", "/usr/local"),
+        ("Runtime", "/run"),
+    ] {
+        push(label, path);
+    }
+    json!({"places": out})
+}
+/// The account's home directory, so Storage can open somewhere readable.
+fn home_directory() -> Option<String> {
+    let mut buf = vec![0u8; 16384];
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut result = std::ptr::null_mut();
+    let rc = unsafe {
+        libc::getpwuid_r(
+            libc::geteuid(),
+            &mut entry,
+            buf.as_mut_ptr() as *mut _,
+            buf.len(),
+            &mut result,
+        )
+    };
+    if rc != 0 || result.is_null() || entry.pw_dir.is_null() {
+        return None;
+    }
+    let dir = unsafe { std::ffi::CStr::from_ptr(entry.pw_dir) }
+        .to_string_lossy()
+        .into_owned();
+    if dir.starts_with('/') && !dir.chars().any(char::is_control) {
+        Some(dir)
+    } else {
+        None
+    }
 }
 fn parent(area: &str, path: &str) -> Result<(File, String)> {
     let mut ps = parts(path)?;
     let leaf = ps.pop().ok_or("Cannot modify a file-area root")?;
     let mut dir = root(area)?;
+    // Every component here is only traversed, so search permission suffices; the
+    // mutation itself opens the leaf relative to this descriptor.
     for p in ps {
-        dir = open_at(&dir, &p, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+        dir = open_dir(&dir, &p)?;
     }
-    Ok((dir, leaf))
+    // A mutation calls `sync_all()` on this descriptor to make the rename durable.
+    // `fsync()` on an `O_PATH` descriptor fails with `EBADF`, so the directory that
+    // receives the change is reopened for reading before it is handed out.
+    Ok((open_dir_durable(&dir)?, leaf))
 }
 fn stat_at(dir: &File, name: &str) -> Result<libc::stat> {
     let mut st = unsafe { std::mem::zeroed() };
@@ -148,7 +288,9 @@ fn temporary_name(name: &str) -> bool {
         .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 fn login_file(request: &Value) -> Result<Value> {
-    let dir = root("nas")?;
+    // This file is created or replaced here, and the rename is fsynced, so the
+    // NAS root must be a readable descriptor rather than the traversal-only one.
+    let dir = open_readable("nas")?;
     let name = "apps-login-password.md";
     let metadata = match stat_at(&dir, name) {
         Ok(meta) => Some(meta),
@@ -870,6 +1012,9 @@ pub fn actor() -> Result<()> {
             broker_mutate(area, path, op, &request)?;
             println!("{}", json!({"ok":true,"data":{"ok":true}}));
         }
+        "fs_places" => {
+            println!("{}", json!({"ok":true,"data":places(area)}));
+        }
         "fs_list" | "fs_broker_list" => {
             let dir = directory(area, path)?;
             if op == "fs_broker_list" {
@@ -886,9 +1031,13 @@ pub fn actor() -> Result<()> {
             }
             let mut p = parts(path)?;
             p.pop();
+            // Both areas report capacity: the Files surface no longer renders it,
+            // but the payload stays truthful for API clients and the native
+            // fixture that asserts the mounted NAS size.
+            let scope = json!(capacity(&dir)?);
             println!(
                 "{}",
-                json!({"ok":true,"data":{"path":path,"parent":format!("/{}",p.join("/")),"entries":entries,"total":all.len(),"capacity":capacity(&dir)?,"private":area=="nas"}})
+                json!({"ok":true,"data":{"path":path,"parent":format!("/{}",p.join("/")),"entries":entries,"total":all.len(),"capacity":scope,"private":area=="nas"}})
             );
         }
         "fs_read" => {
@@ -981,6 +1130,18 @@ pub fn actor() -> Result<()> {
             let (src, name) = parent(area, path)?;
             match action {
                 "mkdir" => mkdir(&src, &name)?,
+                // An empty file the owner can then open with any tool; the file
+                // manager has no editor, so this is the equivalent of Finder's
+                // "New Empty File".
+                "create" => {
+                    let file = open_at(
+                        &src,
+                        &name,
+                        libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW,
+                        0o600,
+                    )?;
+                    file.sync_all().map_err(io)?;
+                }
                 "delete" => {
                     if request["confirmed"] != true {
                         return Err("Permanent deletion requires explicit confirmation".into());
@@ -1033,6 +1194,30 @@ mod tests {
         assert!(parts("/a\nheader").is_err());
         assert_eq!(parts("/a/b").unwrap(), vec!["a", "b"]);
     }
+    /// A root the account may traverse but not list must not dead-end Storage:
+    /// the places list offers what can be read, and listing the root fails only
+    /// for the root itself.
+    #[test]
+    fn storage_offers_readable_places_instead_of_only_the_root() {
+        let payload = super::places("storage");
+        let places = payload["places"].as_array().expect("places array");
+        assert!(!places.is_empty(), "Storage must offer at least one place");
+        for place in places {
+            let path = place["path"].as_str().unwrap();
+            assert!(path.starts_with('/'), "{path} must be absolute");
+            assert!(
+                super::directory("storage", path).is_ok(),
+                "{path} must open"
+            );
+        }
+        // The NAS area is a single private root, offered even when this account
+        // cannot list it: the place list must never hide the only Files root.
+        let nas = super::places("nas");
+        assert_eq!(nas["places"].as_array().unwrap().len(), 1);
+        assert_eq!(nas["places"][0]["path"], "/");
+        assert_eq!(nas["places"][0]["label"], "Private NAS");
+    }
+
     #[test]
     fn active_content_never_has_inline_mime() {
         assert_eq!(mime("attack.svg"), "application/octet-stream");

@@ -281,6 +281,39 @@ class DashboardApiTests(unittest.TestCase):
             self.assertFalse(status["available"])
             self.assertTrue(status["reason"])
 
+    def test_firewall_endpoint_reports_parsed_rules_and_policies(self):
+        text = (
+            "Status: active\n"
+            "Logging: on (low)\n"
+            "Default: deny (incoming), allow (outgoing), deny (routed)\n"
+            "New profiles: skip\n\n"
+            "To                         Action      From\n"
+            "--                         ------      ----\n"
+            "192.168.1.8 18880/tcp      ALLOW IN    192.168.1.0/24             # LAN Arcade dashboard\n"
+            "8765/tcp on wg0            ALLOW IN    Anywhere                   # private app access\n"
+        )
+        with patch("web.app._run_firewall_text", return_value=text):
+            with urlopen(f"{self.base}/api/firewall") as response:
+                payload = json.load(response)
+        self.assertTrue(payload["available"])
+        self.assertTrue(payload["active"])
+        self.assertEqual(payload["logging"], "on (low)")
+        self.assertEqual(payload["default_incoming"], "deny")
+        self.assertEqual(payload["default_outgoing"], "allow")
+        self.assertEqual(payload["default_routed"], "deny")
+        self.assertEqual(payload["rule_count"], 2)
+        self.assertEqual(payload["rules"][0], {"to": "192.168.1.8 18880/tcp", "action": "ALLOW IN", "from": "192.168.1.0/24", "comment": "LAN Arcade dashboard"})
+        self.assertEqual(payload["rules"][1]["to"], "8765/tcp on wg0")
+        self.assertEqual(payload["rules"][1]["from"], "Anywhere")
+
+    def test_unreadable_firewall_is_never_reported_as_inactive(self):
+        with patch("web.app._run_firewall_text", return_value=None):
+            with urlopen(f"{self.base}/api/firewall") as response:
+                payload = json.load(response)
+        self.assertFalse(payload["available"])
+        self.assertNotIn("active", payload)
+        self.assertIn("not readable", payload["reason"])
+
     def test_files_endpoint_reports_installed_package_and_cockpit_availability(self):
         with patch("web.app.platform.system", return_value="Linux"), patch.object(app.Path, "is_file", return_value=True), patch("web.app.subprocess.run", return_value=app.subprocess.CompletedProcess([], 0)):
             with urlopen(f"{self.base}/api/files") as response:
@@ -576,7 +609,7 @@ class DashboardApiTests(unittest.TestCase):
             html = response.read().decode()
             self.assertIn("<title>Home · Turtle Shell</title>", html)
             self.assertIn('src="/navigation.js"', html)
-            for route in ("home", "apps", "system", "services", "files", "ssh", "network", "storage", "settings"):
+            for route in ("home", "apps", "services", "files", "ssh", "network", "storage", "permissions", "settings"):
                 self.assertIn(f'data-view="{route}"', html)
         with self.assertRaises(HTTPError) as error:
             urlopen(f"{self.base}/%2e%2e/app.py")

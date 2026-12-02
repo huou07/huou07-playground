@@ -7,11 +7,15 @@ mod files;
 #[cfg(target_os = "linux")]
 mod helper;
 #[cfg(target_os = "linux")]
+mod lan;
+#[cfg(target_os = "linux")]
 mod native_proxy;
 mod paths;
 #[cfg(target_os = "linux")]
 mod relays;
 mod telemetry;
+#[cfg(target_os = "linux")]
+mod terminal;
 #[cfg(target_os = "linux")]
 mod vpn_apps;
 use std::{io::Read, path::PathBuf};
@@ -109,6 +113,9 @@ fn run() -> Result<(), String> {
         ))
         .await
         .map_err(|_| "Dashboard port is unavailable")?;
+        // Reopen the LAN listener when the owner left the NAS switch on, before
+        // the first request can ask for its status.
+        lan::restore();
         axum::serve(listener, router)
             .with_graceful_shutdown(async {
                 let _ = tokio::signal::ctrl_c().await;
