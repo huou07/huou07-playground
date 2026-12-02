@@ -162,7 +162,11 @@ pub(crate) fn places(area: &str) -> Value {
         }
     };
     if area == "nas" {
-        push("Private NAS", "/");
+        // The private area has exactly one root by contract, so it is offered
+        // whether or not this account can list it right now: an unreadable NAS is
+        // reported by the listing itself, and hiding the only place would leave
+        // the Files surface with nothing to open.
+        out.push(json!({"label": "Private NAS", "path": "/"}));
         return json!({"places": out});
     }
     if let Some(home) = home_directory() {
@@ -1206,10 +1210,12 @@ mod tests {
                 "{path} must open"
             );
         }
-        // The NAS area is a single private root.
+        // The NAS area is a single private root, offered even when this account
+        // cannot list it: the place list must never hide the only Files root.
         let nas = super::places("nas");
         assert_eq!(nas["places"].as_array().unwrap().len(), 1);
         assert_eq!(nas["places"][0]["path"], "/");
+        assert_eq!(nas["places"][0]["label"], "Private NAS");
     }
 
     #[test]
