@@ -1207,7 +1207,7 @@ Verification: 58 Rust tests, 137 Python tests, `node tests/e2e/run.mjs` 33 passe
 `TS_E2E_BACKEND=rust node tests/e2e/run.mjs` 33 passed, `tools/check-framework.py`
 OK.
 
-## Installable app, 0 KB reloads and lower idle cost, 2026-12-03 — implemented, awaiting release
+## Installable app, 0 KB reloads and lower idle cost, 2026-12-03 — implemented and released in v0.3.14
 
 Owner request: make the dashboard smooth on a phone, spend less of the device's
 CPU, RAM and battery, and above all stop spending 4G data on every reload — with
@@ -1295,6 +1295,39 @@ Known limit: a Service Worker only registers on a secure origin or localhost, so
 `http://10.8.0.1:8765` gets the dashboard without the offline shell. `pwa.js`
 skips registration there instead of failing visibly; the phone needs HTTPS for
 the full installable experience.
+
+## Publication of 0.3.14, 2026-12-03
+
+`v0.3.14` publishes the installable app shell: the hand-written worker and
+manifest, cache-first reloads that transfer no body, the ETag/`no-store` cache
+policy, Brotli/gzip, the hidden-tab timer stop and the coalesced fetches, and the
+fix for the fallback glyph that the `<picture>` wrapper had uncovered.
+
+The gate behaved exactly as designed and rejected the first attempt twice, both
+times for reasons outside the feature work. `pin-project-lite 0.2.17` had been
+yanked upstream that day, and `alloc-stdlib 0.2.4` — brotli's dependency —
+declares `BSD-3-Clause` but publishes no license document in any version. The
+lockfile moved to `0.2.19`, and `tools/release-audit.py` gained a
+`MIRRORED_LICENSE_TEXTS` map that names one crate, the expression the mirror is
+valid for and a vendored upstream document, so a different license or a missing
+file fails the gate again. The mirror is the BSD-3-Clause text from
+`alloc-no-stdlib 2.0.4`, same Dropbox repository, copied verbatim.
+
+Publication followed the same path as 0.3.13 because `main-safety` still requires
+`release-gate`: commits went to `release/pwa-offline-shell`, pull request #18, and
+only the merge commit `d294a898` was tagged. All sixteen checks passed on both
+runs of the branch — the two extra runs are the failed audit attempts above — and
+Release run `47021214295` succeeded through `gates`, `package` and `publish`.
+`turtle-shell_0.3.14_amd64.deb` (4125484 B, SHA-256
+`f67a8511811966da3186f0b05f2cb5562095a1ab9879d1ccaab21378e2416588`) was published
+with its `.sha256`, SBOM (167 components, 200 locked dependencies), licence
+bundle, `report.json`, `SOURCE.txt` and `ts-install.sh`. The published audit
+report reads `status: pass`, zero vulnerabilities and zero warnings; the package
+was built twice under `SOURCE_DATE_EPOCH` and the hashes compared.
+
+The Debian host runs the same source: `/home/huou07/.local/lib/turtle-shell/current`
+was repointed to `releases/20261203-020930` and both user units were restarted, so
+the deployed shell and the tagged tree are the same CSS, worker and manifest.
 
 ## Publication of 0.3.13, 2026-12-02
 
