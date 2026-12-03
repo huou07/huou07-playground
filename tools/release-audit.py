@@ -20,6 +20,17 @@ from urllib.parse import quote
 
 REGISTRY = 'registry+https://github.com/rust-lang/crates.io-index'
 
+# Crates that declare a license but ship no document in their published tarball.
+# The value names the license expression the mirror is valid for and where the
+# verbatim upstream text lives; the gate still refuses the crate if its declared
+# expression differs, so this can never silently cover a different license.
+# alloc-stdlib is brotli's dependency and publishes no LICENSE file in any
+# version checked (0.2.4 and 0.3.0 both). Its sibling alloc-no-stdlib 2.0.4 from
+# the same Dropbox repository ships the BSD-3-Clause text mirrored here.
+MIRRORED_LICENSE_TEXTS = {
+    'alloc-stdlib': ('BSD-3-Clause', 'tools/license-mirrors/alloc-stdlib/LICENSE'),
+}
+
 
 def run(command, cwd=None, check=True):
     result = subprocess.run(command, cwd=cwd, text=True, capture_output=True, timeout=300)
@@ -85,6 +96,15 @@ def generate(metadata, lock, repository):
         if not first_party:
             component['externalReferences'] = [{'type': 'distribution', 'url': 'https://crates.io/crates/' + quote(package['name'], safe='') + '/' + quote(package['version'], safe='')}]
         documents = license_notices(package) if not first_party else []
+        if not first_party and not documents and package['name'] in MIRRORED_LICENSE_TEXTS:
+            expression_expected, mirror = MIRRORED_LICENSE_TEXTS[package['name']]
+            mirror_path = repository / mirror
+            if expression != expression_expected:
+                problems.append('Mirrored license does not match the declared license of ' + package['name'] + ': ' + str(expression))
+            elif not mirror_path.is_file():
+                problems.append('Mirrored license text is missing: ' + mirror)
+            else:
+                documents = [(mirror, mirror_path.read_text(errors='replace'))]
         if not first_party and not documents:
             problems.append('No upstream license/notice document found: ' + package['name'])
         inventory.append({'name': package['name'], 'version': package['version'], 'license_expression': expression, 'source': 'workspace' if first_party else 'crates.io' if package.get('source') == REGISTRY else 'unreviewed', 'checksum_sha256': entry.get('checksum'), 'license_documents': [name for name, _ in documents]})

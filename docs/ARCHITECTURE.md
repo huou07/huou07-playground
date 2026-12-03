@@ -89,7 +89,18 @@ and app health, with timestamps and stale/error states. Collect on demand or wit
 low-frequency shared collectors; request count must not multiply sampling work.
 Use streaming transfers, pagination and bounded blocking work off the async executor.
 UI polling is scoped to visible views, stops when hidden, avoids overlap and
-backs off on failures. Preserve configurable refresh intervals.
+backs off on failures. Preserve configurable refresh intervals. Route changes,
+sign-ins and visibility events fire in the same turn, so their scheduling work is
+coalesced per turn rather than starting one identical request per event.
+
+Static shell responses serve the owner's own 4G bill, so: precache the app shell
+in a service worker and never cache owner data; answer every navigation from the
+cache; revalidate the rest with `Cache-Control: no-cache` plus an ETag so a
+reload is a body-less `304`; compress with Brotli; and keep route-level code out
+of the boot payload (`xterm.js`, 488 KB, loads only on the Terminal route). A new
+build must invalidate the old shell automatically — cache names are versioned and
+a background byte comparison of `/` triggers one reload. This project has no
+bundler, so the manifest and worker are hand-written and stay dependency-free.
 
 Redis is optional. Do not reuse another application's Redis or assume its presence
 makes it safe. Add it only if multiple processes need shared non-sensitive cached

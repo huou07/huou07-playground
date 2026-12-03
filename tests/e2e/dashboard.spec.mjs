@@ -65,6 +65,17 @@ test('navigation, browser preferences, and app launch work end to end', async ({
   const brand = page.locator('.brand img');
   await expect(brand).toHaveAttribute('src', '/branding.png');
   await expect.poll(() => brand.evaluate(image => image.complete && image.naturalWidth)).toBeGreaterThan(0);
+  // A browser that can decode WebP gets the smaller file; the PNG stays in the
+  // markup as the fallback for everything else.
+  await expect.poll(() => brand.evaluate(image => new URL(image.currentSrc).pathname)).toBe('/branding.webp');
+  // Wrapping the logo in <picture> for WebP put an element between the image
+  // and its text fallback, so the old adjacent-sibling rule stopped hiding the
+  // fallback glyph and a green dot appeared beside the logo. Assert the layout,
+  // not just the markup: a selector fix that still leaves the glyph on screen
+  // is the regression this guards.
+  const fallback = page.locator('.brand .brand-fallback');
+  await expect(fallback).toHaveCount(1);
+  await expect.poll(() => fallback.evaluate(node => getComputedStyle(node).display)).toBe('none');
   await expect(page.locator('.metric-card[data-metric="swap"]')).toContainText('Swap');
   await expect(page.locator('.metric-card[data-metric="fans"]')).toContainText('Fan');
   await expect(page.locator('#sidebar [data-route="system"]')).toHaveCount(0);

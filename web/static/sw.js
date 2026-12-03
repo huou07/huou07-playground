@@ -1,0 +1,150 @@
+// Turtle Shell service worker: app-shell cache with a background deploy check.
+//
+// The dashboard is served by the owner's own host through a WireGuard tunnel,
+// from a phone that pays for its own 4G, so the point of this worker is bytes.
+// After the first visit the shell (HTML, CSS, the scripts the page loads,
+// icons) is served from Cache Storage: a reload transfers nothing at all. Owner
+// data is never cached — a stale metric or file listing would be a lie, and
+// every /api/ answer belongs to a signed-in session — so those requests always
+// reach the network.
+//
+// Deploying a new build needs no manual step: a shell check runs in the
+// background at most once every CHECK_INTERVAL_MS, and when the served HTML
+// differs from the cached copy the worker refetches the whole shell and asks
+// the live page to reload once. A page can therefore never keep running new
+// HTML against old JavaScript.
+
+const CACHE = 'ts-shell-v1';
+const SHELL_URL = '/';
+const SHELL = [
+  '/',
+  '/style.css',
+  '/navigation.css',
+  '/product.css',
+  '/app.js',
+  '/navigation.js',
+  '/product.js',
+  '/pwa.js',
+  // The terminal is deliberately absent: xterm is 488 KB raw and most visits
+  // never open that page. It is cached the first time the route actually loads
+  // it (see the fetch handler), so a phone that only checks metrics never pays
+  // for a shell it will not use.
+  // Only the WebP logo is precached: every browser that can run a worker for
+  // this app can decode WebP, so the PNG fallback in the markup is never
+  // requested — and if some browser does ask for it, the fetch handler caches
+  // it then.
+  '/branding.webp',
+  '/favicon.svg',
+  '/manifest.webmanifest',
+  // The install icons are not precached: the browser reads them from the
+  // manifest when the owner installs the app, and they are 152 KB of already
+  // compressed PNG that would otherwise be downloaded on the first visit to a
+  // dashboard that may never be installed. A visit that does request one still
+  // gets it cache-first from the fetch handler.
+];
+// Paths that are never answered from a cache: owner data and the one-time
+// asset endpoints. The terminal is a WebSocket and raises no fetch event.
+const NEVER_CACHE = /^\/api\//;
+// How long a served shell is trusted before it is revalidated against the
+// server. Between checks a reload costs zero requests; after one it costs one
+// conditional GET for the HTML.
+const CHECK_INTERVAL_MS = 5 * 60 * 1000;
+
+// `reload` bypasses the HTTP cache, so the shell is this build's bytes and not
+// a copy the browser stored before the deploy.
+const fresh = url => new Request(url, { cache: 'reload' });
+
+async function fillShell(cache) {
+  await cache.addAll(SHELL.map(fresh));
+}
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    await fillShell(await caches.open(CACHE));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(names.filter(name => name !== CACHE).map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
+});
+
+async function sameBytes(response, cached) {
+  const [next, previous] = await Promise.all([
+    response.clone().arrayBuffer(),
+    cached.clone().arrayBuffer(),
+  ]);
+  if (next.byteLength !== previous.byteLength) return false;
+  const left = new Uint8Array(next);
+  const right = new Uint8Array(previous);
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+// One shell refresh at a time: several open tabs must not each rebuild it.
+let refreshing = null;
+function refreshShell(cache) {
+  if (!refreshing) {
+    refreshing = (async () => {
+      await fillShell(cache);
+      const clients = await self.clients.matchAll({ type: 'window' });
+      for (const client of clients) client.postMessage({ type: 'ts-shell-updated' });
+    })().finally(() => { refreshing = null; });
+  }
+  return refreshing;
+}
+
+let checkedAt = 0;
+async function checkForDeploy(cache, cached) {
+  if (Date.now() - checkedAt < CHECK_INTERVAL_MS) return;
+  checkedAt = Date.now();
+  let response;
+  try {
+    response = await fetch(fresh(SHELL_URL));
+  } catch {
+    return; // offline: the cached shell is the answer
+  }
+  if (!response.ok) return;
+  if (await sameBytes(response, cached)) return;
+  await refreshShell(cache);
+}
+
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (NEVER_CACHE.test(url.pathname)) return;
+  if (request.headers.has('range')) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    if (request.mode === 'navigate') {
+      const shell = await cache.match(SHELL_URL);
+      if (!shell) return fetch(request);
+      checkForDeploy(cache, shell).catch(() => {});
+      return shell;
+    }
+    const cached = await cache.match(url.pathname, { ignoreSearch: true });
+    if (cached) return cached;
+    try {
+      const response = await fetch(request);
+      if (response.ok && response.type === 'basic') {
+        await cache.put(url.pathname, response.clone());
+      }
+      return response;
+    } catch {
+      return Response.error();
+    }
+  })());
+});
+
+// The live page can ask the waiting worker to take over immediately.
+self.addEventListener('message', event => {
+  if (event.data?.type === 'ts-skip-waiting') self.skipWaiting();
+});

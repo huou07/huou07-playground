@@ -18,6 +18,30 @@ function closeNavigation() {
 }
 narrowNavigation.addEventListener('change', closeNavigation);
 
+// The terminal is the only heavy feature in the shell: xterm.js is 488 KB
+// (121 KB compressed) and the page never needs it until the owner opens
+// Terminal. Loading it per-route keeps every other page's first visit free of
+// it, and the files are fetched once because the service worker caches them.
+let terminalLoad = null;
+function loadTerminal() {
+  if (terminalLoad) return terminalLoad;
+  const add = (tag, attrs) => new Promise((resolve, reject) => {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) node[name] = value;
+    node.addEventListener('load', resolve, { once: true });
+    node.addEventListener('error', () => reject(new Error(`Could not load ${attrs.href || attrs.src}`)), { once: true });
+    document.head.append(node);
+  });
+  const style = document.createElement('link');
+  style.rel = 'stylesheet';
+  style.href = '/vendor/xterm/xterm.css';
+  document.head.append(style);
+  terminalLoad = add('script', { src: '/vendor/xterm/xterm.js' })
+    .then(() => add('script', { src: '/vendor/xterm/addon-fit.js' }))
+    .then(() => add('script', { src: '/terminal.js' }));
+  return terminalLoad;
+}
+
 function showRoute(route) {
   if (!Object.hasOwn(routeTitles, route)) route = 'home';
   for (const page of document.querySelectorAll('[data-view]')) {
@@ -31,6 +55,7 @@ function showRoute(route) {
     if (active) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
+  if (route === 'ssh') loadTerminal().catch(() => {});
   document.title = `${routeTitles[route]} · Turtle Shell`;
   const search = document.getElementById('search');
   if (search.value) {
