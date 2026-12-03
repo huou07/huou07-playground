@@ -33,6 +33,12 @@ install -m 0755 "$binary" "$release/bin/ts-server"
 strip --strip-unneeded "$release/bin/ts-server"
 cp -R "$repo/web/static" "$release/web/static"
 find "$release/web/static" -type f \( -name '._*' -o -name '.DS_Store' \) -delete
+# Minify the packaged copy only: the repository keeps readable sources, while
+# the artifact a phone downloads over 4G gets the smaller equivalent. Missing
+# terser is not a failure, the script then leaves the files untouched.
+if command -v node >/dev/null 2>&1; then
+  node "$repo/tools/minify-web-assets.mjs" "$release/web/static"
+fi
 for collector in power.py gpu.py wg_status.py; do install -m 0755 "$repo/deploy/$collector" "$release/deploy/$collector"; done
 install -m 0644 "$repo/deploy/private-services.json" "$release/deploy/private-services.json"
 install -m 0644 "$repo/deploy/private-services.json" "$stage/etc/turtle-shell/private-services.json"

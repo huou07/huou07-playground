@@ -22,6 +22,38 @@
     reconnectTimer: null,
   };
 
+  // Output that arrives while the tab is hidden is held, not parsed. The cap
+  // keeps a chatty shell from growing the page's memory: past it the oldest
+  // bytes are dropped and the terminal says so, rather than showing a gap that
+  // looks like the shell lost output.
+  const HIDDEN_BYTES_MAX = 262144;
+  let hiddenChunks = [], hiddenBytes = 0, hiddenTrimmed = false;
+  function bufferHidden(bytes) {
+    hiddenChunks.push(bytes);
+    hiddenBytes += bytes.length;
+    while (hiddenBytes > HIDDEN_BYTES_MAX && hiddenChunks.length > 1) {
+      hiddenBytes -= hiddenChunks.shift().length;
+      hiddenTrimmed = true;
+    }
+  }
+  function flushHidden() {
+    if (!hiddenChunks.length && !hiddenTrimmed) return;
+    const term = ensureTerminal();
+    if (hiddenTrimmed) term.write('\r\n\x1b[2m[output dropped while this tab was hidden]\x1b[0m\r\n');
+    for (const chunk of hiddenChunks) term.write(chunk);
+    hiddenChunks = [];
+    hiddenBytes = 0;
+    hiddenTrimmed = false;
+  }
+  // The cursor blinks through a CSS animation that never ends. A hidden tab
+  // does not need it, and stopping it is one property write.
+  function syncBlink() {
+    const term = state.term;
+    if (!term || !term.options) return;
+    const wanted = !document.hidden;
+    if (term.options.cursorBlink !== wanted) term.options.cursorBlink = wanted;
+  }
+
   const $ = id => document.getElementById(id);
   const setStatus = (text, tone) => {
     const stateLabel = $('terminal-state');
@@ -243,6 +275,7 @@
       state.openedAt = Date.now();
       host.hidden = false;
       const term = ensureTerminal();
+      syncBlink();
       fitNow();
       term.focus();
       setStatus('Connected', 'ready');
@@ -265,6 +298,10 @@
         return;
       }
       const bytes = new Uint8Array(event.data);
+      // Parsing and laying out output is the expensive part of xterm, and a
+      // hidden tab can show nobody the result. Hold the bytes until the tab is
+      // visible again instead of paying for every frame of a chatty shell.
+      if (document.hidden) { bufferHidden(bytes); return; }
       ensureTerminal().write(bytes);
     });
     socket.addEventListener('close', () => {
@@ -908,7 +945,10 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.socket?.readyState === WebSocket.OPEN) resize();
+    syncBlink();
+    if (document.hidden) return;
+    flushHidden();
+    if (state.socket?.readyState === WebSocket.OPEN) resize();
   });
 
   // Signing out ends the shell: the PTY belongs to the authenticated session.
@@ -920,4 +960,14 @@
     disconnect();
     setStatus('Signed out', 'pending');
   });
+
+  // xterm is 488 KB and this file is loaded on demand, so opening the page on
+  // any other route never paid for it. A page opened straight on #/ssh has no
+  // earlier ts-route event to wait for, so start here the same way the route
+  // listener would.
+  window.__tsTerminalReady = true;
+  if (location.hash.slice(2) === 'ssh') {
+    requestAnimationFrame(fitNow);
+    connectWhenOwner();
+  }
 })();

@@ -615,6 +615,46 @@ class DashboardApiTests(unittest.TestCase):
             urlopen(f"{self.base}/%2e%2e/app.py")
         self.assertEqual(error.exception.code, 404)
 
+    def test_static_assets_are_compressed_and_revalidate(self):
+        # The shell is the same bytes for every visitor: a second visit must cost
+        # no body, and a first one must not spend 4G on whitespace.
+        import gzip as gzip_module
+        request = Request(f"{self.base}/style.css", headers={"Accept-Encoding": "gzip"})
+        with urlopen(request) as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers["Content-Encoding"], "gzip")
+            self.assertEqual(response.headers["Cache-Control"], "no-cache")
+            self.assertIn("Accept-Encoding", response.headers["Vary"])
+            etag = response.headers["ETag"]
+            encoded = response.read()
+        raw = Path(app.STATIC / "style.css").read_bytes()
+        self.assertEqual(gzip_module.decompress(encoded), raw)
+        self.assertLess(len(encoded), len(raw))
+        revalidate = Request(f"{self.base}/style.css", headers={"If-None-Match": etag})
+        with self.assertRaises(HTTPError) as error:
+            urlopen(revalidate)
+        self.assertEqual(error.exception.code, 304)
+        # Images are already compressed: re-encoding them would cost the host
+        # CPU and save nothing on the wire.
+        with urlopen(f"{self.base}/icons/icon-192.png") as image:
+            self.assertIsNone(image.headers["Content-Encoding"])
+            self.assertEqual(image.headers["Cache-Control"], "no-cache")
+
+    def test_pwa_shell_files_are_served_with_the_manifest_type(self):
+        with urlopen(f"{self.base}/manifest.webmanifest") as response:
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.headers["Content-Type"], "application/manifest+json")
+            manifest = json.load(response)
+        self.assertEqual(manifest["start_url"], "/#/home")
+        self.assertEqual(manifest["scope"], "/")
+        for icon in manifest["icons"]:
+            if icon["type"] == "image/png":
+                with urlopen(f"{self.base}{icon['src']}") as response:
+                    self.assertEqual(response.status, 200)
+        with urlopen(f"{self.base}/sw.js") as response:
+            self.assertEqual(response.status, 200)
+            self.assertIn("const CACHE = 'ts-shell-v1'", response.read().decode())
+
     def test_server_refuses_non_loopback_listener(self):
         with patch.dict(os.environ, {"HOST": "0.0.0.0"}):
             with self.assertRaisesRegex(SystemExit, "Only loopback binding"):

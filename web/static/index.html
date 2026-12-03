@@ -6,21 +6,27 @@
   <meta name="color-scheme" content="dark light">
   <title>Home · Turtle Shell</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-180.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#101916" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#eeefe8" media="(prefers-color-scheme: light)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Turtle">
+  <link rel="preload" href="/style.css" as="style">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/navigation.css">
   <link rel="stylesheet" href="/product.css">
-  <link rel="stylesheet" href="/vendor/xterm/xterm.css">
   <script src="/product.js" defer></script>
   <script src="/app.js" defer></script>
-  <script src="/vendor/xterm/xterm.js" defer></script>
-  <script src="/vendor/xterm/addon-fit.js" defer></script>
-  <script src="/terminal.js" defer></script>
   <script src="/navigation.js" defer></script>
+  <script src="/pwa.js" defer></script>
 </head>
 <body>
   <div class="layout">
     <aside class="sidebar" id="sidebar" aria-label="Main navigation">
-      <div class="brand"><img src="/branding.png" alt=""><span class="brand-fallback" aria-hidden="true">◉</span></div>
+      <div class="brand"><picture><source srcset="/branding.webp" type="image/webp"><img src="/branding.png" alt=""></picture><span class="brand-fallback" aria-hidden="true">◉</span></div>
       <nav aria-label="Workspace pages">
         <a class="nav-item active" href="#/home" data-route="home" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span>Home</a>
         <a class="nav-item" href="#/apps" data-route="apps"><span class="nav-icon" aria-hidden="true">▦</span>Apps</a>
@@ -37,7 +43,7 @@
     <main>
       <header class="topbar">
         <button class="icon-button menu-button" id="menu" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">☰</button>
-        <img class="mobile-brand" src="/branding.png" alt="">
+        <picture class="mobile-brand-wrap"><source srcset="/branding.webp" type="image/webp"><img class="mobile-brand" src="/branding.png" alt=""></picture>
         <div class="top-spacer"></div><button class="quiet-button" id="owner-account" type="button">Owner sign in</button>
         <label class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Search this page…" aria-label="Search current page"><kbd>⌘ K</kbd></label>
         <button class="theme-toggle" id="theme" aria-label="Switch to light theme"><span aria-hidden="true">☼</span><span class="toggle-track"><span></span></span><span aria-hidden="true">☾</span></button>
@@ -173,6 +179,7 @@
               <label><input type="checkbox" data-metric-setting="fans"> Fan speed</label>
               <label><input type="checkbox" data-metric-setting="network"> Network</label>
             </fieldset></section>
+            <section class="panel"><div class="panel-heading"><h2>Install</h2><span class="badge" id="pwa-state">Checking</span></div><p class="panel-note">Add Turtle Shell to this device's home screen so it opens full screen and reuses the interface it already downloaded. Owner data is fetched live either way.</p><button class="subtle-button" id="pwa-install" type="button" hidden>Add to home screen</button></section>
             <section class="panel"><div class="panel-heading"><h2>Platforms</h2><span class="badge">Linux .deb</span></div><p class="panel-note">macOS and Windows: Coming soon.</p></section>
             <section class="panel settings-integrations"><div class="panel-heading"><h2>Integrations</h2><span class="panel-caption">Live availability</span></div><div class="info-row"><span>Dashboard data</span><strong id="settings-data-state">Checking</strong></div><div class="info-row"><span>File manager</span><strong id="settings-files-state">Checking</strong></div><div class="info-row"><span>WireGuard</span><strong id="settings-vpn-state">Checking</strong></div><div class="info-row"><span>Tailscale</span><strong id="settings-tailnet-state">Checking</strong></div><div class="info-row"><span>Applications</span><strong id="settings-apps-state">Checking</strong></div></section>
             <section class="panel app-registry-panel settings-integrations"><div class="panel-heading"><h2>Application registry</h2><span class="panel-caption" id="app-registry-status">Loading…</span></div>

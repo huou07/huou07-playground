@@ -17,6 +17,7 @@ import re
 import subprocess
 import shutil
 import socket
+import gzip
 import socketserver
 import tempfile
 import threading
@@ -30,6 +31,51 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
+
+# Content types the static server answers with. Only the shell and the PWA
+# assets are listed; anything else keeps the old octet-stream default, which
+# also means a new file type has to be added here on purpose.
+STATIC_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".webmanifest": "application/manifest+json",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".txt": "text/plain; charset=utf-8",
+}
+# Types worth compressing on the fly. Images and fonts are already compressed;
+# re-encoding them would cost CPU on the host and bytes on the wire for nothing.
+COMPRESSIBLE_TYPES = (
+    "text/",
+    "application/javascript",
+    "application/json",
+    "application/manifest+json",
+    "image/svg+xml",
+)
+# Below this size the encoding headers and the gzip trailer cost more than the
+# saving; the Rust server uses the same 32-byte floor.
+COMPRESS_MIN_BYTES = 32
+
+
+def compress_static(data: bytes, content_type: str, accept_encoding: str) -> tuple[bytes, str]:
+    """Compress a static body for a client that accepts it.
+
+    The reference server offers gzip because the standard library carries it;
+    the Rust product adds Brotli ahead of it. A Content-Length always describes
+    the bytes that actually follow.
+    """
+    if len(data) < COMPRESS_MIN_BYTES or not any(content_type.startswith(t) for t in COMPRESSIBLE_TYPES):
+        return data, ""
+    accepted = {part.split(";")[0].strip().lower() for part in accept_encoding.split(",")}
+    if accepted & {"gzip", "x-gzip", "*"}:
+        return gzip.compress(data, 9), "gzip"
+    return data, ""
+
+
 try:
     from .private_services import load_services
 except ImportError:
@@ -1137,15 +1183,33 @@ class Handler(BaseHTTPRequestHandler):
         if STATIC.resolve() not in target.parents or not target.is_file():
             self.send_error(404)
             return
-        content_type = "text/html; charset=utf-8" if target.suffix == ".html" else "text/css; charset=utf-8" if target.suffix == ".css" else "application/javascript; charset=utf-8" if target.suffix == ".js" else "application/octet-stream"
+        content_type = STATIC_TYPES.get(target.suffix, "application/octet-stream")
         data = target.read_bytes()
+        # The shell is the same bytes for every visitor, so a validator lets a
+        # reload answer 304 and transfer no body. `no-cache` keeps the entry but
+        # still revalidates on every use, which is what makes a deploy show up
+        # on the first request instead of after a long max-age.
+        stat = target.stat()
+        etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
+        body, encoding = compress_static(data, content_type, self.headers.get("Accept-Encoding", ""))
         self.send_response(200)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-cache")
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
+            self.send_header("Vary", "Accept-Encoding")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         self.end_headers()
-        self.wfile.write(data)
+        self.wfile.write(body)
 
     def do_POST(self) -> None:
         if self.path != "/api/apps":

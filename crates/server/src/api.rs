@@ -636,6 +636,11 @@ pub fn app(static_root: PathBuf) -> Result<Router, String> {
             tower_http::services::ServeDir::new(static_root).append_index_html_on_directories(true),
         )
         .layer(middleware::from_fn_with_state(app, gate))
+        .layer(
+            tower_http::compression::CompressionLayer::new()
+                .quality(tower_http::compression::CompressionLevel::Precise(9))
+                .compress_when(compressible()),
+        )
         .layer(middleware::from_fn(security));
     Ok(router)
 }
@@ -660,10 +665,43 @@ async fn lan_set(body: Bytes) -> Response {
 async fn unknown_api() -> Response {
     fail(StatusCode::NOT_FOUND, "Unknown API endpoint")
 }
+/// Which responses the compression layer may re-encode.
+///
+/// The static shell is text (HTML, CSS, JS, SVG, the manifest) and compresses
+/// to a fraction of its size, which is the whole 4G budget on a phone. Two
+/// kinds of response must keep their exact bytes: a file download (the size,
+/// range and checksum of an owner file are the contract) and a WebSocket
+/// upgrade. Raster images are skipped by the default predicate already; SVG
+/// stays compressible because it is text and its exception is built in.
+fn compressible() -> impl tower_http::compression::predicate::Predicate {
+    use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
+    DefaultPredicate::new()
+        .and(NotForContentType::const_new("application/octet-stream"))
+        .and(NotForContentType::const_new("application/zip"))
+}
+
+/// Cache policy per response class.
+///
+/// The dashboard is a single-page shell whose files carry no content hash, so
+/// the browser must revalidate every static file: `no-cache` keeps the entry
+/// but asks the server, and `ServeDir`'s ETag turns that into a `304` with no
+/// body. That is what makes a reload cost header bytes instead of the whole
+/// bundle while still picking up a new deploy on the first request. Private
+/// API answers keep `no-store`, and so does anything that is not a static file.
+const STATIC_CACHE_POLICY: &str = "no-cache";
+
 async fn security(request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
     let mut r = next.run(request).await;
-    r.headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if path.starts_with("/api/") || r.headers().contains_key(header::CACHE_CONTROL) {
+        r.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    } else {
+        r.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static(STATIC_CACHE_POLICY),
+        );
+    }
     r.headers_mut().insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),

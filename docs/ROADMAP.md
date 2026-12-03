@@ -1207,6 +1207,72 @@ Verification: 58 Rust tests, 137 Python tests, `node tests/e2e/run.mjs` 33 passe
 `TS_E2E_BACKEND=rust node tests/e2e/run.mjs` 33 passed, `tools/check-framework.py`
 OK.
 
+## Installable app, 0 KB reloads and lower idle cost, 2026-12-03 — implemented, awaiting release
+
+Owner request: make the dashboard smooth on a phone, spend less of the device's
+CPU, RAM and battery, and above all stop spending 4G data on every reload — with
+one hard constraint, **no Redis**, because the backend already keeps its bounded
+caches in process and adding a dependency to save bytes would cost more than it
+saves.
+
+The measured starting point was that a reload re-downloaded the whole shell. The
+work splits into three parts, and the ownership of each is different:
+
+- **Installable app and offline shell** — `web/static/manifest.webmanifest`,
+  `web/static/sw.js` and `web/static/pwa.js`, all hand-written. This project has
+  no bundler (`package.json` has no `dependencies`, the shell is plain scripts,
+  and `docs/UX.md` keeps it that way), so `vite-plugin-pwa` and `next-pwa` do not
+  apply: both are plugins for build systems this tree does not have. The worker
+  precaches eleven entries (`/`, three stylesheets, `app.js`, `navigation.js`,
+  `product.js`, `pwa.js`, `branding.webp`, `favicon.svg`, the manifest), answers
+  every navigation from that cache, and serves any other same-origin GET
+  cache-first while filling on a miss. `/api/**` is never cached or intercepted:
+  a stale metric or file listing would be a lie, and every answer belongs to a
+  signed-in session. A deploy needs no manual step — the worker re-checks `/` in
+  the background at most every five minutes, compares bytes, refetches the shell
+  when the HTML changed, and asks open pages to reload once; `activate` deletes
+  every cache whose name is not the current `ts-shell-v1`, and registration asks
+  `updateViaCache: 'none'`. xterm.js (488 KB raw) is deliberately not precached:
+  the Terminal route loads it on demand, after which the cache-first path keeps it.
+- **Bandwidth** — `CompressionLayer` in `crates/server/src/api.rs` serves Brotli
+  or gzip at `CompressionLevel::Precise(9)`, with `application/octet-stream` and
+  `application/zip` excluded so an owner download is never re-encoded (its size,
+  range and checksum are the contract). Static files carry `Cache-Control:
+  no-cache` plus `ServeDir`'s strong ETag, so a reload is a conditional request
+  that answers `304` with no body. The reference `web/app.py` offers the same
+  no-cache + ETag + gzip contract from the standard library. Measured on the
+  repository shell: 194 224 B raw → 53 771 B Brotli, a 72.3% saving; the packaged
+  and minified shell 158 988 B → 46 479 B. `tools/minify-web-assets.mjs` minifies
+  only the packaged copy during `tools/build-deb.sh`; the repository keeps
+  readable sources, and a missing `terser` leaves the files untouched instead of
+  failing the build.
+- **Device cost** — `web/static/app.js` now stops every interval when the tab is
+  hidden and restarts on `visibilitychange`, and coalesces the route-change,
+  sign-in and shown-tab triggers into one microtask so three identical requests
+  become one. `loadPrivateServicePorts()` keeps an in-flight promise and a 30 s
+  freshness window for the same reason. Images use `<picture>` with a WebP source
+  and a PNG fallback (`branding.webp`, 4 496 B against a much larger PNG).
+
+**A regression this introduced, and its fix.** Wrapping the sidebar logo in
+`<picture>` put an element between the `<img>` and its text fallback, so the
+adjacent-sibling rule that hid the fallback stopped matching and a green dot
+appeared beside the logo. The owner caught it; `web/static/style.css` now matches
+`.brand picture+.brand-fallback`, and `tests/e2e/dashboard.spec.mjs` asserts the
+computed `display` of the fallback rather than only the image's `src`, which is
+the check that would have caught it the first time.
+
+Verification on this host: `make check` green — 139 Python tests, Rust format,
+Clippy with `-D warnings`, 59 Rust tests; browser lanes 33 passed (Python) and 38
+passed (Rust, which additionally runs `pwa.spec.mjs`); `PERFORMANCE_BUDGET=PASS`
+(peak RSS 17 457 152 B, health p95 1.37 ms, dashboard p95 2.24 ms). Live check on
+the deployed release: `/branding.webp` answers 200 `image/webp`, and the fallback
+glyph measures `display: none`, width 0.
+
+Known limit: a Service Worker only registers on a secure origin or localhost, so
+`http://10.8.0.1:8765` gets the dashboard without the offline shell. `pwa.js`
+skips registration there instead of failing visibly; the phone needs HTTPS for
+the full installable experience.
+
 ## Publication of 0.3.13, 2026-12-02
 
 `v0.3.13` publishes four follow-ups to 0.3.12, all reported by the owner on the

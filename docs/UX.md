@@ -151,6 +151,26 @@ Explain reserved space instead of four ambiguously labelled numbers. Network
 errors, permission denied, vanished objects, quota/full disk and unsupported
 operations have specific recoverable states. Empty directories offer New folder.
 
+## Installable app and offline shell
+
+The dashboard installs to a phone home screen and reopens without a network. The
+manifest ships a standalone display, the four icons and Home/Files/Terminal
+shortcuts; Settings offers an Install row only when the browser reports the app is
+installable, and it never floats a prompt over the metrics. The service worker
+precaches the shell, so a second visit transfers no interface bytes, while a
+deploy is picked up automatically: the worker compares the served HTML with its
+cached copy in the background and reloads the open page once when the build
+changed. Owner data is never cached — every `/api/` request still reaches the
+server, because a stale metric or file listing would be a lie.
+
+The Terminal payload is not part of the boot shell. xterm.js is 488 KB raw and
+only the Terminal route needs it, so `navigation.js` loads it on that route (and
+on a direct `#/ssh` bookmark); every other page's first visit never downloads it.
+
+Hidden tabs cost no device resources. Telemetry timers are cleared when the page
+is hidden and restarted when it returns, the terminal buffers output instead of
+parsing it in the background, and its blinking cursor animation pauses.
+
 ## Terminal
 
 The Terminal page opens a real login shell in this dashboard, in this browser

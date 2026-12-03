@@ -2,8 +2,11 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // The worker and the manifest are decided by the server that actually ships,
+  // so the PWA contract runs against the Rust backend only; the Python lane
+  // still checks that the same files exist and are typed correctly.
   testMatch: process.env.TS_E2E_BACKEND === 'rust'
-    ? ['ux.spec.mjs', 'product.spec.mjs', 'rust-static.spec.mjs']
+    ? ['ux.spec.mjs', 'product.spec.mjs', 'rust-static.spec.mjs', 'pwa.spec.mjs']
     : ['dashboard.spec.mjs', 'ux.spec.mjs', 'product.spec.mjs'],
   timeout: 45000,
   expect: { timeout: 8000 },
