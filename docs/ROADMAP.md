@@ -1268,6 +1268,29 @@ passed (Rust, which additionally runs `pwa.spec.mjs`); `PERFORMANCE_BUDGET=PASS`
 the deployed release: `/branding.webp` answers 200 `image/webp`, and the fallback
 glyph measures `display: none`, width 0.
 
+**A gate finding this surfaced, and its fix.** The first CI run of the pull
+request failed `package-lifecycle`, and the cause was not the feature work:
+`brotli` (which `compression-br` adds) depends on `alloc-stdlib 0.2.4`, a crate
+that declares `BSD-3-Clause` but publishes no license text in its tarball — no
+version has one, 0.2.4 and 0.3.0 both ship only `README.md`. `tools/release-audit.py`
+refuses to publish a crate whose upstream notice it cannot collect, and it is
+right to. Three ways out were considered and rejected: dropping Brotli for zstd
+(measured 2.4 KB larger on the shell, and Brotli beats it on the one file that
+matters most, `xterm.js` 109 223 B against zstd's larger output), deleting the
+check (it is what stops the next crate that forgets its license), and an
+unscoped allowlist (same problem, later). The tool now carries a
+`MIRRORED_LICENSE_TEXTS` map whose entries name one crate, the exact expression
+the mirror is valid for, and a vendored document under `tools/license-mirrors/`;
+a mismatch of either fails the gate again. The text for `alloc-stdlib` is the
+BSD-3-Clause file from `alloc-no-stdlib 2.0.4`, the same Dropbox repository and
+author, copied verbatim — `diff` against the local crate is empty. Audit after
+the change: `components: 167, vulnerabilities: 0, warnings: 0, status: pass`.
+
+A second, smaller finding: `pin-project-lite 0.2.17` was yanked on crates.io the
+same day, so the lockfile moved to `0.2.19`, the first release that is not
+yanked. Both changes are in the same pull request as the feature.
+
+
 Known limit: a Service Worker only registers on a secure origin or localhost, so
 `http://10.8.0.1:8765` gets the dashboard without the offline shell. `pwa.js`
 skips registration there instead of failing visibly; the phone needs HTTPS for

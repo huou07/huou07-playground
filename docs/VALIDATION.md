@@ -103,7 +103,7 @@ is tested as navigation, not advertised as an implemented permission dialog.
 | Launch | Actual DSH/Codex/OpenCode harness subprocesses on the owner-authorized Debian host: cleared environment, owner identity, redacted `--web` output; no mocked syscall results and no isolation claim |
 | NAS/Storage | File integrity, quota/full disk, path races, cut/copy/paste, partial failures and unauthorized filesystem/API retrieval |
 | UX | Existing plus new Playwright journeys, keyboard, 360px/desktop and dark/light screenshot review |
-| Dependencies | Locked versions, reviewed origin/license, redacted secret scan, cargo audit/deny with documented exceptions |
+| Dependencies | Locked versions, reviewed origin/license, redacted secret scan, cargo audit/deny with documented exceptions. A crate that declares a license but publishes no text is covered only by a `MIRRORED_LICENSE_TEXTS` entry in `tools/release-audit.py` that must match the declared expression and a verbatim upstream document under `tools/license-mirrors/`; the gate fails again if either changes |
 | .deb | Reproducible versioned build, lintian, install/upgrade/remove/purge and retained-data checks in disposable Debian VM |
 | Release | Passed required gates for exact commit, artifacts/checksums/SBOM, honest notes and known limitations |
 
