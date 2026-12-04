@@ -46,6 +46,33 @@ after deploy: `8765` serves `terminal.js` containing `docked` (7 matches),
 height at 390×844, and `/api/health` returns `{"ok":true}`. Not verified on the
 owner's physical phone — the stub is a browser-level reproduction, not a device.
 
+## Publication of 0.3.15, 2026-12-04
+
+`v0.3.15` publishes the terminal docking and the packaging gate that keeps the
+UI inside the `.deb`.
+
+The tag is on merge commit `0f2961d0` (PR #20, branch
+`release/terminal-docking-0.3.15`); all sixteen checks passed on the branch and
+Release run `47366930154` succeeded through `gates`, `package` and `publish`.
+`turtle-shell_0.3.15_amd64.deb` is 4 126 066 B, SHA-256
+`cd12ea53f6b430115ab4dae58053d6cca64f358c1606d4d1358ec08a0cd51d31`, and was
+published with its `.sha256`, SBOM, licence bundle, `report.json`, `SOURCE.txt`
+and `ts-install.sh`; the package is built twice under `SOURCE_DATE_EPOCH` and
+the hashes compared, Lintian passes with `--fail-on error`.
+
+The owner asked for the release with one addition: from now on the `.deb` must
+ship the interface too. Checked rather than assumed — the already-published
+`turtle-shell_0.3.14_amd64.deb` contained all 29 `web/static` entries
+(`index.html`, `terminal.js`, `product.css`, `sw.js` and the vendored xterm
+included), so the behaviour already held; what did not exist was any check of it.
+`tests/package-lifecycle.sh` now asserts eleven UI files inside the built
+archive (`dpkg-deb --fsys-tarfile | tar -tf`) and in the installed disposable
+root, plus `STATIC_DIR=/opt/turtle-shell/current/web/static` in the packaged
+`dashboard.env`. Negative-tested by rebuilding the 0.3.14 archive with
+`web/static/vendor` deleted: the gate rejects it. Downloaded 0.3.15 and verified
+the same way — 29 UI entries, `terminal.js` with the dock, `sw.js`
+`ts-shell-v2`, `STATIC_DIR` pointing at the bundled UI.
+
 ## Security audit and remediation, 2026-11-24 — implemented
 
 Owner-authorized scope (this is the active task): an evidence-based security audit
