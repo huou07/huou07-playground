@@ -79,10 +79,15 @@ pub fn run() {
                 Ok(listener) => {
                     for client in listener.incoming().flatten() {
                         crate::bounded_spawn(move || {
-                            if let Ok(target) = TcpStream::connect_timeout(
-                                &format!("127.0.0.1:{backend}").parse().unwrap(),
-                                Duration::from_secs(5),
-                            ) {
+                            // `backend` is a checked port from the deployment file,
+                            // so this parses; a malformed one closes the client
+                            // instead of panicking inside a relay thread.
+                            let Ok(address) = format!("127.0.0.1:{backend}").parse() else {
+                                return;
+                            };
+                            if let Ok(target) =
+                                TcpStream::connect_timeout(&address, Duration::from_secs(5))
+                            {
                                 let _ = target.set_write_timeout(Some(Duration::from_secs(180)));
                                 let _ = client.set_write_timeout(Some(Duration::from_secs(180)));
                                 let _ = target.set_read_timeout(Some(Duration::from_secs(180)));

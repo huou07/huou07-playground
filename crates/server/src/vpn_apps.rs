@@ -71,21 +71,32 @@ fn save(config: &[Config]) -> Result<(), String> {
         file.write_all(&bytes)?;
         file.sync_all()?;
         fs::rename(&temporary, &path)?;
-        std::fs::File::open(path.parent().unwrap())?.sync_all()
+        // `rename` just succeeded, so the file exists; a path with no parent
+        // would mean the config path is not absolute, which is a build defect.
+        let parent = path
+            .parent()
+            .ok_or_else(|| std::io::Error::other("VPN configuration has no folder"))?;
+        std::fs::File::open(parent)?.sync_all()
     })();
     if result.is_err() {
         let _ = fs::remove_file(temporary);
     }
     result.map_err(|_| "Cannot save VPN configuration".into())
 }
+/// True when `port` is one of the relays the deployment file already owns.
+///
+/// The file is compiled into the binary, so a parse failure is a build defect
+/// rather than a runtime condition: it yields "no built-in ports" instead of
+/// taking the dashboard down.
 fn builtin_port(port: u16) -> bool {
-    let value: Value =
-        serde_json::from_str(include_str!("../../../deploy/private-services.json")).unwrap();
+    let Ok(value) =
+        serde_json::from_str::<Value>(include_str!("../../../deploy/private-services.json"))
+    else {
+        return false;
+    };
     value["services"]
         .as_array()
-        .unwrap()
-        .iter()
-        .any(|s| s["wireguard_port"] == port)
+        .is_some_and(|services| services.iter().any(|s| s["wireguard_port"] == port))
 }
 fn validate(config: &Config) -> Result<(), String> {
     if config.name.trim().is_empty()
@@ -107,6 +118,8 @@ fn start(config: Config, address: SocketAddr, interface: Option<&str>) -> Result
         .map_err(|_| "VPN port unavailable. Check WireGuard and choose an unused port.")?;
     if let Some(interface) = interface {
         let interface = std::ffi::CString::new(interface).map_err(|_| "Invalid interface")?;
+        // SAFETY: the socket is live, the option reads a NUL-terminated interface
+        // name kept alive in `interface`, and the length matches the buffer.
         if unsafe {
             libc::setsockopt(
                 listener.as_raw_fd(),
@@ -142,6 +155,8 @@ fn start(config: Config, address: SocketAddr, interface: Option<&str>) -> Result
             },
         ];
         loop {
+            // SAFETY: the array holds exactly the two entries passed as the
+            // count, both initialised, and `poll` only writes `revents` into it.
             let ready = unsafe { libc::poll(descriptors.as_mut_ptr(), 2, -1) };
             if ready < 0 {
                 if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {

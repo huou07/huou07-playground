@@ -29,6 +29,29 @@ dpkg_fixture() {
 }
 dpkg_fixture --install "$fixture/dist/turtle-shell_0.0.1_amd64.deb"
 [ ! -e "$root/etc/systemd/system/dsh.service" ]
+# The dashboard UI is part of the package, not a checkout that happens to sit
+# next to it. `STATIC_DIR=/opt/turtle-shell/current/web/static` is what the
+# packaged `dashboard.env` hands the server, so a package without those files
+# installs a service that answers no page at all. Checked against the installed
+# root, and against the built archive before it is ever unpacked, because a
+# missing file is only cheap to find here.
+for asset in index.html app.js product.js product.css navigation.js navigation.css style.css terminal.js sw.js manifest.webmanifest vendor/xterm/xterm.js; do
+  [ -f "$root/opt/turtle-shell/releases/0.0.1/web/static/$asset" ] || {
+    echo "installed package is missing web/static/$asset" >&2
+    exit 1
+  }
+  dpkg-deb --fsys-tarfile "$fixture/dist/turtle-shell_0.0.1_amd64.deb" \
+    | tar -tf - | grep -Fqx "./opt/turtle-shell/releases/0.0.1/web/static/$asset" || {
+      echo "package archive is missing web/static/$asset" >&2
+      exit 1
+    }
+done
+# The service must be pointed at the UI the package installed, not at a path a
+# developer's checkout would provide.
+grep -Fqx 'STATIC_DIR=/opt/turtle-shell/current/web/static' "$root/etc/turtle-shell/dashboard.env" || {
+  echo 'packaged dashboard.env does not point STATIC_DIR at the bundled UI' >&2
+  exit 1
+}
 [ ! -e "$root/usr/local/sbin/ts-harness" ]
 [ "$(readlink "$root/opt/turtle-shell/current")" = '/opt/turtle-shell/releases/0.0.1' ]
 printf 'synthetic apps\n' > "$root/var/lib/turtle-shell/apps.json"
@@ -70,4 +93,4 @@ dpkg_fixture --install "$fixture/dist/turtle-shell_0.0.1_amd64.deb"
 dpkg_fixture --remove turtle-shell
 [ "$legacy_hash" = "$(sha256sum "$root/etc/systemd/system/dsh.service" "$root/etc/systemd/system/opencode-web.service")" ]
 [ "$state_hash" = "$(sha256sum "$root/var/lib/turtle-shell/apps.json" "$root/var/lib/ts-control/policy.db" "$root/var/lib/ts-private/nas/retained.txt")" ]
-echo 'PASS: repeat-build checksum, isolated dpkg install/upgrade/failed-upgrade automatic rollback/manual rollback/remove/purge retained synthetic state and original owner unit files; real server installation acceptance remains separate.'
+echo 'PASS: repeat-build checksum, bundled dashboard UI in the package and installed root, isolated dpkg install/upgrade/failed-upgrade automatic rollback/manual rollback/remove/purge retained synthetic state and original owner unit files; real server installation acceptance remains separate.'

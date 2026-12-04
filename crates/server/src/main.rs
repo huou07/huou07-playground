@@ -35,8 +35,12 @@ pub fn random_token() -> Result<String, String> {
 pub fn user_ids(name: &str) -> Result<(u32, u32), String> {
     let name = std::ffi::CString::new(name).map_err(|_| "Invalid account")?;
     let mut buf = vec![0u8; 16384];
+    // SAFETY: zeroed `passwd` is a valid buffer for `getpwnam_r` to fill; the
+    // call reports failure through `rc` and `result`, both checked below.
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
     let mut result = std::ptr::null_mut();
+    // SAFETY: `name` is NUL-terminated and `buf` is writable for `buf.len()`
+    // bytes; both outlive the call.
     let rc = unsafe {
         libc::getpwnam_r(
             name.as_ptr(),

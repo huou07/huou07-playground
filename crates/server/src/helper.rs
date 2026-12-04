@@ -27,6 +27,15 @@ pub(crate) fn dir() -> PathBuf {
 pub(crate) fn single_user() -> bool {
     crate::paths::single_user()
 }
+// libpam's own constants, so the callback never spells a wire value twice.
+const PAM_SUCCESS: libc::c_int = 0;
+const PAM_BUF_ERR: libc::c_int = 5;
+const PAM_CONV_ERR: libc::c_int = 19;
+const PAM_PROMPT_ECHO_OFF: libc::c_int = 1;
+const PAM_PROMPT_ECHO_ON: libc::c_int = 2;
+const PAM_ERROR_MSG: libc::c_int = 3;
+const PAM_TEXT_INFO: libc::c_int = 4;
+
 #[repr(C)]
 struct PamMessage {
     style: libc::c_int,
@@ -47,30 +56,52 @@ struct PamConv {
     ) -> libc::c_int,
     data: *mut libc::c_void,
 }
+/// PAM conversation callback: libpam hands it `n` messages and expects an
+/// array of `n` responses, the first `n` of which it later frees.
+///
+/// # Safety
+///
+/// Called by libpam, not by this crate. `msg` must point to `n` readable
+/// message pointers, `out` must point to a writable response pointer, and
+/// `data` must stay valid for the duration of the call. Every returned array
+/// element must be `calloc`-zeroed so libpam's `free` sees a valid pointer.
 unsafe extern "C" fn converse(
     n: libc::c_int,
     msg: *mut *const PamMessage,
     out: *mut *mut PamResponse,
     data: *mut libc::c_void,
 ) -> libc::c_int {
-    if !(1..=8).contains(&n) {
-        return 19;
+    // PAM_MAX_NUM_MSG: a conversation longer than this is a broken module, not
+    // a prompt to serve, and silently allocating for it hides the fault.
+    const PAM_MAX_NUM_MSG: libc::c_int = 8;
+    if !(1..=PAM_MAX_NUM_MSG).contains(&n) {
+        return PAM_CONV_ERR;
     }
-    let array = libc::calloc(n as usize, std::mem::size_of::<PamResponse>()) as *mut PamResponse;
+    // SAFETY: `calloc` is always sound to call; the result is checked for null
+    // before it is used, and every element starts zeroed as libpam expects.
+    let array =
+        unsafe { libc::calloc(n as usize, std::mem::size_of::<PamResponse>()) } as *mut PamResponse;
     if array.is_null() {
-        return 5;
+        return PAM_BUF_ERR;
     }
     for i in 0..n as isize {
-        let style = (**msg.offset(i)).style;
-        if style == 1 || style == 2 {
-            (*array.offset(i)).resp = libc::strdup(data as *const libc::c_char);
-        } else if style != 3 && style != 4 {
-            libc::free(array as *mut _);
-            return 19;
+        // SAFETY: the caller guarantees `msg` points to `n` message pointers.
+        let style = unsafe { (**msg.offset(i)).style };
+        if style == PAM_PROMPT_ECHO_OFF || style == PAM_PROMPT_ECHO_ON {
+            // SAFETY: `array` holds `n` elements, `i < n`, and `strdup` copies
+            // the NUL-terminated `data` the caller passed in.
+            unsafe {
+                (*array.offset(i)).resp = libc::strdup(data as *const libc::c_char);
+            }
+        } else if style != PAM_ERROR_MSG && style != PAM_TEXT_INFO {
+            // SAFETY: `array` came from `calloc` and is freed exactly once.
+            unsafe { libc::free(array as *mut _) };
+            return PAM_CONV_ERR;
         }
     }
-    *out = array;
-    0
+    // SAFETY: the caller guarantees `out` is writable.
+    unsafe { *out = array };
+    PAM_SUCCESS
 }
 fn authenticate(v: &Value) -> Result<Value> {
     let expected = std::env::var("TS_OWNER").unwrap_or_else(|_| "huou07".into());
@@ -82,6 +113,10 @@ fn authenticate(v: &Value) -> Result<Value> {
         .filter(|s| !s.is_empty() && s.len() <= 1024)
         .ok_or("Invalid owner credentials")?;
     #[cfg(target_os = "linux")]
+    // SAFETY: this block opens libpam, resolves four symbols from it, calls them
+    // through function pointers typed exactly as PAM declares them, and closes
+    // the handle on every path. `lib` is null-checked before use, each symbol is
+    // checked before it is transmuted, and the handle is never closed twice.
     unsafe {
         let lib = libc::dlopen(c"libpam.so.0".as_ptr(), libc::RTLD_NOW);
         if lib.is_null() {
@@ -147,11 +182,15 @@ pub(crate) fn actor(v: &Value) -> Result<std::process::Child> {
     let account = std::ffi::CString::new(user).map_err(err)?;
     let mut groups = vec![gid; 32];
     let mut count = groups.len() as libc::c_int;
+    // SAFETY: `account` is NUL-terminated, `groups` is writable for `count`
+    // entries, and the call reports a short buffer through `count`.
     if unsafe { libc::getgrouplist(account.as_ptr(), gid, groups.as_mut_ptr(), &mut count) } < 0 {
         if !(1..=256).contains(&count) {
             return Err("Owner group inventory exceeds the supported bound".into());
         }
         groups.resize(count as usize, gid);
+        // SAFETY: `groups` was resized to exactly the `count` entries the call
+        // said it needs.
         if unsafe { libc::getgrouplist(account.as_ptr(), gid, groups.as_mut_ptr(), &mut count) } < 0
         {
             return Err("Owner groups unavailable".into());
@@ -170,6 +209,9 @@ pub(crate) fn actor(v: &Value) -> Result<std::process::Child> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     if !single_user() {
+        // SAFETY: the closure runs in the forked child before `exec`. It only
+        // calls async-signal-safe functions, the group vector it reads outlives
+        // the fork, and failure is reported through `io::Error`.
         unsafe {
             c.pre_exec(move || {
                 if libc::setgroups(groups.len(), groups.as_ptr()) != 0
@@ -202,8 +244,11 @@ fn file_request(v: &Value, input: &mut BufReader<UnixStream>) -> Result<()> {
     Ok(())
 }
 fn peer(stream: &UnixStream) -> Result<u32> {
+    // SAFETY: `ucred` is plain data, so all-zeroes is a valid initial value.
     let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
     let mut len = std::mem::size_of_val(&cred) as libc::socklen_t;
+    // SAFETY: `cred` is writable, `len` starts at its size, and `stream` owns a
+    // live descriptor; a non-zero return is handled before `cred` is read.
     if unsafe {
         libc::getsockopt(
             stream.as_raw_fd(),
@@ -232,6 +277,7 @@ fn client(stream: UnixStream, lock: &Arc<Mutex<()>>) {
         Ok(u) => u,
         Err(_) => return,
     };
+    // SAFETY: `geteuid` takes no arguments and cannot fail.
     if uid != 0 && uid != unsafe { libc::geteuid() } {
         return;
     }
@@ -282,9 +328,14 @@ pub fn run() -> Result<()> {
     fs::create_dir_all(dir()).map_err(err)?;
     fs::set_permissions(dir(), fs::Permissions::from_mode(0o700)).map_err(err)?;
     let admin = crate::paths::admin_socket();
-    fs::create_dir_all(admin.parent().unwrap()).map_err(err)?;
+    // `admin_socket()` always returns a path with a parent, so this is a lookup,
+    // not a guess; failing here is a clear error instead of a panic at startup.
+    let admin_dir = admin
+        .parent()
+        .ok_or_else(|| "The control socket has no directory".to_string())?;
+    fs::create_dir_all(admin_dir).map_err(err)?;
     fs::set_permissions(
-        admin.parent().unwrap(),
+        admin_dir,
         fs::Permissions::from_mode(if single { 0o700 } else { 0o755 }),
     )
     .map_err(err)?;
@@ -293,6 +344,8 @@ pub fn run() -> Result<()> {
     if !single {
         let (_, gid) = crate::user_ids("turtle-shell")?;
         let name = std::ffi::CString::new(admin.as_os_str().as_encoded_bytes()).map_err(err)?;
+        // SAFETY: `name` is NUL-terminated and alive across the call, and the
+        // socket was just created by `listen`, so the path exists.
         unsafe {
             libc::chown(name.as_ptr(), 0, gid);
         }

@@ -19,6 +19,9 @@ fn c(s: &str) -> Result<CString> {
 }
 fn open_at(dir: &File, name: &str, flags: i32, mode: u32) -> Result<File> {
     let name = c(name)?;
+    // SAFETY: `name` is a live NUL-terminated string and `dir` owns a valid
+    // descriptor for the duration of the call. `openat` returns a new, owned
+    // descriptor or -1; a negative result is checked before it is wrapped.
     let fd = unsafe {
         libc::openat(
             dir.as_raw_fd(),
@@ -28,10 +31,11 @@ fn open_at(dir: &File, name: &str, flags: i32, mode: u32) -> Result<File> {
         )
     };
     if fd < 0 {
-        Err(io(std::io::Error::last_os_error()))
-    } else {
-        Ok(unsafe { File::from_raw_fd(fd) })
+        return Err(io(std::io::Error::last_os_error()));
     }
+    // SAFETY: `fd` is a fresh descriptor nothing else owns, so `File` is now its
+    // only owner and closes it exactly once.
+    Ok(unsafe { File::from_raw_fd(fd) })
 }
 fn parts(path: &str) -> Result<Vec<String>> {
     if path.len() > 4096 || path.chars().any(char::is_control) {
@@ -90,6 +94,8 @@ fn root(area: &str) -> Result<File> {
     // (search) permission, and `openat`/`fstatat`/`fstatvfs` all accept an O_PATH
     // descriptor. Reading the root's own entries is what needs `O_RDONLY`, and
     // that happens only when the owner asks to list it.
+    // SAFETY: `path` is a live NUL-terminated string; the returned descriptor is
+    // checked before it is wrapped, and `File` becomes its only owner.
     let fd = unsafe {
         libc::open(
             path.as_ptr(),
@@ -99,6 +105,7 @@ fn root(area: &str) -> Result<File> {
     if fd < 0 {
         return Err(io(std::io::Error::last_os_error()));
     }
+    // SAFETY: `fd` is fresh and nothing else owns it.
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 fn directory(area: &str, path: &str) -> Result<File> {
@@ -138,6 +145,8 @@ fn open_readable(area: &str) -> Result<File> {
         _ => return Err("Unknown file area".into()),
     };
     let base = c(&base)?;
+    // SAFETY: `base` is a live NUL-terminated string; the descriptor is checked
+    // before it is wrapped and `File` becomes its only owner.
     let fd = unsafe {
         libc::open(
             base.as_ptr(),
@@ -147,6 +156,7 @@ fn open_readable(area: &str) -> Result<File> {
     if fd < 0 {
         return Err(io(std::io::Error::last_os_error()));
     }
+    // SAFETY: `fd` is fresh and nothing else owns it.
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 /// Directories the Storage browser offers as starting points.
@@ -192,8 +202,11 @@ pub(crate) fn places(area: &str) -> Value {
 /// The account's home directory, so Storage can open somewhere readable.
 fn home_directory() -> Option<String> {
     let mut buf = vec![0u8; 16384];
+    // SAFETY: a zeroed `passwd` is a valid buffer for `getpwuid_r` to fill; the
+    // call reports failure through `rc` and `result`, both checked below.
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
     let mut result = std::ptr::null_mut();
+    // SAFETY: `buf` is writable for `buf.len()` bytes and outlives the call.
     let rc = unsafe {
         libc::getpwuid_r(
             libc::geteuid(),
@@ -206,6 +219,8 @@ fn home_directory() -> Option<String> {
     if rc != 0 || result.is_null() || entry.pw_dir.is_null() {
         return None;
     }
+    // SAFETY: on success `getpwuid_r` points `pw_dir` into `buf`, which is still
+    // alive and NUL-terminated.
     let dir = unsafe { std::ffi::CStr::from_ptr(entry.pw_dir) }
         .to_string_lossy()
         .into_owned();
@@ -230,7 +245,10 @@ fn parent(area: &str, path: &str) -> Result<(File, String)> {
     Ok((open_dir_durable(&dir)?, leaf))
 }
 fn stat_at(dir: &File, name: &str) -> Result<libc::stat> {
+    // SAFETY: `stat` is plain data, so all-zeroes is a valid initial value.
     let mut st = unsafe { std::mem::zeroed() };
+    // SAFETY: `st` is writable, the name is NUL-terminated, and `dir` owns a live
+    // descriptor. `fstatat` fills `st` on success.
     if unsafe {
         libc::fstatat(
             dir.as_raw_fd(),
@@ -245,21 +263,32 @@ fn stat_at(dir: &File, name: &str) -> Result<libc::stat> {
     Ok(st)
 }
 fn names(dir: &File) -> Result<Vec<String>> {
+    // SAFETY: `dir` owns a live descriptor, so `dup` has a valid argument and
+    // returns a new owned descriptor or -1.
     let fd = unsafe { libc::dup(dir.as_raw_fd()) };
     if fd < 0 {
         return Err(io(std::io::Error::last_os_error()));
     }
+    // SAFETY: `fd` is the duplicate made above and nothing else owns it;
+    // `fdopendir` takes ownership on success only, which is why the failure path
+    // closes it by hand.
     let stream = unsafe { libc::fdopendir(fd) };
     if stream.is_null() {
+        // SAFETY: `fdopendir` failed, so it did not take `fd`: closing it here is
+        // the only close, and no other owner exists.
         unsafe { libc::close(fd) };
         return Err(io(std::io::Error::last_os_error()));
     }
     let mut result = Vec::new();
     loop {
+        // SAFETY: `stream` is the live handle opened above and `readdir` returns
+        // a pointer owned by that handle or null at end of directory.
         let entry = unsafe { libc::readdir(stream) };
         if entry.is_null() {
             break;
         }
+        // SAFETY: a non-null `readdir` result points at a valid `dirent` whose
+        // `d_name` is NUL-terminated while the handle stays open.
         let name = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) }
             .to_string_lossy()
             .into_owned();
@@ -267,21 +296,30 @@ fn names(dir: &File) -> Result<Vec<String>> {
             // Hide an active transfer, but expose an abandoned upload for owner
             // recovery after a crash. Never silently delete retained data.
             let active = temporary_name(&name)
-                && open_at(dir, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0).is_ok_and(
-                    |f| unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0,
-                );
+                && open_at(dir, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0).is_ok_and(|f| {
+                    // SAFETY: the probe file owns a live descriptor for the
+                    // duration of the call; `flock` only reads the lock state.
+                    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }) != 0
+                });
             if !active {
                 result.push(name);
             }
         }
         if result.len() > 100_000 {
+            // SAFETY: `stream` is the live handle opened above and is not used
+            // again after this early return.
             unsafe { libc::closedir(stream) };
             return Err("Directory is too large; select a smaller scope".into());
         }
     }
+    // SAFETY: same handle, closed exactly once on the normal path.
     unsafe { libc::closedir(stream) };
     result.sort_by_key(|a| a.to_lowercase());
     Ok(result)
+}
+/// The merge key of a login entry: the lowercased name it was validated with.
+fn entry_name(entry: &Value) -> String {
+    entry["name"].as_str().unwrap_or_default().to_lowercase()
 }
 fn temporary_name(name: &str) -> bool {
     name.strip_prefix(".ts-upload-")
@@ -296,7 +334,10 @@ fn login_file(request: &Value) -> Result<Value> {
         Ok(meta) => Some(meta),
         Err(_) => {
             // Only a real ENOENT is absence; denied, malformed and symlink paths fail closed.
+            // SAFETY: `stat` is plain data, so all-zeroes is a valid initial value.
             let mut st: libc::stat = unsafe { std::mem::zeroed() };
+            // SAFETY: `st` is writable, the name is NUL-terminated, and `dir`
+            // owns a live descriptor; the result is checked before `st` is read.
             if unsafe {
                 libc::fstatat(
                     dir.as_raw_fd(),
@@ -364,11 +405,11 @@ fn login_file(request: &Value) -> Result<Value> {
         let mut previous = existing_entries
             .ok_or("This file contains manual changes. Review explicit replacement instead.")?;
         for entry in entries {
-            let key = entry["name"].as_str().unwrap().to_lowercase();
-            if let Some(position) = previous
-                .iter()
-                .position(|old| old["name"].as_str().unwrap().to_lowercase() == key)
-            {
+            // The document builder above already rejected an entry without a
+            // name, so this is a read of a validated field, not a guess: an
+            // absent one is skipped rather than panicking mid-merge.
+            let key = entry_name(&entry);
+            if let Some(position) = previous.iter().position(|old| entry_name(old) == key) {
                 previous[position] = entry;
             } else {
                 previous.push(entry);
@@ -399,8 +440,12 @@ fn login_file(request: &Value) -> Result<Value> {
                 libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
                 0o600,
             )?;
-            if unsafe { libc::fremovexattr(file.as_raw_fd(), c"system.posix_acl_access".as_ptr()) }
-                != 0
+            // SAFETY: `file` owns a live descriptor and the attribute name is a
+            // static NUL-terminated literal, so the call only reads them.
+            let cleared = unsafe {
+                libc::fremovexattr(file.as_raw_fd(), c"system.posix_acl_access".as_ptr())
+            } != 0;
+            if cleared
                 && !matches!(
                     std::io::Error::last_os_error().raw_os_error(),
                     Some(libc::ENODATA | libc::EOPNOTSUPP)
@@ -408,6 +453,7 @@ fn login_file(request: &Value) -> Result<Value> {
             {
                 return Err("Cannot clear inherited login-file ACL".into());
             }
+            // SAFETY: `file` owns a live descriptor for the duration of the call.
             if unsafe { libc::fchmod(file.as_raw_fd(), 0o600) } != 0 {
                 return Err("Cannot make login file private".into());
             }
@@ -428,7 +474,10 @@ fn login_file(request: &Value) -> Result<Value> {
     )
 }
 fn capacity(dir: &File) -> Result<Value> {
+    // SAFETY: `statvfs` is plain data, so all-zeroes is a valid initial value.
     let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `s` is writable and `dir` owns a live descriptor; `fstatvfs` fills
+    // the struct on success.
     if unsafe { libc::fstatvfs(dir.as_raw_fd(), &mut s) } != 0 {
         return Err(io(std::io::Error::last_os_error()));
     }
@@ -443,7 +492,9 @@ fn search(area: &str, path: &str, query: &str, recursive: bool) -> Result<Value>
         return Err("Enter a filename or part of a filename, up to 512 bytes".into());
     }
     let dir = directory(area, path)?;
+    // SAFETY: `statfs` is plain data, so all-zeroes is a valid initial value.
     let mut filesystem: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: `filesystem` is writable and `dir` owns a live descriptor.
     if unsafe { libc::fstatfs(dir.as_raw_fd(), &mut filesystem) } != 0
         || matches!(
             filesystem.f_type as u64,
@@ -466,19 +517,23 @@ fn search(area: &str, path: &str, query: &str, recursive: bool) -> Result<Value>
     struct Stream(*mut libc::DIR);
     impl Drop for Stream {
         fn drop(&mut self) {
-            unsafe {
-                libc::closedir(self.0);
-            }
+            // SAFETY: the field is only ever built from a non-null `fdopendir`
+            // result (see `Stream::open`), and `Drop` runs exactly once.
+            unsafe { libc::closedir(self.0) };
         }
     }
     while let Some((dir, base, depth)) = pending.pop() {
+        // SAFETY: `dir` owns a live descriptor, so `dup` returns a new owned one.
         let fd = unsafe { libc::dup(dir.as_raw_fd()) };
         if fd < 0 {
             skipped += 1;
             continue;
         }
+        // SAFETY: `fd` is the duplicate above and nothing else owns it;
+        // `fdopendir` takes ownership only on success.
         let raw = unsafe { libc::fdopendir(fd) };
         if raw.is_null() {
+            // SAFETY: `fdopendir` failed, so `fd` is still this frame's to close.
             unsafe {
                 libc::close(fd);
             }
@@ -491,10 +546,14 @@ fn search(area: &str, path: &str, query: &str, recursive: bool) -> Result<Value>
                 partial = true;
                 break;
             }
+            // SAFETY: `stream` is the live handle built above; `readdir` returns
+            // a borrowed pointer or null at end of directory.
             let entry = unsafe { libc::readdir(stream.0) };
             if entry.is_null() {
                 break;
             }
+            // SAFETY: a non-null result points at a valid `dirent` whose `d_name`
+            // is NUL-terminated while the handle stays open.
             let Ok(name) = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) }.to_str()
             else {
                 skipped += 1;
@@ -507,11 +566,12 @@ fn search(area: &str, path: &str, query: &str, recursive: bool) -> Result<Value>
             if name.starts_with(".ts-replace-") || name.starts_with(".ts-broker-") {
                 continue;
             }
-            if temporary_name(name)
-                && open_at(&dir, name, libc::O_RDONLY | libc::O_NONBLOCK, 0).is_ok_and(
-                    |f| unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0,
-                )
-            {
+            let active = temporary_name(name)
+                && open_at(&dir, name, libc::O_RDONLY | libc::O_NONBLOCK, 0).is_ok_and(|f| {
+                    // SAFETY: the probe owns a live descriptor for the call.
+                    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }) != 0
+                });
+            if active {
                 continue;
             }
             let Ok(st) = stat_at(&dir, name) else {
@@ -529,9 +589,13 @@ fn search(area: &str, path: &str, query: &str, recursive: bool) -> Result<Value>
                     continue;
                 }
                 if let Ok(child) = open_at(&dir, name, libc::O_RDONLY | libc::O_DIRECTORY, 0) {
+                    // SAFETY: `statfs` is plain data; all-zeroes is valid.
                     let mut filesystem: libc::statfs = unsafe { std::mem::zeroed() };
+                    // SAFETY: `filesystem` is writable and `child` owns a live
+                    // descriptor for the duration of the call.
+                    let same_fs = unsafe { libc::fstatfs(child.as_raw_fd(), &mut filesystem) } == 0;
                     if child.metadata().map(|m| m.dev() == device).unwrap_or(false)
-                        && unsafe { libc::fstatfs(child.as_raw_fd(), &mut filesystem) } == 0
+                        && same_fs
                         && !matches!(
                             filesystem.f_type as u64,
                             0x9fa0
@@ -585,6 +649,8 @@ fn mime(name: &str) -> &'static str {
     }
 }
 fn unlink(dir: &File, name: &str, directory: bool) -> Result<()> {
+    // SAFETY: the name is NUL-terminated and `dir` owns a live descriptor for
+    // the duration of the call.
     if unsafe {
         libc::unlinkat(
             dir.as_raw_fd(),
@@ -599,6 +665,7 @@ fn unlink(dir: &File, name: &str, directory: bool) -> Result<()> {
     }
 }
 fn mkdir(dir: &File, name: &str) -> Result<()> {
+    // SAFETY: the name is NUL-terminated and `dir` owns a live descriptor.
     if unsafe { libc::mkdirat(dir.as_raw_fd(), c(name)?.as_ptr(), 0o770) } != 0 {
         Err(io(std::io::Error::last_os_error()))
     } else {
@@ -606,6 +673,9 @@ fn mkdir(dir: &File, name: &str) -> Result<()> {
     }
 }
 fn rename(src: &File, name: &str, dst: &File, dest: &str) -> Result<()> {
+    // SAFETY: both names are NUL-terminated and both directories own live
+    // descriptors. `renameat2` with `RENAME_NOREPLACE` is variadic in libc but
+    // always reads this fixed set of five arguments.
     #[cfg(target_os = "linux")]
     let result = unsafe {
         libc::syscall(
@@ -751,10 +821,12 @@ fn replace_from_input(
     let original = open_at(dir, name, libc::O_WRONLY | libc::O_NONBLOCK, 0)?;
     expected(&original, request, false)?;
     let old = original.metadata().map_err(io)?;
+    // SAFETY: `geteuid` takes no arguments and cannot fail.
     if !old.is_file() || old.nlink() != 1 || old.uid() != unsafe { libc::geteuid() } {
         return Err("Replace requires one owner-owned non-aliased regular file".into());
     }
     let stage = format!(".ts-replace-{}", crate::random_token()?);
+    // SAFETY: the name is NUL-terminated and `dir` owns a live descriptor.
     if unsafe { libc::mkdirat(dir.as_raw_fd(), c(&stage)?.as_ptr(), 0o700) } != 0 {
         return Err(io(std::io::Error::last_os_error()));
     }
@@ -776,6 +848,8 @@ fn replace_from_input(
         }
         // Do not inherit a broader directory ACL. A normal broker write preserves
         // the original ACL/group; cleaned log exports deliberately become private.
+        // SAFETY: `file` owns a live descriptor and the attribute name is a
+        // static NUL-terminated literal, so the call only reads them.
         if unsafe { libc::fremovexattr(file.as_raw_fd(), c"system.posix_acl_access".as_ptr()) } != 0
             && !matches!(
                 std::io::Error::last_os_error().raw_os_error(),
@@ -785,12 +859,15 @@ fn replace_from_input(
             return Err("Could not clear inherited staging ACL".into());
         }
         if !private_result {
-            if file.metadata().map_err(io)?.gid() != old.gid()
-                && unsafe { libc::fchown(file.as_raw_fd(), u32::MAX, old.gid()) } != 0
-            {
+            // SAFETY: `file` owns a live descriptor for the call; `u32::MAX`
+            // keeps the owner unchanged and only the group is rewritten.
+            let regrouped = unsafe { libc::fchown(file.as_raw_fd(), u32::MAX, old.gid()) } == 0;
+            if file.metadata().map_err(io)?.gid() != old.gid() && !regrouped {
                 return Err("Cannot preserve the original file group".into());
             }
             let mut acl = vec![0u8; 65536];
+            // SAFETY: both descriptors are live, both names are static
+            // NUL-terminated literals, and `acl` is writable for `acl.len()`.
             let n = unsafe {
                 libc::fgetxattr(
                     original.as_raw_fd(),
@@ -800,6 +877,8 @@ fn replace_from_input(
                 )
             };
             if n > 0
+                // SAFETY: `n` bytes were just read into `acl`, so the pointer and
+                // its length describe initialised memory that is still alive.
                 && unsafe {
                     libc::fsetxattr(
                         file.as_raw_fd(),
@@ -816,6 +895,7 @@ fn replace_from_input(
                 return Err("Could not inspect the original ACL".into());
             }
         }
+        // SAFETY: `file` owns a live descriptor for the duration of the call.
         if unsafe {
             libc::fchmod(
                 file.as_raw_fd(),
@@ -833,6 +913,9 @@ fn replace_from_input(
         expected(&original, request, false)?;
         // Keep a stable name CString alive across the syscall.
         let target = c(name)?;
+        // SAFETY: both names are NUL-terminated and both directories own live
+        // descriptors across the call. `RENAME_EXCHANGE` reads this fixed set of
+        // five arguments, which is what the syscall expects for renameat2.
         let rc = unsafe {
             libc::syscall(
                 libc::SYS_renameat2,
@@ -849,6 +932,8 @@ fn replace_from_input(
         retain_recovery = true;
         let moved = stat_at(&private, "replacement")?;
         if moved.st_dev != old.dev() || moved.st_ino != old.ino() {
+            // SAFETY: same arguments as the exchange above; both directories and
+            // both names are still alive here.
             let _ = unsafe {
                 libc::syscall(
                     libc::SYS_renameat2,
@@ -882,10 +967,12 @@ fn broker_mutate(area: &str, path: &str, op: &str, request: &Value) -> Result<()
         let original = open_at(&dir, &name, libc::O_RDONLY | libc::O_NONBLOCK, 0)?;
         expected(&original, request, false)?;
         let quarantine = format!(".ts-delete-{}", crate::random_token()?);
+        // SAFETY: the name is NUL-terminated and `dir` owns a live descriptor.
         if unsafe { libc::mkdirat(dir.as_raw_fd(), c(&quarantine)?.as_ptr(), 0o700) } != 0 {
             return Err(io(std::io::Error::last_os_error()));
         }
         let private = open_at(&dir, &quarantine, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+        // SAFETY: `geteuid` takes no arguments and cannot fail.
         if private.metadata().map_err(io)?.uid() != unsafe { libc::geteuid() } {
             return Err("Private staging directory changed".into());
         }
@@ -925,10 +1012,12 @@ fn broker_mutate(area: &str, path: &str, op: &str, request: &Value) -> Result<()
         }
         if op == "fs_broker_create" {
             let stage = format!(".ts-create-{}", crate::random_token()?);
+            // SAFETY: the name is NUL-terminated and `dir` owns a live descriptor.
             if unsafe { libc::mkdirat(dir.as_raw_fd(), c(&stage)?.as_ptr(), 0o700) } != 0 {
                 return Err(io(std::io::Error::last_os_error()));
             }
             let private = open_at(&dir, &stage, libc::O_RDONLY | libc::O_DIRECTORY, 0)?;
+            // SAFETY: `geteuid` takes no arguments and cannot fail.
             if private.metadata().map_err(io)?.uid() != unsafe { libc::geteuid() } {
                 return Err("Private staging directory changed".into());
             }
@@ -1106,6 +1195,7 @@ pub fn actor() -> Result<()> {
                 libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL,
                 if area == "nas" { 0o640 } else { 0o660 },
             )?;
+            // SAFETY: `file` owns a live descriptor for the duration of the call.
             if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
                 return Err("Could not lock upload staging file".into());
             }

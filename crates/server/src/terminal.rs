@@ -134,15 +134,20 @@ struct Pty {
 
 /// Mark the terminal as UTF-8 so line editing deletes whole characters.
 fn set_utf8_input(slave: &OwnedFd) -> Result<(), String> {
+    // SAFETY: `MaybeUninit` needs no initial value; `tcgetattr` writes the whole
+    // struct on success, which is the only path that reaches `assume_init`.
     let mut settings = std::mem::MaybeUninit::<libc::termios>::uninit();
+    // SAFETY: `slave` owns a live descriptor and the pointer is writable.
     let read = unsafe { libc::tcgetattr(slave.as_raw_fd(), settings.as_mut_ptr()) };
     if read != 0 {
         return Err("Cannot read the terminal settings".into());
     }
+    // SAFETY: `tcgetattr` returned success above, so the value is initialised.
     let mut settings = unsafe { settings.assume_init() };
     let wanted = settings.c_iflag | libc::IUTF8;
     if wanted != settings.c_iflag {
         settings.c_iflag = wanted;
+        // SAFETY: `slave` owns a live descriptor and `settings` is initialised.
         let applied = unsafe { libc::tcsetattr(slave.as_raw_fd(), libc::TCSANOW, &settings) };
         if applied != 0 {
             return Err("Cannot configure the terminal".into());
@@ -163,6 +168,9 @@ impl Pty {
             ws_ypixel: 0,
         };
         let (mut master, mut slave): (libc::c_int, libc::c_int) = (-1, -1);
+        // SAFETY: both out-pointers are writable locals, the name is null (the
+        // pty is not put in the filesystem) and `window` is a valid `winsize`.
+        // `openpty` reports failure through its return value, checked below.
         let opened = unsafe {
             libc::openpty(
                 &mut master,
@@ -175,7 +183,10 @@ impl Pty {
         if opened != 0 || master < 0 || slave < 0 {
             return Err("Cannot allocate a terminal".into());
         }
+        // SAFETY: `openpty` succeeded, so both numbers are descriptors it just
+        // created and nothing else owns them; `OwnedFd` becomes the sole owner.
         let master = unsafe { OwnedFd::from_raw_fd(master) };
+        // SAFETY: the same guarantee for the controller side.
         let slave = unsafe { OwnedFd::from_raw_fd(slave) };
         // Without IUTF8 the kernel's line discipline erases one *byte* per
         // backspace, so editing a Vietnamese word leaves half of a multi-byte
@@ -197,11 +208,15 @@ impl Pty {
                 slave.try_clone().map_err(|_| "Cannot share the terminal")?,
             ))
             .stderr(Stdio::from(slave));
+        // SAFETY: the closure runs in the forked child before `exec`. It only
+        // calls async-signal-safe functions that take no owned value, and it
+        // reports failure by returning an `io::Error` rather than panicking.
         unsafe {
             command.pre_exec(|| {
                 if libc::setsid() == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
+                // Descriptor 0 is the pty slave, set up above as stdin.
                 if libc::ioctl(0, libc::TIOCSCTTY, 0) == -1 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -218,6 +233,9 @@ impl Pty {
     /// Reap the child without blocking; `None` while it is still running.
     fn status(&self) -> Option<i32> {
         let mut status = 0;
+        // SAFETY: `self.pid` is the child this `Pty` forked and has not been
+        // reaped yet (this is the only `waitpid` in the crate), and `status` is
+        // a writable `c_int`.
         let reaped = unsafe { libc::waitpid(self.pid, &mut status, libc::WNOHANG) };
         if reaped != self.pid {
             return None;
@@ -237,6 +255,9 @@ impl Drop for Pty {
         // `status()` already reaped an exited child, and a signal to an already
         // reaped pid cannot hit a stranger: waitpid runs only here.
         if self.status().is_none() {
+            // SAFETY: `status()` just reported the child is still running, so its
+            // pid has not been reaped and cannot have been recycled. Both signals
+            // are ignored by the kernel if the child exits between the calls.
             unsafe {
                 libc::kill(self.pid, libc::SIGHUP);
                 libc::kill(self.pid, libc::SIGKILL);
@@ -304,6 +325,8 @@ async fn serve(mut socket: WebSocket) {
         .spawn(move || {
             let mut buffer = [0u8; 8192];
             loop {
+                // SAFETY: `reader_fd` is a live pty descriptor owned by this
+                // thread's closure, and `buffer` is writable for its full length.
                 let read = unsafe {
                     libc::read(
                         reader_fd.as_raw_fd(),
@@ -337,6 +360,9 @@ async fn serve(mut socket: WebSocket) {
                     Out::Data(bytes) => {
                         let mut rest = &bytes[..];
                         while !rest.is_empty() {
+                            // SAFETY: `writer_fd` is a live pty descriptor owned
+                            // by this closure and `rest` points into `bytes`,
+                            // which outlives the call.
                             let written = unsafe {
                                 libc::write(
                                     writer_fd.as_raw_fd(),
@@ -431,6 +457,8 @@ fn set_window(master: &OwnedFd, rows: u16, cols: u16) {
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
+    // SAFETY: `master` owns a live pty descriptor, `TIOCSWINSZ` reads a
+    // `winsize` through the pointer, and `window` is initialised and local.
     unsafe {
         libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ, &window);
     }

@@ -149,13 +149,17 @@ async fn ticket(State(app): State<App>, headers: HeaderMap, Json(v): Json<Value>
     {
         return fail(StatusCode::INTERNAL_SERVER_ERROR, "Ticket storage failed");
     }
-    let mut url = reqwest::Url::parse(&format!("http://localhost/api/fs/{kind}")).unwrap();
+    // The host part is a placeholder: the client only reads the path and query.
+    let Ok(mut url) = reqwest::Url::parse(&format!("http://localhost/api/fs/{kind}")) else {
+        return fail(StatusCode::INTERNAL_SERVER_ERROR, "Ticket URL failed");
+    };
     url.query_pairs_mut()
         .append_pair("area", area)
         .append_pair("path", path)
         .append_pair("ticket", &token);
-    Json(json!({"url":format!("{}?{}",url.path(),url.query().unwrap()),"expires_in":900}))
-        .into_response()
+    let query = url.query().unwrap_or_default().to_owned();
+    let path = url.path().to_owned();
+    Json(json!({"url":format!("{path}?{query}"),"expires_in":900})).into_response()
 }
 async fn gate(State(app): State<App>, mut request: Request, next: Next) -> Response {
     let path = request.uri().path();
@@ -287,18 +291,21 @@ async fn login(State(app): State<App>, headers: HeaderMap, Json(value): Json<Val
             let mut response =
                 Json(json!({"authenticated":true,"username":user["username"],"csrf":csrf}))
                     .into_response();
-            response.headers_mut().insert(
-                header::SET_COOKIE,
-                HeaderValue::from_str(&format!(
-                    "ts_owner={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800{}",
-                    if std::env::var("TS_HTTPS").as_deref() == Ok("true") {
-                        "; Secure"
-                    } else {
-                        ""
-                    }
-                ))
-                .unwrap(),
-            );
+            // `token` is hex from this crate, so the cookie is always a valid
+            // header value; an impossible one refuses the sign-in rather than
+            // panicking inside the handler.
+            let cookie = HeaderValue::from_str(&format!(
+                "ts_owner={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800{}",
+                if std::env::var("TS_HTTPS").as_deref() == Ok("true") {
+                    "; Secure"
+                } else {
+                    ""
+                }
+            ));
+            let Ok(cookie) = cookie else {
+                return fail(StatusCode::INTERNAL_SERVER_ERROR, "Could not save session");
+            };
+            response.headers_mut().insert(header::SET_COOKIE, cookie);
             response
         }
         Err(_) => fail(StatusCode::UNAUTHORIZED, "Invalid owner credentials"),
@@ -508,8 +515,16 @@ async fn download(
                     ),
                 );
             }
-            r.body(Body::from_stream(ReaderStream::new(reader)))
-                .unwrap()
+            // `Body::from_stream` fails only for a response whose parts are
+            // already unusable, which a freshly built `Response` is not; the
+            // failure is reported instead of panicking in the handler.
+            match r.body(Body::from_stream(ReaderStream::new(reader))) {
+                Ok(response) => response,
+                Err(_) => fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Could not stream the file",
+                ),
+            }
         }
         Err(e) => fail(StatusCode::BAD_REQUEST, &e),
     }

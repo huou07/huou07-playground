@@ -1,0 +1,6 @@
+# BeautifulRust clippy configuration (https://github.com/morganlinton/BeautifulRust).
+# Tests panic on purpose: an assertion is the expected failure, so `unwrap()`,
+# `expect()` and printing are allowed there. Production code is not.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-print-in-tests = true

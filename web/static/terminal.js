@@ -193,13 +193,108 @@
     });
     term.onData(data => queue(data));
     term.onBinary(data => queue(data));
-    // Focus mode: the browser scrolls the terminal into view when the on-screen
-    // keyboard opens, which is the behaviour a phone user expects.
+    // Focus mode: the on-screen keyboard takes the bottom of the screen, and the
+    // key row lives there. Re-measure and re-place the shell as soon as the
+    // keyboard starts to open, not on a fixed delay after focus.
     term.textarea?.addEventListener('focus', () => {
-      setTimeout(() => surface.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 120);
+      syncViewport();
+      setTimeout(syncViewport, 120);
+      setTimeout(syncViewport, 320);
+    });
+    term.textarea?.addEventListener('blur', () => {
+      // The keyboard is on its way out: undock on the same frame the focus is
+      // lost, and re-measure once it has finished closing.
+      syncViewport();
+      setTimeout(syncViewport, 120);
+      setTimeout(syncViewport, 320);
     });
     return term;
   }
+
+  // ── On-screen keyboard ───────────────────────────────────────────────────
+  // A phone keyboard takes the bottom of the screen, and it does not take it the
+  // same way in every browser: Safari leaves the layout viewport alone, Chrome
+  // shrinks it when the viewport meta says `interactive-widget=resizes-content`.
+  // Either way the *visual* viewport is the area nobody covers, so that is what
+  // the shell is placed against. While the keyboard is open the whole shell is
+  // docked to it — the same thing this DSH page does with its composer: the
+  // bottom of the interface rises to the top of the keyboard, and the key row
+  // and the terminal above it come with it instead of being left behind.
+  const phone = window.matchMedia('(max-width: 700px)');
+  const viewport = window.visualViewport;
+  // Taller than a browser toolbar, shorter than any on-screen keyboard.
+  const KEYBOARD_MIN = 120;
+  const SHELL_MIN = 200;
+  // Height of the visual viewport with the keyboard closed. Chrome with
+  // `resizes-content` shrinks `innerHeight` along with the keyboard, so the
+  // resting height has to be remembered rather than derived from `innerHeight`.
+  let restingHeight = 0;
+  // Space above the shell the last time it was in flow; see dockShell.
+  let flowShellHeight = 0;
+
+  function visibleHeight() {
+    const height = viewport ? viewport.height : window.innerHeight;
+    return height > 0 ? Math.round(height) : 0;
+  }
+
+  const visibleTop = () => Math.round(viewport?.offsetTop ?? 0);
+  const visibleLeft = () => Math.round(viewport?.offsetLeft ?? 0);
+  const visibleWidth = () => Math.round(viewport?.width || window.innerWidth);
+
+  const typing = () => document.activeElement === state.term?.textarea;
+
+  // Distance between the top of the visible area and the shell's top edge, used
+  // only while the shell is still in the page's flow. `offsetTop` matters on
+  // iOS, where the visual viewport can start below the layout viewport while the
+  // page is scrolled.
+  function spaceAboveShell() {
+    const top = host.getBoundingClientRect().top - visibleTop();
+    return Math.max(0, Math.round(top));
+  }
+
+  // The keyboard is open when the visible area lost more height than any browser
+  // toolbar could account for while the terminal has focus.
+  function keyboardShown() {
+    const height = visibleHeight();
+    if (!height || !phone.matches || !typing()) return false;
+    return restingHeight - height > KEYBOARD_MIN
+      || window.innerHeight - height > KEYBOARD_MIN;
+  }
+
+  function dockShell(top, height) {
+    const root = document.documentElement.style;
+    root.setProperty('--ts-dock-top', `${top}px`);
+    root.setProperty('--ts-dock-left', `${visibleLeft()}px`);
+    root.setProperty('--ts-dock-width', `${visibleWidth()}px`);
+    root.setProperty('--ts-dock-h', `${height}px`);
+    // In flow, the phone shell still sizes itself to the space above the
+    // keyboard, so the frame before the dock class lands does not flash. While
+    // docked the shell is fixed and its rect is no longer the flow position, so
+    // the last flow measurement is kept rather than re-derived.
+    const above = host.classList.contains('docked') ? null : spaceAboveShell();
+    if (above !== null) flowShellHeight = above;
+    root.setProperty('--ts-shell-h', `${Math.max(SHELL_MIN, height - flowShellHeight - 8)}px`);
+  }
+
+  function syncViewport() {
+    const height = visibleHeight();
+    if (!height) return;
+    if (!typing()) restingHeight = height;
+    const docked = keyboardShown();
+    const root = document.documentElement;
+    dockShell(visibleTop(), height);
+    host.classList.toggle('keyboard-open', docked);
+    host.classList.toggle('docked', docked);
+    // The page under a fixed dock must not scroll, or the dock would drift away
+    // from the keyboard edge it is pinned to. The offset is kept, not reset, so
+    // undocking puts the page back exactly where it was.
+    root.classList.toggle('docked-active', docked);
+    fitNow();
+  }
+  viewport?.addEventListener('resize', syncViewport);
+  viewport?.addEventListener('scroll', syncViewport);
+  window.addEventListener('orientationchange', syncViewport);
+  phone.addEventListener?.('change', syncViewport);
 
   function fitNow() {
     if (!state.fit) return;
@@ -389,6 +484,10 @@
   });
 
   for (const button of document.querySelectorAll('[data-key]')) {
+    // Keep the keyboard up. A button takes focus on press, which blurs the
+    // terminal's textarea and closes the on-screen keyboard: the key would be
+    // pressed and the keyboard the owner pressed it from would disappear.
+    button.addEventListener('pointerdown', event => event.preventDefault());
     button.addEventListener('click', () => {
       const key = button.dataset.key;
       if (key === 'Control') {
@@ -966,6 +1065,7 @@
   // earlier ts-route event to wait for, so start here the same way the route
   // listener would.
   window.__tsTerminalReady = true;
+  syncViewport();
   if (location.hash.slice(2) === 'ssh') {
     requestAnimationFrame(fitNow);
     connectWhenOwner();

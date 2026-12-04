@@ -12,6 +12,11 @@ dashboard rather than linking to Cockpit. Permissions reports the host firewall.
 Cockpit is no longer referenced anywhere: the owner uninstalled it, so the
 Services page inspects units here and points at Applications for start/stop.
 Do not scatter security controls across pages.
+The green palette is the owner's stated preference (2026-12-04), not a
+deduction from a design library. Design-tool recommendations (for example
+`design_recommend` returning a blue or neutral system) are candidates that lose
+against this contract; keep the existing dark green surfaces and green accent
+unless the owner asks for a change.
 Do not introduce a frontend framework or replace branding for this work.
 Source inspection is not visual acceptance; capture desktop and 360px CI screenshots.
 
@@ -192,6 +197,29 @@ keyboard with long-press repeat, Copy/Paste read the clipboard through explicit
 buttons, Expand makes the terminal full-screen, and the session reconnects after
 an unexpected close. Pinch or window resize re-fits the PTY. The header collapses
 while typing on a narrow screen. Signing out closes the shell.
+
+The shell is docked to `visualViewport`, not sized inside the page: a phone
+keyboard covers the bottom of the screen, so anything pinned to the bottom of the
+page is exactly what the keyboard hides. That happens differently per browser —
+Safari leaves the layout viewport alone while Chrome shrinks it under
+`interactive-widget=resizes-content` — so `terminal.js` treats the visible area
+as the only truth: while the terminal's textarea has focus and the visible height
+has dropped below the remembered resting height, the shell becomes
+`position:fixed` between the visual viewport's top edge and the keyboard, with
+`--ts-dock-top`/`--ts-dock-h` written from it, and the page underneath stops
+scrolling so the dock cannot drift. That is the behaviour of this DSH page's own
+composer on the same phone: the bottom of the interface rises with the keyboard.
+The key row is the shell's last child, so it lands on the keyboard's top edge
+with the terminal above it; `--ts-shell-h` still bounds the shell in flow, so the
+keys win over the terminal on a very short screen instead of being pushed off
+it. Undocking restores the page, which is why the dock is a class rather than a
+rewritten layout. Keys shrink to 34 px on a phone (still above the 24 px WCAG
+2.5.8 floor) because fourteen of them on one line would otherwise cost more
+height than the output they serve, and a key press keeps the keyboard open by
+refusing focus. The evidence is the browser contract at
+`tests/e2e/ux.spec.mjs:587`, which reports a 480 px visual viewport (and a
+matching `innerHeight`, the Chrome case) and asserts the shell is fixed, spans
+the visible area, keeps at least nine terminal rows, and undocks again.
 
 The cursor is a solid block that blinks once a second. Text is selectable with a
 pointer drag on a desktop and with a long press on a touch screen: the press

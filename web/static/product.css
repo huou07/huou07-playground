@@ -46,7 +46,25 @@
 
 /* ---- Terminal ---- */
 .terminal-shell{position:relative;display:flex;flex-direction:column;gap:0;border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden;margin-bottom:12px}
-.terminal-shell.expanded{position:fixed;inset:0;z-index:40;border-radius:0;margin:0;gap:0}
+/* Expanded is the whole screen, but "the whole screen" is the visual viewport:
+   on a phone that shrinks when the keyboard opens, and the key row has to stay
+   above the keyboard there too. */
+.terminal-shell.expanded{position:fixed;inset:var(--ts-dock-top, 0) auto auto var(--ts-dock-left, 0);width:var(--ts-dock-width, 100%);height:var(--ts-dock-h, 100dvh);z-index:40;border-radius:0;margin:0;gap:0}
+/* Docked: the on-screen keyboard owns the bottom of the screen, so the shell
+   moves out of its way instead of growing under it. It sits exactly on the
+   visible area — top edge at the visual viewport's top, bottom edge at the
+   keyboard — and the key row, being the last child, ends where the keyboard
+   begins. This is the same thing the DSH composer does on this phone. */
+.terminal-shell.docked:not(.expanded){position:fixed;inset:var(--ts-dock-top, 0) auto auto var(--ts-dock-left, 0);width:var(--ts-dock-width, 100%);height:min(var(--ts-dock-h, 100dvh), 560px);z-index:30;border-radius:8px;margin:0}
+.terminal-shell.docked .terminal-surface{flex:1 1 auto;height:auto;min-height:0}
+/* A docked shell is fixed over the page it belongs to, so the page underneath
+   must not scroll: that is what would otherwise move the dock relative to the
+   keyboard. Nothing scrolls the page while docked, so releasing the dock leaves
+   the owner on the offset they were reading. */
+html.docked-active,html.docked-active body{overflow:hidden}
+
+/* Scroll bars in a docked shell would be rows the terminal cannot use. */
+.terminal-shell.docked .xterm-viewport{scrollbar-width:none}
 .terminal-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-bottom:1px solid var(--border);flex-wrap:wrap}
 .terminal-status{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);min-width:0}
 .terminal-status #terminal-state{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -60,15 +78,47 @@
 .selection-bar button{border:0;background:transparent;color:var(--text);font:12px/1 inherit;padding:8px 11px;border-radius:6px;cursor:pointer;min-height:36px}
 .selection-bar button:hover{background:var(--surface);color:var(--accent)}
 .selection-bar button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.terminal-shell.expanded .terminal-surface{height:calc(100dvh - 116px);min-height:0}
+.terminal-shell.expanded .terminal-surface{flex:1 1 auto;height:auto;min-height:0}
 .terminal-surface .xterm{height:100%}
 .terminal-surface .xterm-viewport{background:transparent!important;scrollbar-color:var(--track) transparent}
 .terminal-keys{display:flex;gap:5px;overflow-x:auto;padding:7px 8px;border-top:1px solid var(--border);background:var(--raised);scrollbar-width:thin}
-.terminal-keys button{flex:none;min-width:40px;min-height:36px;padding:6px 10px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);font:12px ui-monospace,monospace;cursor:pointer}
+/* The key row is 14 buttons on one line: at the 44 px phone target it costs
+   52 px of a phone screen on every row it wraps to, and the terminal that the
+   row exists to serve is what gets squeezed. Keep the full-size target on a
+   pointer device, and on touch give each key the compact 34 px height that
+   still clears WCAG 2.5.8 (24 px) with room to spare. */
+.terminal-keys button{flex:none;min-width:40px;min-height:34px;padding:4px 9px;border:1px solid var(--border);border-radius:7px;background:var(--surface);color:var(--text);font:12px/1.2 ui-monospace,monospace;cursor:pointer}
 .terminal-keys button:hover{border-color:var(--accent);color:var(--accent)}
 .terminal-keys button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#182117;font-weight:600}
+/* A tap on a key must not also focus it: on a phone that closes the keyboard
+   that the key was pressed to complete. */
+.terminal-keys button:focus{outline:none}
+.terminal-keys button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 #terminal-idle .app-open{margin-top:6px}
-@media(max-width:700px){.terminal-surface{height:min(56vh,440px);padding:5px}.terminal-bar{padding:6px 8px;gap:6px}.terminal-actions .quiet-button{font-size:10px;padding:4px 6px}.terminal-keys button{min-width:38px;min-height:38px;padding:5px 8px}}
+@media(max-width:700px){
+  /* The shell ends above the on-screen keyboard instead of behind it:
+     `--ts-shell-h` is written by terminal.js from the visual viewport. The
+     fallback keeps a browser without visualViewport usable. `100dvh` is the
+     layout viewport, which Chrome shrinks when the keyboard opens and Safari
+     does not, so it is only the floor; the dock class is what guarantees the
+     key row is visible. */
+  .terminal-shell{height:var(--ts-shell-h, calc(100dvh - 128px));min-height:200px;margin-bottom:8px}
+  .terminal-surface{flex:1 1 auto;height:auto;min-height:0;padding:5px}
+  .terminal-bar{padding:5px 8px;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .terminal-bar::-webkit-scrollbar{display:none}
+  .terminal-status{flex:1 1 auto}
+  .terminal-actions{flex:none}
+  .terminal-actions .quiet-button{font-size:10px;padding:4px 7px;min-height:30px}
+  .terminal-keys{padding:5px 8px;gap:4px;flex:none}
+  .terminal-keys button{min-width:34px;min-height:34px;padding:3px 7px}
+}
+/* While the keyboard is open the status line is not what the owner is reading,
+   and every row it takes is a row of output the keyboard already clipped. The
+   key row stays: it is the reason the keyboard can be dismissed. */
+@media(max-width:700px){
+  .terminal-shell.keyboard-open .terminal-status{display:none}
+  .terminal-shell.keyboard-open .terminal-actions .quiet-button{min-height:28px;padding:3px 6px}
+}
 /* Focus mode: while typing on a phone the surrounding chrome gets out of the way. */
 @media(max-width:700px){.terminal-shell:focus-within .terminal-status{display:none}}
 
