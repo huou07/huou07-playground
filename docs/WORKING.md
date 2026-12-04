@@ -19,6 +19,12 @@ Turtle Shell is the independent turtle-shell repository registered in the Hub.
 Optimize completed owner journeys, latency, resource use and trustworthy isolation;
 commit counts, code volume and checklist completion are not product outcomes.
 
+Standing owner authorization, 2026-12-04: commit repository changes that belong
+to the task without asking first, with an honest message naming what changed and
+what was verified. This covers local commits only; push, release and publication
+still need their own scope from the owner. A commit is not evidence that a gate
+passed — say which checks actually ran.
+
 The preceding paragraphs record earlier preparation-only and hosted-only scopes.
 They do not apply to this owner-authorized live Debian task. There is no worker
 setup or permission UI left to keep in the GUI: the worker/ACL/broker arrangement

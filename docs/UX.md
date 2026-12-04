@@ -12,6 +12,11 @@ dashboard rather than linking to Cockpit. Permissions reports the host firewall.
 Cockpit is no longer referenced anywhere: the owner uninstalled it, so the
 Services page inspects units here and points at Applications for start/stop.
 Do not scatter security controls across pages.
+The green palette is the owner's stated preference (2026-12-04), not a
+deduction from a design library. Design-tool recommendations (for example
+`design_recommend` returning a blue or neutral system) are candidates that lose
+against this contract; keep the existing dark green surfaces and green accent
+unless the owner asks for a change.
 Do not introduce a frontend framework or replace branding for this work.
 Source inspection is not visual acceptance; capture desktop and 360px CI screenshots.
 

@@ -54,6 +54,12 @@ or cross-platform support.
    does not enforce it.
 5. No tracing/log crate; only `eprintln`, so a deployed failure is hard to
    diagnose from evidence.
+6. The `clippy::pedantic` group is not enabled. It was measured on 2026-12-04
+   (rustc/clippy 1.90.0, `cargo clippy --workspace --all-targets --locked`):
+   603 warnings across 34 lints, of which 240 `unwrap_used`, 172
+   `undocumented_unsafe_blocks` and 134 `as_conversions`; CI runs `-D warnings`,
+   so enabling the group without first reducing those counts would turn every
+   build red. Only the `clippy::all` group is gated today.
 
 ## Performance budget
 

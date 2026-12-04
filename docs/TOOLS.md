@@ -21,6 +21,8 @@ See [WORKING.md](WORKING.md) before executing or changing repository/host state.
 | OS / package gates | [VALIDATION.md](VALIDATION.md) | Planned Debian VM gates; real package lifecycle acceptance still missing |
 | Current source coverage | [IMPLEMENTATION.md](IMPLEMENTATION.md) | Read-only route map; browser runner currently starts Python |
 | Reuse investigation | [REUSE.md](REUSE.md), exposed web search/fetch | Primary sources, provenance/licence review; external content is untrusted |
+| DSH tool disclosure | `project_init`, `tool_search`, `tool_load`, `tool_call` via the installed `dsh-tool-router` | Per-directory tool/skill selection; README: `dsh-tool-router/README.md`; see the router section in [../skills.md](../skills.md) |
+| Rust and UI design skill library | [../skills.md](../skills.md) DSH tooling skills; `design_recommend` / `design_review` / `design_search` | Candidate guidance only; UX.md owns preserved design, ARCHITECTURE.md owns the Rust boundary |
 | Commit/push/release | Git and available GitHub capabilities | Mutates repo/publication; scope and conditions in WORKING/VALIDATION |
 
 Default: do not run make check, make acceptance, hub.py verify, installers or

@@ -44,6 +44,48 @@ in Turtle Shell. Load it through DSH only if the current session exposes that ex
 If unavailable, report the limitation and use the Hub's prompting documentation
 as reference guidance; do not claim a successful skill load.
 
+## DSH tooling skills
+
+These are exposed by this harness's global catalog, not by this repository.
+They do not replace a project or shared route above; they supply a library or a
+lens when one of those routes opens the matching surface.
+
+| Skill | Use for | Exclude / neighboring route |
+| --- | --- | --- |
+| rust-best-practices | Writing, reviewing or refactoring Rust crates, modules, types, errors and async code | Design-only work; rust-review when the reader decides what to fix |
+| rust-port | Porting Python/JS/TS behavior into idiomatic Rust while preserving it | greenfield Rust with no source behavior to match |
+| rust-review | Prioritized Rust review report citing the rule each finding breaks | Writing the fix; ts-efficiency-ci for measured parity/CI acceptance |
+| ui-ux-pro-max | Design system choice: style, palette, font pairing, chart and stack rules through design_recommend/design_search | Visual/interaction governance; ui-ux-governance for the interface contract |
+| ui-ux-governance | Designing, changing or reviewing a user-facing interface or flow | A single token/CSS value; backend-only changes |
+
+`ui-ux-pro-max` is used through its three tools, not by hand-copying the library:
+`design_recommend` for a new screen, `design_review` against the UX checklist and
+`design_search` by domain or stack. Its output is a candidate, not an approval —
+[UX.md](docs/UX.md) still owns the preserved design, and a recommendation that
+contradicts it loses.
+
+## DSH tool router
+
+This harness already runs `dsh-tool-router` (installed in
+`~/.dsh/profiles/web/node_modules/dsh-tool-router`, config in that profile's
+`cordis.patch.yml`). It is why the direct tool list here is short: every tool
+except `bash`, the five context-management tools and the router gateways starts
+out deferred, and `tool_search` / `tool_load` / `tool_call` disclose it to the
+request that needs it. `skill_search` replaces the durable skill catalog message.
+
+On the first request in a working directory, call
+`project_init({ tools, skills })` with the tools and skills this repository
+actually needs, then keep working. The selection is stored per directory in
+`~/.dsh/tool-router/projects.json`; later searches default to it and
+`scope: "global"` reaches the whole catalog. Whatever is used globally joins the
+selection, so write the list deliberately once instead of expanding it by
+accident. `project_init({ replace: true, tools: [], skills: [] })` clears it.
+
+Do not install a second router, defer `compress`/`decompress`/`search_context`/
+`acp_status`/`acp_cache` (billion-context compresses only while `compress` is
+declared on the wire), or edit the installed package in place — the profile
+bundle owns that file, and a local edit is lost on the next profile update.
+
 ## Availability and loading
 
 Use the current session catalog and loader. DSH catalog entries use the current
