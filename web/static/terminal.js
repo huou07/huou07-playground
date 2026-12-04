@@ -202,62 +202,93 @@
       setTimeout(syncViewport, 320);
     });
     term.textarea?.addEventListener('blur', () => {
+      // The keyboard is on its way out: undock on the same frame the focus is
+      // lost, and re-measure once it has finished closing.
       syncViewport();
       setTimeout(syncViewport, 120);
+      setTimeout(syncViewport, 320);
     });
     return term;
   }
 
   // ── On-screen keyboard ───────────────────────────────────────────────────
-  // A phone keyboard covers the bottom of the screen without shrinking the
-  // layout viewport (Safari never shrinks it; Chrome only when the viewport meta
-  // says `interactive-widget=resizes-content`). The key row sits at the bottom
-  // of the shell, so it disappeared behind the keyboard exactly when the owner
-  // needed it. `visualViewport` reports what is really visible, so the shell is
-  // sized from it: the height is the visible area minus whatever still sits
-  // above the shell, measured after the page has been scrolled as far as it can
-  // go. The key row then lands just above the keyboard instead of behind it.
+  // A phone keyboard takes the bottom of the screen, and it does not take it the
+  // same way in every browser: Safari leaves the layout viewport alone, Chrome
+  // shrinks it when the viewport meta says `interactive-widget=resizes-content`.
+  // Either way the *visual* viewport is the area nobody covers, so that is what
+  // the shell is placed against. While the keyboard is open the whole shell is
+  // docked to it — the same thing this DSH page does with its composer: the
+  // bottom of the interface rises to the top of the keyboard, and the key row
+  // and the terminal above it come with it instead of being left behind.
   const phone = window.matchMedia('(max-width: 700px)');
   const viewport = window.visualViewport;
-  // Taller than any browser toolbar, shorter than any on-screen keyboard.
+  // Taller than a browser toolbar, shorter than any on-screen keyboard.
   const KEYBOARD_MIN = 120;
   const SHELL_MIN = 200;
-  let keyboardOpen = false;
+  // Height of the visual viewport with the keyboard closed. Chrome with
+  // `resizes-content` shrinks `innerHeight` along with the keyboard, so the
+  // resting height has to be remembered rather than derived from `innerHeight`.
+  let restingHeight = 0;
+  // Space above the shell the last time it was in flow; see dockShell.
+  let flowShellHeight = 0;
 
   function visibleHeight() {
     const height = viewport ? viewport.height : window.innerHeight;
     return height > 0 ? Math.round(height) : 0;
   }
 
-  // Distance between the top of the visible area and the shell's top edge.
-  // `offsetTop` matters on iOS, where the visual viewport can start below the
-  // layout viewport while the page is scrolled.
+  const visibleTop = () => Math.round(viewport?.offsetTop ?? 0);
+  const visibleLeft = () => Math.round(viewport?.offsetLeft ?? 0);
+  const visibleWidth = () => Math.round(viewport?.width || window.innerWidth);
+
+  const typing = () => document.activeElement === state.term?.textarea;
+
+  // Distance between the top of the visible area and the shell's top edge, used
+  // only while the shell is still in the page's flow. `offsetTop` matters on
+  // iOS, where the visual viewport can start below the layout viewport while the
+  // page is scrolled.
   function spaceAboveShell() {
-    const top = host.getBoundingClientRect().top - (viewport?.offsetTop ?? 0);
+    const top = host.getBoundingClientRect().top - visibleTop();
     return Math.max(0, Math.round(top));
   }
 
-  function sizeShell() {
+  // The keyboard is open when the visible area lost more height than any browser
+  // toolbar could account for while the terminal has focus.
+  function keyboardShown() {
     const height = visibleHeight();
-    if (!height) return;
-    const available = Math.max(SHELL_MIN, height - spaceAboveShell() - 8);
-    document.documentElement.style.setProperty('--ts-shell-h', `${available}px`);
+    if (!height || !phone.matches || !typing()) return false;
+    return restingHeight - height > KEYBOARD_MIN
+      || window.innerHeight - height > KEYBOARD_MIN;
+  }
+
+  function dockShell(top, height) {
+    const root = document.documentElement.style;
+    root.setProperty('--ts-dock-top', `${top}px`);
+    root.setProperty('--ts-dock-left', `${visibleLeft()}px`);
+    root.setProperty('--ts-dock-width', `${visibleWidth()}px`);
+    root.setProperty('--ts-dock-h', `${height}px`);
+    // In flow, the phone shell still sizes itself to the space above the
+    // keyboard, so the frame before the dock class lands does not flash. While
+    // docked the shell is fixed and its rect is no longer the flow position, so
+    // the last flow measurement is kept rather than re-derived.
+    const above = host.classList.contains('docked') ? null : spaceAboveShell();
+    if (above !== null) flowShellHeight = above;
+    root.setProperty('--ts-shell-h', `${Math.max(SHELL_MIN, height - flowShellHeight - 8)}px`);
   }
 
   function syncViewport() {
     const height = visibleHeight();
     if (!height) return;
-    document.documentElement.style.setProperty('--ts-viewport-h', `${height}px`);
-    const typing = document.activeElement === state.term?.textarea;
-    const open = phone.matches && typing && window.innerHeight - height > KEYBOARD_MIN;
-    if (open !== keyboardOpen) {
-      keyboardOpen = open;
-      host.classList.toggle('keyboard-open', open);
-      // Put the shell's top edge at the top of the visible area; the scroll may
-      // be clamped, which is why the height below is measured, not assumed.
-      if (open) window.scrollTo({ top: Math.max(0, host.getBoundingClientRect().top + window.scrollY - (viewport?.offsetTop ?? 0)), behavior: 'auto' });
-    }
-    sizeShell();
+    if (!typing()) restingHeight = height;
+    const docked = keyboardShown();
+    const root = document.documentElement;
+    dockShell(visibleTop(), height);
+    host.classList.toggle('keyboard-open', docked);
+    host.classList.toggle('docked', docked);
+    // The page under a fixed dock must not scroll, or the dock would drift away
+    // from the keyboard edge it is pinned to. The offset is kept, not reset, so
+    // undocking puts the page back exactly where it was.
+    root.classList.toggle('docked-active', docked);
     fitNow();
   }
   viewport?.addEventListener('resize', syncViewport);

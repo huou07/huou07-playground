@@ -14,7 +14,12 @@
 // the live page to reload once. A page can therefore never keep running new
 // HTML against old JavaScript.
 
-const CACHE = 'ts-shell-v1';
+// Bumped when a cached file must not survive a deploy. The background check
+// below already refreshes the shell when the HTML changes, but a worker that is
+// replaced has to drop files the previous one cached under the old name — the
+// terminal script in particular, which is cached on first use and never part of
+// the precache list.
+const CACHE = 'ts-shell-v2';
 const SHELL_URL = '/';
 const SHELL = [
   '/',

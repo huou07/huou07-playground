@@ -653,7 +653,11 @@ class DashboardApiTests(unittest.TestCase):
                     self.assertEqual(response.status, 200)
         with urlopen(f"{self.base}/sw.js") as response:
             self.assertEqual(response.status, 200)
-            self.assertIn("const CACHE = 'ts-shell-v1'", response.read().decode())
+            # The version itself is bumped whenever a cached file must not
+            # outlive a deploy, so the assertion is the shape, not one number.
+            # A worker whose cache name stopped matching this pattern would be
+            # one whose `activate` no longer deletes the previous shell.
+            self.assertRegex(response.read().decode(), r"const CACHE = 'ts-shell-v\d+';")
 
     def test_server_refuses_non_loopback_listener(self):
         with patch.dict(os.environ, {"HOST": "0.0.0.0"}):
