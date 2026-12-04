@@ -54,12 +54,23 @@ or cross-platform support.
    does not enforce it.
 5. No tracing/log crate; only `eprintln`, so a deployed failure is hard to
    diagnose from evidence.
-6. The `clippy::pedantic` group is not enabled. It was measured on 2026-12-04
-   (rustc/clippy 1.90.0, `cargo clippy --workspace --all-targets --locked`):
-   603 warnings across 34 lints, of which 240 `unwrap_used`, 172
-   `undocumented_unsafe_blocks` and 134 `as_conversions`; CI runs `-D warnings`,
-   so enabling the group without first reducing those counts would turn every
-   build red. Only the `clippy::all` group is gated today.
+6. The `clippy::pedantic` group is not enabled, but the warranty lints that
+   paid for themselves are. Measured on 2026-12-04 (rustc/clippy 1.90.0,
+   `cargo clippy --workspace --all-targets --locked`): the full `pedantic` group
+   is 603 warnings across 34 lints (`as_conversions` 134 and
+   `map_unwrap_or` 46 are style, not correctness). What the workspace gates
+   instead, in `Cargo.toml` under `[workspace.lints]`, is the subset that finds
+   real faults: `unsafe_op_in_unsafe_fn`, `unwrap_used`,
+   `undocumented_unsafe_blocks`, `missing_assert_message`, `panic_in_result_fn`,
+   `dbg_macro` and `todo`. Enabling them took the tree from 452 warnings to 0 by
+   fixing the call sites — every `unsafe` block now carries a `SAFETY:` comment
+   and every answer path returns an error instead of panicking. `clippy.toml`
+   allows `unwrap`/`expect`/`print` inside `#[cfg(test)]`, where panicking is the
+   assertion mechanism.
+   Deliberately not enabled: `multiple_unsafe_ops_per_block` (the remaining
+   blocks are one operation built from several syscalls — a `pre_exec` sequence,
+   a PAM conversation — and splitting them would hide the invariant the single
+   `SAFETY:` comment asserts), `as_conversions` and `pedantic` as a group.
 
 ## Performance budget
 

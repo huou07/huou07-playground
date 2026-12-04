@@ -193,13 +193,77 @@
     });
     term.onData(data => queue(data));
     term.onBinary(data => queue(data));
-    // Focus mode: the browser scrolls the terminal into view when the on-screen
-    // keyboard opens, which is the behaviour a phone user expects.
+    // Focus mode: the on-screen keyboard takes the bottom of the screen, and the
+    // key row lives there. Re-measure and re-place the shell as soon as the
+    // keyboard starts to open, not on a fixed delay after focus.
     term.textarea?.addEventListener('focus', () => {
-      setTimeout(() => surface.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 120);
+      syncViewport();
+      setTimeout(syncViewport, 120);
+      setTimeout(syncViewport, 320);
+    });
+    term.textarea?.addEventListener('blur', () => {
+      syncViewport();
+      setTimeout(syncViewport, 120);
     });
     return term;
   }
+
+  // ── On-screen keyboard ───────────────────────────────────────────────────
+  // A phone keyboard covers the bottom of the screen without shrinking the
+  // layout viewport (Safari never shrinks it; Chrome only when the viewport meta
+  // says `interactive-widget=resizes-content`). The key row sits at the bottom
+  // of the shell, so it disappeared behind the keyboard exactly when the owner
+  // needed it. `visualViewport` reports what is really visible, so the shell is
+  // sized from it: the height is the visible area minus whatever still sits
+  // above the shell, measured after the page has been scrolled as far as it can
+  // go. The key row then lands just above the keyboard instead of behind it.
+  const phone = window.matchMedia('(max-width: 700px)');
+  const viewport = window.visualViewport;
+  // Taller than any browser toolbar, shorter than any on-screen keyboard.
+  const KEYBOARD_MIN = 120;
+  const SHELL_MIN = 200;
+  let keyboardOpen = false;
+
+  function visibleHeight() {
+    const height = viewport ? viewport.height : window.innerHeight;
+    return height > 0 ? Math.round(height) : 0;
+  }
+
+  // Distance between the top of the visible area and the shell's top edge.
+  // `offsetTop` matters on iOS, where the visual viewport can start below the
+  // layout viewport while the page is scrolled.
+  function spaceAboveShell() {
+    const top = host.getBoundingClientRect().top - (viewport?.offsetTop ?? 0);
+    return Math.max(0, Math.round(top));
+  }
+
+  function sizeShell() {
+    const height = visibleHeight();
+    if (!height) return;
+    const available = Math.max(SHELL_MIN, height - spaceAboveShell() - 8);
+    document.documentElement.style.setProperty('--ts-shell-h', `${available}px`);
+  }
+
+  function syncViewport() {
+    const height = visibleHeight();
+    if (!height) return;
+    document.documentElement.style.setProperty('--ts-viewport-h', `${height}px`);
+    const typing = document.activeElement === state.term?.textarea;
+    const open = phone.matches && typing && window.innerHeight - height > KEYBOARD_MIN;
+    if (open !== keyboardOpen) {
+      keyboardOpen = open;
+      host.classList.toggle('keyboard-open', open);
+      // Put the shell's top edge at the top of the visible area; the scroll may
+      // be clamped, which is why the height below is measured, not assumed.
+      if (open) window.scrollTo({ top: Math.max(0, host.getBoundingClientRect().top + window.scrollY - (viewport?.offsetTop ?? 0)), behavior: 'auto' });
+    }
+    sizeShell();
+    fitNow();
+  }
+  viewport?.addEventListener('resize', syncViewport);
+  viewport?.addEventListener('scroll', syncViewport);
+  window.addEventListener('orientationchange', syncViewport);
+  phone.addEventListener?.('change', syncViewport);
 
   function fitNow() {
     if (!state.fit) return;
@@ -389,6 +453,10 @@
   });
 
   for (const button of document.querySelectorAll('[data-key]')) {
+    // Keep the keyboard up. A button takes focus on press, which blurs the
+    // terminal's textarea and closes the on-screen keyboard: the key would be
+    // pressed and the keyboard the owner pressed it from would disappear.
+    button.addEventListener('pointerdown', event => event.preventDefault());
     button.addEventListener('click', () => {
       const key = button.dataset.key;
       if (key === 'Control') {
@@ -966,6 +1034,7 @@
   // earlier ts-route event to wait for, so start here the same way the route
   // listener would.
   window.__tsTerminalReady = true;
+  syncViewport();
   if (location.hash.slice(2) === 'ssh') {
     requestAnimationFrame(fitNow);
     connectWhenOwner();

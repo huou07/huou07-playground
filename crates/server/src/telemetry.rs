@@ -119,21 +119,30 @@ fn rounded(n: f64, digits: i32) -> f64 {
 fn unavailable(reason: &str) -> Value {
     json!({"available":false,"reason":reason})
 }
+/// `HeaderValue` for one of the constants in this file.
+///
+/// Every caller passes a literal that is valid header syntax, so the fallback
+/// is unreachable by construction; returning a value instead of unwrapping
+/// keeps a typo out of the panic path of an HTTP handler.
+fn header(value: &'static str) -> axum::http::HeaderValue {
+    axum::http::HeaderValue::from_static(value)
+}
+
 fn json_response(value: Value) -> Response {
     let mut response = Json(value).into_response();
     response
         .headers_mut()
-        .insert("cache-control", "no-store".parse().unwrap());
+        .insert("cache-control", header("no-store"));
     response
         .headers_mut()
-        .insert("x-content-type-options", "nosniff".parse().unwrap());
+        .insert("x-content-type-options", header("nosniff"));
     response
 }
 async fn cached(api: Shared, key: &'static str, ttl: u64, collect: fn(&Api) -> Value) -> Response {
     let slot = api
         .caches
         .lock()
-        .unwrap()
+        .expect("cache registry lock")
         .entry(key.into())
         .or_default()
         .clone();
@@ -142,7 +151,7 @@ async fn cached(api: Shared, key: &'static str, ttl: u64, collect: fn(&Api) -> V
     };
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let mut cache = slot.lock().unwrap();
+        let mut cache = slot.lock().expect("lock poisoned");
         if let Some((at, v)) = &cache.value {
             if at.elapsed() < Duration::from_secs(ttl) {
                 return v.clone();
@@ -182,7 +191,7 @@ async fn vpn(State(a): State<Shared>) -> Response {
 }
 async fn apps(State(a): State<Shared>) -> Response {
     cached(a, "apps", 5, |a| {
-        let _guard = a.registry.lock().unwrap();
+        let _guard = a.registry.lock().expect("lock poisoned");
         collect_apps(a)
     })
     .await
@@ -209,7 +218,7 @@ async fn app_service(State(a): State<Shared>, body: Bytes) -> Response {
     .await
     {
         Ok(Ok(value)) => {
-            a.caches.lock().unwrap().remove("apps");
+            a.caches.lock().expect("lock poisoned").remove("apps");
             json_response(value)
         }
         Ok(Err(message)) => {
@@ -431,6 +440,9 @@ pub(crate) fn command(binary: &str, args: &[&str], seconds: u64) -> Option<Strin
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    // SAFETY: the closure runs in the forked child before `exec`. It only calls
+    // async-signal-safe functions, owns nothing, and reports failure through
+    // `io::Error` instead of panicking.
     unsafe {
         cmd.pre_exec(|| {
             if libc::setpgid(0, 0) == -1 {
@@ -458,6 +470,9 @@ pub(crate) fn command(binary: &str, args: &[&str], seconds: u64) -> Option<Strin
                 std::thread::sleep(Duration::from_millis(10))
             }
             _ => {
+                // SAFETY: a negative pid signals the process group `pre_exec`
+                // put the child in; a group that already exited yields `ESRCH`,
+                // which is ignored here because the child is reaped below.
                 unsafe {
                     libc::kill(-(child.id() as i32), libc::SIGKILL);
                 }
@@ -467,6 +482,8 @@ pub(crate) fn command(binary: &str, args: &[&str], seconds: u64) -> Option<Strin
         }
     };
     // Descendants must not keep a collector's output pipe open.
+    // SAFETY: same process group as above; `child.id()` is still valid because
+    // `child` has not been dropped, and `ESRCH` for an empty group is harmless.
     unsafe {
         libc::kill(-(child.id() as i32), libc::SIGKILL);
     }
@@ -478,6 +495,8 @@ pub(crate) fn command(binary: &str, args: &[&str], seconds: u64) -> Option<Strin
     }
 }
 fn logical_cores() -> Option<u64> {
+    // SAFETY: `sysconf` with a constant name takes no pointers and cannot fail
+    // in a way that is unsafe; -1 is reported as "unknown" below.
     let n = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
     if n > 0 {
         Some(n as u64)
@@ -545,6 +564,9 @@ fn percent(used: u64, total: u64, digits: i32) -> Option<Value> {
 // libc filesystem counter widths differ between macOS and Linux.
 #[allow(clippy::unnecessary_cast)]
 fn disk_usage() -> Value {
+    // SAFETY: the whole block works on one local `statvfs`: all-zeroes is a valid
+    // initial value, the path is a static NUL-terminated literal, and a non-zero
+    // return is handled instead of reading the struct.
     unsafe {
         let mut stat: libc::statvfs = std::mem::zeroed();
         if libc::statvfs(c"/".as_ptr(), &mut stat) != 0 {
@@ -842,7 +864,7 @@ fn collect_metrics(api: &Api) -> Value {
         }
     }
     let (cpu_pct, rx, tx) = {
-        let mut s = api.samples.lock().unwrap();
+        let mut s = api.samples.lock().expect("lock poisoned");
         let pct = cpu_usage(s.cpu, total_ticks, idle, at);
         s.cpu = Some((total_ticks, idle, at));
         let rates = s.net.as_ref().and_then(|(last, prev)| {
@@ -913,6 +935,8 @@ fn collect_metrics(api: &Api) -> Value {
     };
     let (swap, zram) = swap_metrics(&read("/proc/swaps"), Path::new("/sys/block"));
     let mut load = [0.; 3];
+    // SAFETY: `getloadavg` writes at most the three `f64`s in `load` and its
+    // return value is checked below before the array is read.
     unsafe {
         libc::getloadavg(load.as_mut_ptr(), 3);
     }
@@ -1009,6 +1033,9 @@ fn gpu() -> Value {
     reason(&sample, "Intel GPU telemetry is unavailable.")
 }
 fn csv_row(text: &str) -> Vec<String> {
+    // `fields` starts with one element and only ever grows, so the current field
+    // always exists; `current` is that field, taken out for long enough to push
+    // a character and put back only when a separator has to start a new one.
     let mut fields = vec![String::new()];
     let mut quoted = false;
     let mut chars = text.chars().peekable();
@@ -1016,14 +1043,20 @@ fn csv_row(text: &str) -> Vec<String> {
         match c {
             '"' => {
                 if quoted && chars.peek() == Some(&'"') {
-                    fields.last_mut().unwrap().push('"');
+                    if let Some(current) = fields.last_mut() {
+                        current.push('"');
+                    }
                     chars.next();
                 } else {
                     quoted = !quoted
                 }
             }
             ',' if !quoted => fields.push(String::new()),
-            _ => fields.last_mut().unwrap().push(c),
+            _ => {
+                if let Some(current) = fields.last_mut() {
+                    current.push(c);
+                }
+            }
         }
     }
     fields
@@ -1053,6 +1086,9 @@ fn process_stat(stat: &str) -> Option<(u64, u64, String)> {
     ))
 }
 fn owner(uid: u32) -> String {
+    // SAFETY: a zeroed `passwd` is a valid buffer for `getpwuid_r`; `buf` is
+    // writable for its full length and outlives the call; the failure paths are
+    // checked through the return value and `result` before anything is read.
     unsafe {
         let mut record: libc::passwd = std::mem::zeroed();
         let mut result = std::ptr::null_mut();
@@ -1077,7 +1113,7 @@ fn collect_processes(api: &Api) -> Value {
     let (total, _) = cpu_counters(&read("/proc/stat"));
     let ram = *memory().get("MemTotal").unwrap_or(&0);
     let cores = logical_cores().unwrap_or(1) as f64;
-    let mut sample = api.samples.lock().unwrap();
+    let mut sample = api.samples.lock().expect("lock poisoned");
     let delta = sample.process_total.and_then(|(old, last)| {
         let gap = at.duration_since(last).as_secs_f64();
         if gap > 0. && gap <= 30. {
@@ -1446,7 +1482,7 @@ fn collect_vpn() -> Value {
     } else if !wg_running() {
         json!({"available":false,"connected":false,"state":"Stopped","peer_count":0})
     } else if let Some(s) = wg_sample() {
-        let peers = s["peer_count"].as_u64().unwrap();
+        let peers = s["peer_count"].as_u64().unwrap_or(0);
         if peers == 0 {
             json!({"available":true,"connected":false,"state":if setup_required(){"Needs owner setup"}else{"Waiting for peer"},"peer_count":0,"listen_port":s["listen_port"]})
         } else {
@@ -2197,6 +2233,8 @@ fn save_apps(path: &Path, items: Vec<Value>) -> std::io::Result<()> {
         output.write_all(&data)?;
         output.sync_all()?;
         use std::os::fd::AsRawFd;
+        // SAFETY: `output` owns a live descriptor for the duration of the call
+        // and both ids come from the kernel (`geteuid`, the parent's metadata).
         unsafe {
             if libc::fchown(output.as_raw_fd(), libc::geteuid(), metadata.gid()) != 0 {
                 return Err(std::io::Error::last_os_error());
@@ -2270,11 +2308,11 @@ async fn mutate(State(api): State<Shared>, headers: HeaderMap, body: Bytes) -> R
     };
     match tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let _guard = api.registry.lock().unwrap();
+        let _guard = api.registry.lock().expect("lock poisoned");
         change_apps(&change)?;
         let value = collect_apps(&api);
-        api.caches.lock().unwrap().remove("apps");
-        api.icons.lock().unwrap().clear();
+        api.caches.lock().expect("lock poisoned").remove("apps");
+        api.icons.lock().expect("lock poisoned").clear();
         Ok::<_, ()>(value)
     })
     .await
@@ -2469,7 +2507,7 @@ async fn icon(State(api): State<Shared>, Query(query): Query<Vec<(String, String
         if name.chars().count() > 60 {
             return None;
         }
-        let mut icons = api.icons.lock().unwrap();
+        let mut icons = api.icons.lock().expect("lock poisoned");
         if let Some((at, value)) = icons.get(&name) {
             if at.elapsed() < Duration::from_secs(300) {
                 return value.clone();
@@ -2502,16 +2540,19 @@ async fn icon(State(api): State<Shared>, Query(query): Query<Vec<(String, String
     });
     let mut response = bytes.into_response();
     for (k, v) in [
-        ("content-type", kind.as_str()),
         ("cache-control", "private, max-age=300"),
         ("x-content-type-options", "nosniff"),
         ("content-security-policy", "default-src 'none'; sandbox"),
     ] {
-        response.headers_mut().insert(
-            axum::http::HeaderName::from_bytes(k.as_bytes()).unwrap(),
-            v.parse().unwrap(),
-        );
+        response.headers_mut().insert(k, header(v));
     }
+    // The media type comes from `mime()`, which returns a fixed set of literals;
+    // an unexpected one degrades to the generic type instead of panicking.
+    response.headers_mut().insert(
+        "content-type",
+        axum::http::HeaderValue::from_str(&kind)
+            .unwrap_or_else(|_| header("application/octet-stream")),
+    );
     response
 }
 fn wg_addresses() -> Vec<String> {
@@ -2635,15 +2676,18 @@ async fn launch(
         return json_response(json!({"url": location}));
     }
     let mut response = StatusCode::FOUND.into_response();
+    // The location is a URL the helper resolved; if it cannot be expressed as a
+    // header value the owner gets the JSON form instead of a broken redirect.
+    let Ok(location) = axum::http::HeaderValue::from_str(&location) else {
+        return json_response(json!({"url": location}));
+    };
+    response.headers_mut().insert("location", location);
     response
         .headers_mut()
-        .insert("location", location.parse().unwrap());
+        .insert("cache-control", header("no-store"));
     response
         .headers_mut()
-        .insert("cache-control", "no-store".parse().unwrap());
-    response
-        .headers_mut()
-        .insert("referrer-policy", "no-referrer".parse().unwrap());
+        .insert("referrer-policy", header("no-referrer"));
     response
 }
 

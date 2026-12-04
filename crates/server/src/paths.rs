@@ -51,6 +51,7 @@ pub(crate) fn run_dir() -> PathBuf {
 
 /// True when the process is not the packaged root helper/launcher.
 pub(crate) fn single_user() -> bool {
+    // SAFETY: `geteuid` takes no arguments and cannot fail.
     unsafe { libc::geteuid() != 0 }
 }
 

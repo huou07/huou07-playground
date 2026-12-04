@@ -198,6 +198,19 @@ buttons, Expand makes the terminal full-screen, and the session reconnects after
 an unexpected close. Pinch or window resize re-fits the PTY. The header collapses
 while typing on a narrow screen. Signing out closes the shell.
 
+The strip is sized from `visualViewport`, not from the page: a phone keyboard
+covers the bottom of the screen without shrinking the layout viewport, so a key
+row pinned to the bottom of the page is exactly the row the keyboard hides.
+`terminal.js` measures the visible height, sizes the shell to end just above the
+keyboard and scrolls the shell top into view while the textarea has focus; the
+shell is minimum-height-bounded, so the keys win over the terminal when the
+screen is very short rather than being pushed off it. Keys shrink to 34 px on a
+phone (still above the 24 px WCAG 2.5.8 floor) because fourteen of them on one
+line would otherwise cost more height than the output they serve, and a key
+press keeps the keyboard open by refusing focus. The evidence is the browser
+contract at `tests/e2e/ux.spec.mjs:587`, which reports a 480 px visual viewport
+and asserts the strip ends within it.
+
 The cursor is a solid block that blinks once a second. Text is selectable with a
 pointer drag on a desktop and with a long press on a touch screen: the press
 selects the word under the finger, dragging after it extends the selection cell by
