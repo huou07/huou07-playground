@@ -5,6 +5,47 @@ ARCHITECTURE, source coverage in IMPLEMENTATION and dated evidence below.
 Vocabulary: planned, in progress, implemented, CI-verified, owner-accepted, blocked.
 A check or source artifact never implies owner acceptance.
 
+## Phone keyboard docks the terminal, 2026-12-04 — implemented and deployed
+
+The owner reported twice that the on-screen keyboard still covered the terminal's
+support key row after the first fix, and asked for the behaviour this DSH page
+has: the bottom of the interface rises with the keyboard instead of staying put.
+
+Two real defects, found by checking the *deployed* bundle rather than the
+repository:
+
+1. **The fix was never deployed.** `turtle-shell.service` on port 8765 serves
+   `STATIC_DIR=$HOME/.local/lib/turtle-shell/current/web/static`, a release
+   snapshot, so `curl http://127.0.0.1:8765/terminal.js | grep -c keyboard-open`
+   answered `0` while the repo had the code. The browser contract ran against
+   `web/app.py`, which serves the repository, so it passed while the phone did
+   not. The release is now `releases/20261204130727` with `current` repointed.
+2. **`interactive-widget=resizes-content` broke the detector.** Chrome shrinks
+   `innerHeight` together with the keyboard, so `window.innerHeight - visualViewport.height`
+   is ~0 in exactly the case the check was written for. The resting height is now
+   remembered from the last unfocused measurement.
+
+The shell itself is docked (`web/static/terminal.js`, `web/static/product.css`):
+while the terminal's textarea has focus and the visible area has lost more than
+`KEYBOARD_MIN = 120` px, `.terminal-shell.docked` becomes `position:fixed`
+between `--ts-dock-top` (visual viewport `offsetTop`) and `--ts-dock-h` (its
+`height`), `html.docked-active` stops the page scrolling so the dock cannot drift
+off the keyboard edge, and the key row — the shell's last child — lands on it.
+Undocking removes the class, so the page returns unchanged. The service worker
+cache moved to `ts-shell-v2`: `terminal.js` is cached on first use and is not in
+the precache list, so a stale copy would otherwise survive the deploy.
+
+Verification: `make check` exit 0 (139 Python tests, `cargo fmt --check`, clippy
+`-D warnings`, 58 Rust tests) and `npm run test:e2e` 33 passed, including the
+extended contract at `tests/e2e/ux.spec.mjs:587`: 390×844, `visualViewport.height`
+and `innerHeight` both stubbed to 480 (the Chrome case), asserting the shell is
+`fixed`, starts at 0, is exactly `480` px tall, ends the key row within 24 px of
+the keyboard, keeps more than eight terminal rows, and undocks on blur. Live
+after deploy: `8765` serves `terminal.js` containing `docked` (7 matches),
+`product.css` (3), `sw.js` `ts-shell-v2`, `--ts-dock-h` resolves to the viewport
+height at 390×844, and `/api/health` returns `{"ok":true}`. Not verified on the
+owner's physical phone — the stub is a browser-level reproduction, not a device.
+
 ## Security audit and remediation, 2026-11-24 — implemented
 
 Owner-authorized scope (this is the active task): an evidence-based security audit
