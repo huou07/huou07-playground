@@ -21,6 +21,15 @@ Measured before the change, against an isolated server and a real session:
 | CPU% and network rate `—` for ~5.3 s after sign-in | `cpu_usage` returned `None` with no prior sample | a first request measures a 120 ms window |
 | every app icon re-downloaded every 15 s | icons fetched per render, response forced to `no-store` | one blob per app name, reused for 5 minutes |
 
+Deployed to `~/.local/lib/turtle-shell/releases/20261205034852` (`current`
+repointed, `turtle-shell.service` restarted, `/api/health` `{"ok":true}`, the
+served `app.js` carries the icon cache and `sw.js` reports `ts-shell-v3` so a
+phone that cached the previous script refetches the shell). The immediate
+refresh the owner asked for already existed — a route change calls `refresh()`,
+`refreshOperations()` and `refreshVpn()` before starting the interval — so the
+work was making that first answer complete rather than adding a trigger.
+
+
 ## Phone keyboard docks the terminal, 2026-12-04 — implemented and deployed
 
 The owner reported twice that the on-screen keyboard still covered the terminal's
