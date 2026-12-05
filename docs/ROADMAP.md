@@ -5,6 +5,62 @@ ARCHITECTURE, source coverage in IMPLEMENTATION and dated evidence below.
 Vocabulary: planned, in progress, implemented, CI-verified, owner-accepted, blocked.
 A check or source artifact never implies owner acceptance.
 
+## UI slop removal and publication of 0.3.16, 2026-12-05 — implemented, released
+
+The owner asked for a sweep of `web/static` that removes redundant text,
+decorative copy and duplicated figures without losing a control or a real
+operational metric, then re-runs the existing tests so no selector or browser
+journey breaks. Scope was copy and structure, not a redesign.
+
+Removed: the page footer (it repeated `#connection-label` and the nav's
+Settings link), the `#toast` node and its `.toast` rules (no script wrote to
+either), the "Platforms / Coming soon" Settings row, the never-written
+`File manager` integration indicator, every `panel-caption` that restated its
+own heading, and the Machine-panel rows for swap, CPU package power and fans,
+which each repeated a figure already on a Home card or in the Memory panel.
+The nav's Network and Settings items shared the `⚙` glyph; they are now `⇅`
+and `⛭`. `app.js` no longer writes the removed nodes; its power/fan branches
+keep the same state machine. `product.js` shortens sign-in, preview, file
+operation, discovery, VPN setup and login-export copy to one clause each while
+keeping the constraints that matter (no preview for active documents, nothing
+overwritten, 12-byte minimum, explicit replacement confirmation).
+`sw.js` moved to `ts-shell-v4`, which is required: the shell is cached, so a
+deployed client would otherwise run new HTML against the old scripts.
+
+Two assertions were kept rather than shortened, because a contract pins them:
+`#page-network` must still contain "map the router's chosen external UDP port
+to the server listener shown above" and "This status cannot verify the router
+mapping." (`tests/e2e/dashboard.spec.mjs:111-112`), and the Services heading
+must still contain "start or stop in Applications" (`:120`). `tests/e2e/product.spec.mjs`
+was updated only where an assertion quoted copy that changed.
+
+Verification: `make check` exit 0 (139 Python tests, `cargo fmt --check`, clippy
+`-D warnings`, 62 Rust tests); `tools/acceptance.sh` PROJECT_ACCEPTANCE=PASS with
+the Python browser lane (34 passed), the Rust browser lane (39 passed) and the
+performance budget PASS. Lesson paid for twice: this shell exports
+`STATIC_DIR=$HOME/.local/lib/turtle-shell/current/web/static`, so the Rust lane
+serves the *deployed* bundle unless `STATIC_DIR` is unset, and text assertions
+then fail against stale copy.
+
+Publication: PR #25 squash-merged as `010b1657`, tag `v0.3.16`, Release run
+`47512109185` green through `gates`, `package` and `publish`.
+`turtle-shell_0.3.16_amd64.deb` is 4 142 218 B and was published with its
+`.sha256`, SBOM, licence bundle, `report.json`, `SOURCE.txt` and `ts-install.sh`;
+the downloaded archive verifies against its checksum, carries 29 `web/static`
+entries, contains `sw.js` with `ts-shell-v4` and no `id="toast"`.
+
+Host install: the owner runs the user-level install, not the `.deb`
+(`/opt/turtle-shell` is absent and no `turtle-shell` package is installed), so
+the release was staged at `~/.local/lib/turtle-shell/releases/20261205180039`
+with `current` repointed and `turtle-shell.service` restarted. The binary is
+byte-identical to the LAN release (`sha256
+832efc8c1848c00ba541447d6bb0f448cefdbb11a8a97a49c899f8bd407846f4`) because every
+change in this release is a `web/static` asset. Live after deploy: `/api/health`
+`{"ok":true}`, the served `app.js` carries the new empty-state marker, `sw.js`
+answers `ts-shell-v4`, all nine routes render with no page error and no
+horizontal overflow at 1280 and 390 px, and the removed copy is absent from the
+served HTML.
+
 ## Switching LAN sharing off really closes the port, 2026-12-05 — implemented
 
 Owner report: after turning `Share on LAN` off, `http://192.168.1.8:8766/` was
