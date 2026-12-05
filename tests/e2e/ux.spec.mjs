@@ -267,7 +267,7 @@ test('fan percentage, firewall status and app service controls render from live 
   await page.reload();
   const plainCard = page.locator('.app-card').filter({ hasText: 'Cockpit Files' });
   await expect(plainCard.locator('.app-service-button')).toHaveCount(0);
-  await expect(plainCard.locator('.app-no-service')).toContainText('No systemd unit is attached');
+  await expect(plainCard.locator('.app-no-service')).toContainText('No systemd unit attached');
 
   await page.route('**/api/firewall', route => route.fulfill({
     contentType: 'application/json',

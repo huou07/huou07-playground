@@ -358,7 +358,7 @@
       ticket = data.ticket;
     } catch (error) {
       state.connecting = false;
-      setStatus(error.message || 'Terminal is unavailable.', 'error');
+      setStatus(error.message || 'Terminal unavailable.', 'error');
       return;
     }
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
@@ -451,14 +451,14 @@
   $('terminal-copy').addEventListener('click', async () => {
     const selection = state.term?.getSelection();
     if (!selection) {
-      setStatus('Select text in the terminal first', 'pending');
+      setStatus('Select text first', 'pending');
       return;
     }
     try {
       await navigator.clipboard.writeText(selection);
       setStatus('Copied selection', 'ready');
     } catch {
-      setStatus('Clipboard is blocked by the browser', 'error');
+      setStatus('Clipboard blocked', 'error');
     }
   });
 
@@ -470,7 +470,7 @@
         queue(text);
       }
     } catch {
-      setStatus('Paste directly into the terminal instead', 'error');
+      setStatus('Paste into the terminal instead', 'error');
       state.term?.focus();
     }
   });
@@ -909,14 +909,14 @@
   async function copySelection() {
     const selection = state.term?.getSelection() || '';
     if (!selection) {
-      setStatus('Select text in the terminal first', 'pending');
+      setStatus('Select text first', 'pending');
       return;
     }
     try {
       await navigator.clipboard.writeText(selection);
       setStatus('Copied selection', 'ready');
     } catch {
-      setStatus('Clipboard is blocked by the browser', 'error');
+      setStatus('Clipboard blocked', 'error');
     }
   }
 
@@ -928,7 +928,7 @@
         queue(text);
       }
     } catch {
-      setStatus('Paste directly into the terminal instead', 'error');
+      setStatus('Paste into the terminal instead', 'error');
       state.term?.focus();
     }
   }

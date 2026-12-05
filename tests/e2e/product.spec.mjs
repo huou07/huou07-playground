@@ -131,7 +131,7 @@ test('Storage opens a readable place and explains a root it may not list', async
   // A folder the account cannot list is explained, and the places stay usable.
   await page.route('**/api/fs/list*', route => route.fulfill({ status: 403, json: { error: 'Permission denied (os error 13)' } }));
   await browser.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(browser.getByRole('status').first()).toContainText('cannot be listed by your account');
+  await expect(browser.getByRole('status').first()).toContainText('Cannot list');
   await expect(browser.getByRole('status').first()).toContainText('/tmp');
   await expect(browser.locator('.place-chip')).toHaveCount(2);
 });
@@ -179,7 +179,7 @@ test('host errors retry and desktop/mobile themes retain usable layout', async (
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await gotoOwner(page, '/#/storage');
   const browser=page.locator('#host-browser');
-  await expect(browser.getByRole('status').first()).toContainText('cannot be listed by your account');
+  await expect(browser.getByRole('status').first()).toContainText('Cannot list');
   await browser.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(browser.getByText('7.00 GiB')).toBeVisible();
   await expect(browser.locator('.file-grid')).toBeVisible();
@@ -477,11 +477,11 @@ test('web discovery is explicit and offers a registry draft without changing app
   await page.getByRole('button',{name:'Detect web services',exact:true}).click();
   const detection=page.getByRole('dialog',{name:'Detect web services',exact:true});
   await expect(detection).toContainText('http://127.0.0.1:8088/');
-  await expect(detection).toContainText('Login unchanged');
+  await expect(detection).toContainText('HTTP 200');
   await detection.getByRole('button',{name:'Use this service'}).click();
   await expect(page.locator('#app-form input[name="url"]')).toHaveValue('http://127.0.0.1:8088/');
   expect(calls.filter(call=>call.path==='/api/apps'&&call.method==='POST')).toHaveLength(0);
-  await expect(page.locator('#app-form-status')).toContainText('Login remains unchanged');
+  await expect(page.locator('#app-form-status')).toContainText('then Add application');
 });
 
 test('VPN setup reviews a selected app and preserves anonymous app authentication', async ({ page }) => {
@@ -491,7 +491,7 @@ test('VPN setup reviews a selected app and preserves anonymous app authenticatio
   await page.getByRole('button',{name:'Detect web services',exact:true}).click();
   await page.getByRole('button',{name:'Set up VPN access',exact:true}).click();
   const review=page.getByRole('dialog',{name:'Set up app VPN access',exact:true});
-  await expect(review).toContainText('apps without passwords stay without passwords');
+  await expect(review).toContainText('App login is unchanged');
   await review.getByLabel('VPN port').fill('18088');
   await review.getByRole('button',{name:'Create VPN relay'}).click();
   await expect(review).toContainText('http://10.8.0.1:18088/');
@@ -509,13 +509,13 @@ test('password export starts unselected, requires replace confirmation and never
   await page.getByRole('button',{name:'Detect passwords',exact:true}).click();
   const d=page.getByRole('dialog',{name:'Selected app login passwords'});
   await expect(d.getByRole('checkbox',{name:'Existing public web login'})).not.toBeChecked();
-  await expect(d).toContainText('Apps without passwords need no entry');
+  await expect(d).toContainText('Does not change app authentication');
   await d.getByRole('button',{name:'Save selected logins to NAS'}).click();
   await expect(d).toContainText('Confirm replacement');
   await d.getByRole('checkbox',{name:'Existing public web login'}).check();
-  await d.getByRole('checkbox',{name:/Replace the entire/}).check();
+  await d.getByRole('checkbox',{name:/Replace the whole file/}).check();
   await d.getByRole('button',{name:'Save selected logins to NAS'}).click();
-  await expect(d).toContainText('Saved privately as apps-login-password.md');
+  await expect(d).toContainText('Saved to apps-login-password.md');
   expect(calls.filter(call=>call.path.startsWith('/api/setup/vpn/')&&call.method==='POST')).toHaveLength(0);
   expect(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).not.toContain('password');
 });
@@ -534,7 +534,7 @@ test('supported existing web password change requires confirmation and clears pa
   expect(changed).toBeNull();
   await d.getByLabel('Confirm new password').fill('synthetic-new-fixture-password');
   await d.getByRole('button',{name:'Change password',exact:true}).click();
-  await expect(d).toContainText('Existing web password changed');
+  await expect(d).toContainText('Password changed');
   expect(changed).toEqual({source:'opencode-public',password:'synthetic-new-fixture-password'});
   await expect(d.getByLabel('New password',{exact:true})).toHaveValue('');
   expect(await page.evaluate(()=>JSON.stringify({...localStorage,...sessionStorage}))).not.toContain('synthetic-new-fixture-password');
@@ -569,9 +569,9 @@ test('generated login exports update selected entries without requiring whole-fi
   await gotoOwner(page,'/#/settings');
   await page.getByRole('button',{name:'Detect passwords',exact:true}).click();
   const d=page.getByRole('dialog',{name:'Selected app login passwords'});
-  await expect(d).toContainText('other saved app logins will be kept');
+  await expect(d).toContainText('other saved logins kept');
   await d.getByRole('checkbox',{name:'Existing public web login'}).check();
   await d.getByRole('button',{name:'Save selected logins to NAS'}).click();
-  await expect(d).toContainText('Saved privately');
+  await expect(d).toContainText('Saved to apps-login-password.md');
   expect(saved).toMatchObject({mode:'merge',replace:false,expected_version:'fixture-version',selected:['opencode-public']});
 });

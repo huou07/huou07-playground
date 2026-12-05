@@ -32,8 +32,8 @@ same three surfaces — headline value, a one-line note naming the source, and a
 progress bar when a percentage exists. The Fan card headlines the fan
 percentage derived from the kernel's rated ceiling (`fan*_max`) with a bar, and
 the note names every fan with its own percentage and RPM; a fan whose driver
-exposes no ceiling shows RPM only rather than a fabricated 100%. The Machine
-panel repeats the per-fan detail. A host with no fan sensor shows `N/A` and a
+exposes no ceiling shows RPM only rather than a fabricated 100%. A fan figure
+appears once, on its card, and never again in the Machine panel. A host with no fan sensor shows `N/A` and a
 reason, never `0 RPM`, because a stopped fan and a missing sensor are different
 claims. Metric cards are independent of each other: hiding one through Settings →
 Visible metrics must leave the rest of the sample and the refresh cadence intact.
@@ -46,7 +46,11 @@ instead of being refetched with every rebuild of the app grid.
 
 Home is also the old System page: Machine, Memory, Graphics engines and Drives
 appear below the cards, so there is one page to read instead of two overlapping
-ones. The layout is chosen to avoid empty space rather than to fill a grid: a
+ones. Each figure is stated once: machine identity (model, OS, kernel, cores,
+GPU, uptime) in the Machine panel, memory and swap totals in the Memory panel,
+per-device capacity under Drives. A figure that a card already headlines is not
+repeated in a panel below it, and no panel restates its own heading in a
+caption. The layout is chosen to avoid empty space rather than to fill a grid: a
 shortcut row (Applications, Terminal, Files, Storage) sits under the heading,
 the metric cards wrap four per row and stretch to fill it, and the detail area is
 a two-column stack (Machine beside Memory/Graphics/Drives) whose panels keep
