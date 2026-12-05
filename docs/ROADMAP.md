@@ -50,7 +50,10 @@ turning off returned 200 with no listener left, a stale `10.9.0.0/24` rule was
 removed along with the real one, an in-flight LAN download was dropped in
 0.5 s, two consecutive offs both returned 200, and with an **immutable**
 `lan.json` the switch still closed the port while reporting only the preference
-error. Deployed to `~/.local/lib/turtle-shell/releases/20261205053119`.
+error. Merged as `e85150a4` (PR #23) with every CI job green, including the
+package lifecycle and release gate, and deployed to
+`~/.local/lib/turtle-shell/releases/20261205123404`; the installed binary is
+byte-identical to the one built from the merged commit (`sha256 832efc8c…46f4`).
 
 ## Apps and Home answer on the first poll, 2026-12-05 — implemented
 
