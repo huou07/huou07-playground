@@ -13,6 +13,8 @@
 //! usable LAN address at that moment — the owner turning the switch off while
 //! the uplink is flapping must still close a port that is already open.
 use serde_json::{json, Value};
+#[cfg(test)]
+use std::sync::atomic::AtomicU16;
 use std::{
     fs::{self, OpenOptions},
     io::{Read, Write},
@@ -41,6 +43,11 @@ const BIND_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a firewall read is trusted before `ufw` is asked again.
 const FIREWALL_TTL: Duration = Duration::from_secs(3);
 
+/// Test-only override so the listener tests never contend with a real host
+/// that already has `LAN_PORT` open (a running dashboard, or a socket left in
+/// `TIME_WAIT` from an earlier run). Zero means "use `LAN_PORT`".
+#[cfg(test)]
+static TEST_PORT: AtomicU16 = AtomicU16::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// True only while the LAN socket actually exists.
 static BOUND: AtomicBool = AtomicBool::new(false);
@@ -50,6 +57,18 @@ static CONNECTIONS: Mutex<Vec<(u64, TcpStream)>> = Mutex::new(Vec::new());
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 static FIREWALL_CACHE: Mutex<Option<(Instant, bool)>> = Mutex::new(None);
 static CACHED_ADDRESS: Mutex<Option<String>> = Mutex::new(None);
+
+/// The port the LAN listener binds. Production always uses `LAN_PORT`.
+fn listen_port() -> u16 {
+    #[cfg(test)]
+    {
+        let override_port = TEST_PORT.load(Ordering::SeqCst);
+        if override_port != 0 {
+            return override_port;
+        }
+    }
+    LAN_PORT
+}
 
 fn state_file() -> PathBuf {
     crate::paths::state().join("lan.json")
@@ -173,8 +192,9 @@ fn ensure_started(address: String) -> bool {
 /// Accept loop. The listener is a local binding whose drop is what releases the
 /// port, so no path out of this function can leave it open.
 fn serve(address: String) {
+    let port = listen_port();
     while RUNNING.load(Ordering::SeqCst) {
-        match TcpListener::bind((address.as_str(), LAN_PORT)) {
+        match TcpListener::bind((address.as_str(), port)) {
             Ok(listener) => {
                 // Non-blocking accept: a blocking accept would keep the port
                 // bound after the owner switched sharing off, so the switch
@@ -578,25 +598,44 @@ To                         Action      From
         assert_eq!(numbers, vec![6, 4, 2]);
     }
 
+    /// A port nobody is using, taken and released, so a test never contends
+    /// with a real dashboard on the host or with a stale socket from a run of
+    /// the same suite. `port_guard` keeps only one test using it at a time.
+    fn use_test_port() -> u16 {
+        let probe = TcpListener::bind(("127.0.0.1", 0)).expect("bind a free port");
+        let port = probe.local_addr().expect("address").port();
+        drop(probe);
+        TEST_PORT.store(port, Ordering::SeqCst);
+        port
+    }
+
     /// The regression that let a switched-off share keep serving: the listener
     /// is only released when the accept loop drops it, so stopping has to wait
     /// for the thread instead of setting a flag.
+    ///
+    /// The proof is a fresh bind: it can only succeed once the old listening
+    /// socket is gone, which is exactly what "the port is closed" means.
     #[test]
     fn stopping_sharing_releases_the_port_before_it_returns() {
         let _guard = port_guard();
         stop();
+        let port = use_test_port();
         assert!(ensure_started("127.0.0.1".to_owned()));
         assert!(wait_bound(Duration::from_secs(2)), "listener should bind");
         assert!(
-            TcpStream::connect(("127.0.0.1", LAN_PORT)).is_ok(),
+            TcpStream::connect(("127.0.0.1", port)).is_ok(),
             "the listener should accept connections while sharing"
         );
         stop();
-        assert!(
-            TcpStream::connect(("127.0.0.1", LAN_PORT)).is_err(),
-            "the port must be closed as soon as stopping returns"
-        );
         assert!(!BOUND.load(Ordering::SeqCst));
+        assert!(
+            TcpListener::bind(("127.0.0.1", port)).is_ok(),
+            "the port must be free as soon as stopping returns"
+        );
+        assert!(
+            TcpStream::connect(("127.0.0.1", port)).is_err(),
+            "nothing may answer on the port after stopping"
+        );
     }
 
     /// Switching off cannot fail on a host with no LAN address: that lookup is
@@ -605,12 +644,13 @@ To                         Action      From
     fn closing_does_not_need_a_lan_address() {
         let _guard = port_guard();
         stop();
+        let port = use_test_port();
         assert!(ensure_started("127.0.0.1".to_owned()));
         assert!(wait_bound(Duration::from_secs(2)));
         stop();
         assert!(
-            TcpStream::connect(("127.0.0.1", LAN_PORT)).is_err(),
-            "closing must close even with no address to report"
+            TcpListener::bind(("127.0.0.1", port)).is_ok(),
+            "closing must release the port even with no address to report"
         );
     }
 

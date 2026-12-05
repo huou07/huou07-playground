@@ -36,7 +36,13 @@ Verification: `make check` exit 0 (139 Python, 62 Rust, clippy and fmt clean),
 `lan::tests::stopping_sharing_releases_the_port_before_it_returns`,
 `lan::tests::closing_does_not_need_a_lan_address`,
 `lan::tests::stopping_sharing_ends_the_connections_it_was_forwarding`,
-`lan::tests::every_lan_rule_is_found_whatever_subnet_it_was_written_for`.
+`lan::tests::every_lan_rule_is_found_whatever_subnet_it_was_written_for`. They
+assert with a fresh `TcpListener::bind` rather than a refused connect (a connect
+can be refused while an old listening socket is still in the kernel), and they
+bind a free port through the test-only `TEST_PORT` override instead of `8766`,
+because the first version of the contract failed on CI where the address under
+test was not local to the runner. 25 consecutive full-suite runs on this host
+passed.
 Live probe against an isolated server on port 8898 with a real owner session:
 turning off returned 200 with no listener left, a stale `10.9.0.0/24` rule was
 removed along with the real one, an in-flight LAN download was dropped in
