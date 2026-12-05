@@ -493,6 +493,11 @@ fn close_firewall() -> Result<(), String> {
         return Ok(());
     };
     let mut numbers = rule_numbers(&listing);
+    if numbers.is_empty() {
+        // Nothing to remove, so there is nothing to verify either. This is the
+        // boot path with sharing off: one `ufw` call, not two.
+        return Ok(());
+    }
     // Highest number first: deleting a rule renumbers everything below it.
     numbers.sort_unstable_by(|a, b| b.cmp(a));
     for number in numbers {
