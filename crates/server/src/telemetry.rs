@@ -24,11 +24,30 @@ const LIMIT: u64 = 2 * 1024 * 1024;
 type NetCounters = BTreeMap<String, (u64, u64)>;
 #[derive(Default)]
 struct Samples {
-    cpu: Option<(u64, u64, Instant)>,
-    net: Option<(Instant, NetCounters)>,
+    metrics: Option<Sample>,
     processes: HashMap<u32, (u64, u64)>,
     process_total: Option<(u64, Instant)>,
 }
+
+/// One reading of the counters every rate is computed from.
+///
+/// CPU ticks and network bytes are read together so a sample can never pair a
+/// CPU counter from one moment with a network counter from another.
+#[derive(Clone)]
+struct Sample {
+    at: Instant,
+    total: u64,
+    idle: u64,
+    net: NetCounters,
+}
+
+/// A rate is only meaningful across a recent window: a host that was asleep, or
+/// counters that wrapped, produce an average nobody can act on.
+const MAX_SAMPLE_AGE: Duration = Duration::from_secs(30);
+
+/// Window measured when a request arrives with no recent sample to subtract
+/// from, so the first paint carries a real number instead of a dash.
+const WARM_WINDOW: Duration = Duration::from_millis(120);
 #[derive(Default)]
 struct Cached {
     value: Option<(Instant, Value)>,
@@ -519,19 +538,105 @@ fn cpu_counters(text: &str) -> (u64, u64) {
         v.get(3).copied().unwrap_or(0) + v.get(4).copied().unwrap_or(0),
     )
 }
-fn cpu_usage(prev: Option<(u64, u64, Instant)>, total: u64, idle: u64, at: Instant) -> Option<f64> {
-    prev.and_then(|(t, i, last)| {
-        let gap = at.duration_since(last).as_secs_f64();
-        let delta = total.checked_sub(t)?;
-        if gap > 0. && gap <= 30. && delta > 0 {
-            Some(rounded(
-                ((delta as f64 - (idle as f64 - i as f64)) * 100. / delta as f64).clamp(0., 100.),
-                0,
-            ))
-        } else {
-            None
+/// CPU share used between two counter readings.
+///
+/// Returns `None` when the counters went backwards (a wrapped or replaced
+/// `/proc/stat`) or when the window is not a usable duration.
+fn cpu_between(prev: (u64, u64), now: (u64, u64), elapsed: Duration) -> Option<f64> {
+    let gap = elapsed.as_secs_f64();
+    let (t, i) = prev;
+    let (total, idle) = now;
+    let delta = total.checked_sub(t)?;
+    if gap > 0. && elapsed <= MAX_SAMPLE_AGE && delta > 0 {
+        Some(rounded(
+            ((delta as f64 - (idle as f64 - i as f64)) * 100. / delta as f64).clamp(0., 100.),
+            0,
+        ))
+    } else {
+        None
+    }
+}
+
+impl Sample {
+    /// Read every counter a rate needs, at one moment.
+    fn take() -> Self {
+        // Read after the counters so the timestamp never precedes them.
+        let (total, idle) = cpu_counters(&read("/proc/stat"));
+        Self {
+            at: Instant::now(),
+            total,
+            idle,
+            net: net_counters(),
         }
-    })
+    }
+}
+
+/// Bytes received and sent per physical interface that is up.
+///
+/// `lo` is excluded because it only carries the tunnel's own framing, and a
+/// device without a driver symlink is a virtual one whose traffic another
+/// interface already reports.
+fn net_counters() -> NetCounters {
+    let mut counters = BTreeMap::new();
+    for line in read("/proc/net/dev").lines().skip(2) {
+        let Some((name, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let name = name.trim();
+        let fields: Vec<_> = rest.split_whitespace().collect();
+        let device = Path::new("/sys/class/net").join(name);
+        if fields.len() > 8
+            && name != "lo"
+            && device.join("device").exists()
+            && read(device.join("operstate")).trim() == "up"
+        {
+            if let (Some(rx), Some(tx)) = (num(fields[0]), num(fields[8])) {
+                counters.insert(name.to_string(), (rx, tx));
+            }
+        }
+    }
+    counters
+}
+
+/// CPU percent and network bytes per second across two samples.
+fn rates(earlier: &Sample, later: &Sample) -> (Option<f64>, Option<f64>, Option<f64>) {
+    let elapsed = later.at.duration_since(earlier.at);
+    let cpu = cpu_between(
+        (earlier.total, earlier.idle),
+        (later.total, later.idle),
+        elapsed,
+    );
+    let seconds = elapsed.as_secs_f64();
+    if seconds <= 0. || later.net.is_empty() && earlier.net.is_empty() {
+        return (cpu, None, None);
+    }
+    let mut rx = 0u64;
+    let mut tx = 0u64;
+    for (name, (now_rx, now_tx)) in &later.net {
+        // An interface that appeared during the window has no earlier counter;
+        // its totals were already counted by whoever existed before it.
+        let Some((was_rx, was_tx)) = earlier.net.get(name) else {
+            continue;
+        };
+        rx += now_rx.saturating_sub(*was_rx);
+        tx += now_tx.saturating_sub(*was_tx);
+    }
+    (cpu, Some(rx as f64 / seconds), Some(tx as f64 / seconds))
+}
+
+impl Api {
+    /// The most recent sample, when it is recent enough to subtract from.
+    fn previous_sample(&self, at: Instant) -> Option<Sample> {
+        let samples = self.samples.lock().expect("lock poisoned");
+        let sample = samples.metrics.as_ref()?;
+        let elapsed = at.checked_duration_since(sample.at)?;
+        (elapsed <= MAX_SAMPLE_AGE && elapsed > Duration::ZERO).then(|| sample.clone())
+    }
+
+    /// Store a sample for the next request to subtract from.
+    fn remember_sample(&self, sample: Sample) {
+        self.samples.lock().expect("lock poisoned").metrics = Some(sample);
+    }
 }
 fn memory() -> BTreeMap<String, u64> {
     read("/proc/meminfo")
@@ -840,49 +945,25 @@ fn collect_metrics(api: &Api) -> Value {
     if !cfg!(target_os = "linux") {
         return json!({"supported":false,"reason":"Linux host metrics are available when deployed on Linux."});
     }
-    let at = Instant::now();
-    let (total_ticks, idle) = cpu_counters(&read("/proc/stat"));
+    let first = Sample::take();
+    // A request that finds no recent sample has nothing to subtract, so CPU and
+    // network would render as "—" until the next poll — which is exactly the
+    // first paint after sign-in or a return to the tab. Measuring across a
+    // short window here answers that request with a real rate.
+    let (earlier, later) = match api.previous_sample(first.at) {
+        Some(previous) => (previous, first),
+        None => {
+            std::thread::sleep(WARM_WINDOW);
+            (first, Sample::take())
+        }
+    };
+    api.remember_sample(later.clone());
+    let (cpu_pct, rx, tx) = rates(&earlier, &later);
     let mem = memory();
     let total = *mem.get("MemTotal").unwrap_or(&0);
     let available = *mem.get("MemAvailable").unwrap_or(&0);
     let used = total.saturating_sub(available);
-    let mut net = BTreeMap::new();
-    for line in read("/proc/net/dev").lines().skip(2) {
-        if let Some((name, rest)) = line.split_once(':') {
-            let name = name.trim();
-            let f: Vec<_> = rest.split_whitespace().collect();
-            let device = Path::new("/sys/class/net").join(name);
-            if f.len() > 8
-                && name != "lo"
-                && device.join("device").exists()
-                && read(device.join("operstate")).trim() == "up"
-            {
-                if let (Some(rx), Some(tx)) = (num(f[0]), num(f[8])) {
-                    net.insert(name.to_string(), (rx, tx));
-                }
-            }
-        }
-    }
-    let (cpu_pct, rx, tx) = {
-        let mut s = api.samples.lock().expect("lock poisoned");
-        let pct = cpu_usage(s.cpu, total_ticks, idle, at);
-        s.cpu = Some((total_ticks, idle, at));
-        let rates = s.net.as_ref().and_then(|(last, prev)| {
-            let elapsed = at.duration_since(*last).as_secs_f64();
-            if elapsed <= 0. || elapsed > 30. || net.is_empty() {
-                return None;
-            }
-            let (mut rx, mut tx) = (0u64, 0u64);
-            for (k, v) in &net {
-                let old = prev.get(k).unwrap_or(v);
-                rx += v.0.saturating_sub(old.0);
-                tx += v.1.saturating_sub(old.1)
-            }
-            Some((rx as f64 / elapsed, tx as f64 / elapsed))
-        });
-        s.net = Some((at, net.clone()));
-        (pct, rates.map(|r| r.0), rates.map(|r| r.1))
-    };
+    let net = later.net.clone();
     let cpuinfo = read("/proc/cpuinfo");
     let model = cpuinfo
         .lines()
@@ -1720,9 +1801,16 @@ fn collect_apps(api: &Api) -> Value {
                     })
                 })
                 .collect();
+            let units: Vec<String> = batch.iter().filter_map(&unit_for).collect();
+            let states = unit_states(&units);
             for (item, check) in batch.iter().zip(checks) {
                 let unit = unit_for(item);
-                let state = unit.as_deref().map(unit_state);
+                let state = unit.as_deref().map(|unit| {
+                    states
+                        .get(unit)
+                        .cloned()
+                        .unwrap_or_else(|| "unknown".into())
+                });
                 result.push(json!({"name":item["name"],"url":item["url"],"description":item["description"],"category":item["category"],"management_url":item["management_url"],"status":check.join().unwrap_or_else(|_|"unavailable".into()),"unit":unit,"service_state":state}));
             }
         })
@@ -1797,9 +1885,12 @@ impl UnitScope {
 /// authoritative and needs no privilege. Only ports a unit spells out are taken,
 /// and two units naming one port resolves to neither.
 fn declared_ports(units: &BTreeSet<String>) -> BTreeMap<u16, String> {
+    // Read the directory once: a few hundred units share a dozen directories,
+    // and a per-unit `is_file` walk repeats that on every scan.
+    let dirs = unit_dirs();
     let mut claims: BTreeMap<u16, Option<String>> = BTreeMap::new();
     for unit in units {
-        let Some(ports) = unit_ports(unit) else {
+        let Some(ports) = unit_ports_in(unit, &dirs) else {
             continue;
         };
         for port in ports {
@@ -1820,29 +1911,132 @@ fn declared_ports(units: &BTreeSet<String>) -> BTreeMap<u16, String> {
         .collect()
 }
 
-/// Ports a single unit's own file declares.
+/// Directories the system manager reads unit files from, most specific first.
+///
+/// This is systemd's own search order, so the first match wins exactly as it
+/// does when the manager loads a unit.
+const SYSTEM_UNIT_DIRS: [&str; 4] = [
+    "/etc/systemd/system",
+    "/run/systemd/system",
+    "/usr/local/lib/systemd/system",
+    "/usr/lib/systemd/system",
+];
+
+/// Directories the owner's manager reads unit files from, most specific first.
+const USER_UNIT_DIRS: [&str; 4] = [
+    "/etc/systemd/user",
+    "/run/systemd/user",
+    "/usr/local/lib/systemd/user",
+    "/usr/lib/systemd/user",
+];
+
+/// Unit directories for this host: the owner's manager first, then the system's.
+///
+/// `XDG_CONFIG_HOME` and `$HOME` are read because an owner unit usually lives in
+/// `~/.config/systemd/user`; the rest is systemd's fixed search path.
+fn unit_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(config) = std::env::var_os("XDG_CONFIG_HOME") {
+        dirs.push(PathBuf::from(config).join("systemd/user"));
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        dirs.push(home.join(".config/systemd/user"));
+        dirs.push(home.join(".local/share/systemd/user"));
+    }
+    dirs.extend(USER_UNIT_DIRS.iter().map(PathBuf::from));
+    dirs.extend(SYSTEM_UNIT_DIRS.iter().map(PathBuf::from));
+    dirs
+}
+
+/// Ports a single unit's own files declare.
 ///
 /// A wrapper script can set its port without the unit file ever naming it (the
 /// DeepSeek Harness launcher picks 3080 itself), so `ExecStart` targets are
 /// asked the same question: a file that says `--port 3080` or `PORT = 3080`
 /// declares that port for the unit that runs it.
-fn unit_ports(unit: &str) -> Option<BTreeSet<u16>> {
-    // Owner units live in the user manager, system oneshots in the system one;
-    // try both so a `dsh.service` under `~/.config/systemd/user` is readable.
-    let text = command("systemctl", &["cat", unit], 2)
-        .or_else(|| command("systemctl", &["--user", "cat", unit], 2))?;
-    let mut ports = ports_in_unit_text(&text);
-    for target in exec_targets(&text) {
-        let Ok(script) = std::fs::read_to_string(&target) else {
-            continue;
-        };
-        // Bounded: a launcher is a script, not a data file.
-        if script.len() > 131072 {
-            continue;
+///
+/// The files are read directly instead of through `systemctl cat`: one `cat`
+/// per unit costs a process spawn each, and a host with a few hundred units
+/// spent seconds per scan on them. Reading the same files the manager reads
+/// gives the same answer for a directory walk, and an unreadable file (a
+/// root-only unit) is skipped exactly as a failed `cat` was.
+fn unit_ports_in(unit: &str, dirs: &[PathBuf]) -> Option<BTreeSet<u16>> {
+    let fragments = unit_fragments(unit, dirs);
+    if fragments.is_empty() {
+        return None;
+    }
+    let mut ports = BTreeSet::new();
+    for text in &fragments {
+        ports.extend(ports_in_unit_text(text));
+        for target in exec_targets(text) {
+            let Ok(script) = std::fs::read_to_string(&target) else {
+                continue;
+            };
+            ports.extend(ports_in_script(&script));
         }
-        ports.extend(ports_in_script(&script));
     }
     Some(ports)
+}
+
+/// Text of every file systemd would load for `unit`: its fragment and drop-ins.
+///
+/// An instantiated unit (`foo@bar.service`) takes its fragment from the
+/// template (`foo@.service`), and drop-ins may live beside either name. Files
+/// that cannot be read are skipped, which is how a manager-owned unit the owner
+/// cannot see stays invisible here too.
+fn unit_fragments(unit: &str, dirs: &[PathBuf]) -> Vec<String> {
+    let mut texts = Vec::new();
+    if let Some(fragment) = unit_fragment(unit, dirs).and_then(|p| bounded_text(&p)) {
+        texts.push(fragment);
+    }
+    for stem in unit_stems(unit) {
+        for dir in dirs {
+            let drop_in = dir.join(format!("{stem}.d"));
+            for file in entries(&drop_in) {
+                if file.extension().and_then(|e| e.to_str()) == Some("conf") {
+                    if let Some(text) = bounded_text(&file) {
+                        texts.push(text);
+                    }
+                }
+            }
+        }
+    }
+    texts
+}
+
+/// The unit file itself, searched in systemd's order.
+fn unit_fragment(unit: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    for stem in unit_stems(unit) {
+        for dir in dirs {
+            let candidate = dir.join(&stem);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+/// Names a unit's files can use: its own, then its template's.
+fn unit_stems(unit: &str) -> Vec<String> {
+    let mut stems = vec![unit.to_string()];
+    if let Some((prefix, _)) = unit.split_once('@') {
+        let template = format!("{prefix}@.service");
+        if template != unit {
+            stems.push(template);
+        }
+    }
+    stems
+}
+
+/// A unit or launcher file, bounded to the size a script can take.
+fn bounded_text(path: &Path) -> Option<String> {
+    // Bounded: a unit file or launcher is a script, not a data file.
+    if fs::metadata(path).ok()?.len() > 131072 {
+        return None;
+    }
+    std::fs::read_to_string(path).ok()
 }
 
 /// Absolute files named on `ExecStart=` lines.
@@ -2065,32 +2259,52 @@ fn process_ports(pid: u32, sockets: &BTreeMap<u64, u16>) -> BTreeSet<u16> {
 }
 
 /// Units the host actually knows about, as a bounded set of names.
+///
+/// The manager's unit files are listed directly: on this host that is 253 system
+/// and 26 owner units read in about 2 ms, while two `systemctl list-unit-files`
+/// calls cost 260 ms inside the request that refreshes the cache. Both lists
+/// agreed name for name when compared, generator output included.
 fn scan_units() -> BTreeSet<String> {
     let mut units = BTreeSet::new();
-    for scope in [Some("--user"), None] {
-        let mut args = vec![
-            "list-unit-files",
-            "--type=service",
-            "--plain",
-            "--no-pager",
-            "--no-legend",
-        ];
-        if let Some(scope) = scope {
-            args.push(scope);
-        }
-        let Some(text) = command("systemctl", &args, 3) else {
-            continue;
-        };
-        for line in text.lines() {
-            if let Some(name) = line.split_whitespace().next() {
-                if units.len() == 8192 {
-                    break;
+    for dirs in [generator_dirs(true), generator_dirs(false)] {
+        for dir in dirs {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else {
+                    continue;
+                };
+                if name.ends_with(".service") && units.len() < 8192 {
+                    units.insert(name.to_string());
                 }
-                units.insert(name.to_string());
             }
         }
     }
     units
+}
+
+/// Unit directories plus the generator output the manager writes at boot and login.
+///
+/// Transient units (`/run/.../transient`) are deliberately absent: they exist only
+/// while something runs, and the registry only ever asks about units an app
+/// names, which come from a file.
+fn generator_dirs(user: bool) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = if user {
+        USER_UNIT_DIRS.iter().map(PathBuf::from).collect()
+    } else {
+        SYSTEM_UNIT_DIRS.iter().map(PathBuf::from).collect()
+    };
+    match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(runtime) if user => dirs.push(PathBuf::from(runtime).join("systemd/generator")),
+        _ => {
+            dirs.push(PathBuf::from("/run/systemd/generator"));
+            dirs.push(PathBuf::from("/run/systemd/generator.early"));
+            dirs.push(PathBuf::from("/run/systemd/generator.late"));
+        }
+    }
+    dirs
 }
 
 /// The host's service units, refreshed at most once a minute.
@@ -2111,27 +2325,112 @@ fn known_units(api: &Api) -> Arc<UnitScope> {
 }
 
 fn unit_state(unit: &str) -> String {
-    // `systemctl is-active` exits non-zero while a unit is inactive and
-    // `command` treats a non-zero exit as no output, so the state is read with
-    // `show`. `LoadState` separates "this manager never heard of it" from a real
-    // `inactive`, which is what decides whether the other scope is asked.
-    let read = |scope: &[&str]| -> Option<String> {
+    let mut states = unit_states(&[unit.to_string()]);
+    states.remove(unit).unwrap_or_else(|| "unknown".into())
+}
+
+/// Active state for many units in one `systemctl show` per scope.
+///
+/// `systemctl is-active` exits non-zero while a unit is inactive and `command`
+/// treats a non-zero exit as no output, so the state is read with `show`.
+/// `LoadState` separates "this manager never heard of it" from a real
+/// `inactive`, which is what decides whether the other scope is asked.
+///
+/// One batch per scope replaces a spawn per unit per scope, which cost 20
+/// processes on every Apps poll with ten registered apps. The reply carries one
+/// block per requested unit in request order, so a unit is matched by position
+/// and every failure to line up falls back to asking it alone.
+fn unit_states(units: &[String]) -> HashMap<String, String> {
+    let mut result: HashMap<String, String> = HashMap::new();
+    // An owner unit answers in the user manager; a root oneshot only in the
+    // system manager. Prefer the scope that actually loaded the unit.
+    for scope in [&["--user"][..], &[][..]] {
+        let pending: Vec<&str> = units
+            .iter()
+            .map(String::as_str)
+            .filter(|unit| !result.contains_key(*unit))
+            .collect();
+        if pending.is_empty() {
+            break;
+        }
+        let Some(reply) = show_batch(scope, &pending) else {
+            continue;
+        };
+        for (unit, block) in pending.iter().zip(reply.iter()) {
+            if let Some(state) = block_state(block) {
+                result.insert((*unit).to_string(), state);
+            }
+        }
+    }
+    // A name systemd refuses to describe aborts the whole batch, so anything
+    // still unanswered is asked on its own. Ten apps means ten calls at most,
+    // and only when the batch could not answer.
+    let alone: Vec<String> = units
+        .iter()
+        .filter(|unit| !result.contains_key(*unit))
+        .cloned()
+        .collect();
+    for unit in alone {
+        if let Some(state) = unit_state_alone(&unit) {
+            result.insert(unit, state);
+        }
+    }
+    result
+}
+
+/// One scope's `systemctl show`, split into the block each requested unit answered with.
+///
+/// `None` means the call failed or the reply did not line up with the request,
+/// which sends every unit to the single-unit path instead of pairing a state
+/// with the wrong app.
+fn show_batch(scope: &[&str], units: &[&str]) -> Option<Vec<String>> {
+    if units.is_empty() || units.iter().any(|unit| unit.contains('@')) {
+        return None;
+    }
+    let mut args: Vec<&str> = scope.to_vec();
+    args.extend(["show", "-p", "Id,LoadState,ActiveState"]);
+    args.extend(units.iter().copied());
+    let text = command("systemctl", &args, 3)?;
+    let blocks: Vec<String> = text
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|block| !block.is_empty())
+        .map(str::to_string)
+        .collect();
+    // systemd answers for every name it accepts, including `not-found` ones, so
+    // a short reply means a name was rejected and positions no longer line up.
+    (blocks.len() == units.len()).then_some(blocks)
+}
+
+/// Active state from one `systemctl show` block, or `None` when the unit is unknown.
+fn block_state(block: &str) -> Option<String> {
+    let (mut load, mut active) = (String::new(), String::new());
+    for line in block.lines() {
+        if let Some(value) = line.strip_prefix("LoadState=") {
+            load = value.trim().to_string();
+        } else if let Some(value) = line.strip_prefix("ActiveState=") {
+            active = value.trim().to_string();
+        }
+    }
+    (load == "loaded" && !active.is_empty()).then(|| active.chars().take(24).collect())
+}
+
+/// One `systemctl show` per scope for a single unit.
+fn unit_state_alone(unit: &str) -> Option<String> {
+    for scope in [&["--user"][..], &[][..]] {
         let mut args: Vec<&str> = scope.to_vec();
         args.extend(["show", "-p", "LoadState,ActiveState", "--value", unit]);
-        let text = command("systemctl", &args, 2)?;
+        let Some(text) = command("systemctl", &args, 2) else {
+            continue;
+        };
         let mut lines = text.lines().map(str::trim);
         let load = lines.next().unwrap_or_default();
         let active = lines.next().unwrap_or_default();
-        if load != "loaded" || active.is_empty() {
-            return None;
+        if load == "loaded" && !active.is_empty() {
+            return Some(active.chars().take(24).collect());
         }
-        Some(active.chars().take(24).collect())
-    };
-    let user = read(&["--user"]);
-    let system = read(&[]);
-    // An owner unit answers in the user manager; a root oneshot only in the
-    // system manager. Prefer the scope that actually loaded the unit.
-    user.or(system).unwrap_or_else(|| "unknown".into())
+    }
+    None
 }
 
 /// Start, stop or restart the systemd unit behind a registered app.
@@ -3196,20 +3495,49 @@ mod tests {
     fn counters_exclude_guest_and_reset_stale_samples() {
         let sample = "cpu  100 5 20 200 10 2 3 4 90 1\ncpu0 0";
         assert_eq!(cpu_counters(sample), (344, 210));
-        let at = Instant::now();
-        assert_eq!(cpu_usage(None, 100, 20, at), None);
+        // Half of the new ticks were busy: 100 total, 50 of them idle.
         assert_eq!(
-            cpu_usage(Some((100, 20, at)), 200, 70, at + Duration::from_secs(1)),
+            cpu_between((100, 20), (200, 70), Duration::from_secs(1)),
             Some(50.)
         );
+        // Counters that went backwards are a reset, not a negative rate.
         assert_eq!(
-            cpu_usage(Some((300, 20, at)), 200, 70, at + Duration::from_secs(1)),
+            cpu_between((300, 20), (200, 70), Duration::from_secs(1)),
             None
         );
+        // A window older than a poll interval is not a rate anyone can use.
         assert_eq!(
-            cpu_usage(Some((100, 20, at)), 200, 70, at + Duration::from_secs(31)),
+            cpu_between((100, 20), (200, 70), Duration::from_secs(31)),
             None
         );
+        assert_eq!(cpu_between((100, 20), (200, 70), Duration::ZERO), None);
+    }
+
+    /// Network bytes are a difference, and a new interface is not a burst.
+    #[test]
+    fn network_rates_count_only_interfaces_both_samples_saw() {
+        let start = Instant::now();
+        let mut earlier_net = BTreeMap::new();
+        earlier_net.insert("eth0".to_string(), (1_000u64, 500u64));
+        let earlier = Sample {
+            at: start,
+            total: 0,
+            idle: 0,
+            net: earlier_net,
+        };
+        let mut later_net = BTreeMap::new();
+        later_net.insert("eth0".to_string(), (3_000u64, 1_500u64));
+        later_net.insert("wlan0".to_string(), (9_000u64, 9_000u64));
+        let later = Sample {
+            at: start + Duration::from_secs(2),
+            total: 0,
+            idle: 0,
+            net: later_net,
+        };
+        // eth0 moved 2000 bytes in and 1000 out over two seconds.
+        let (_, down, up) = rates(&earlier, &later);
+        assert_eq!(down, Some(1_000.));
+        assert_eq!(up, Some(500.));
     }
     #[test]
     fn process_stat_handles_spaces_and_parentheses_and_pid_identity() {

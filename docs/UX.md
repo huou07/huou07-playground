@@ -38,7 +38,11 @@ reason, never `0 RPM`, because a stopped fan and a missing sensor are different
 claims. Metric cards are independent of each other: hiding one through Settings →
 Visible metrics must leave the rest of the sample and the refresh cadence intact.
 Fans and the Network rate ride the existing `/api/metrics` payload, so adding
-them costs no extra request or mobile data.
+them costs no extra request or mobile data. A rate the host can measure is never
+painted as `—`: the first sample after sign-in or a return to the tab measures a
+short window of its own, so CPU% and the network rate are numbers from the first
+frame. App icons are downloaded once per app and reused across the 15 s refresh
+instead of being refetched with every rebuild of the app grid.
 
 Home is also the old System page: Machine, Memory, Graphics engines and Drives
 appear below the cards, so there is one page to read instead of two overlapping
