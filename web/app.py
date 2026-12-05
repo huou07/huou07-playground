@@ -91,12 +91,36 @@ def configured_port(service_id: str, field: str = "backend_port", default: int =
     return next((item[field] for item in PRIVATE_SERVICES if item["id"] == service_id), default)
 
 
-# WireGuard Easy runs under Kiri since the 2026-11-24 container migration;
-# the retired WireGuard Easy unit name is kept as a fallback for older installs.
-WG_EASY_SERVICES = ("kiri-wg-easy.service", "huou07-wg-easy.service")
+# WireGuard Easy runs under Kiri since the 2026-11-24 container migration. The
+# namespaced names are probed only when the account they belong to is known, so
+# no install's login name is written into the source.
+def _owner_prefix() -> str:
+    name = os.environ.get("TS_OWNER", "")
+    if not name:
+        try:
+            name = pwd.getpwuid(os.geteuid()).pw_name
+        except (KeyError, OSError):
+            name = ""
+    return name.lower()
+
+
+WG_EASY_SERVICES = tuple(
+    name for name in (
+        "kiri-wg-easy.service",
+        f"{_owner_prefix()}-wg-easy.service" if _owner_prefix() else "",
+        "wg-easy.service",
+    ) if name
+)
 WG_EASY_SERVICE = next((name for name in WG_EASY_SERVICES if (Path("/etc/systemd/system") / name).is_file()), WG_EASY_SERVICES[0])
 WG_EASY_UNIT = Path("/etc/systemd/system") / WG_EASY_SERVICE
-WG_STATUS_FILE = Path("/var/lib/huou07-wg-easy-status/status.json")
+# The collector's state directory is deployment configuration, so both the
+# neutral name and the name an older install used are accepted; nothing here
+# assumes one host's login name.
+WG_STATUS_CANDIDATES = (
+    Path("/var/lib/ts-wg-easy-status/status.json"),
+    Path("/var/lib/huou07-wg-easy-status/status.json"),
+)
+WG_STATUS_FILE = Path(os.environ.get("WG_STATUS_FILE", str(WG_STATUS_CANDIDATES[0])))
 _prev_cpu: tuple[int, int, float] | None = None
 _prev_net: tuple[float, dict[str, tuple[int, int]]] | None = None
 _prev_processes: dict[int, tuple[int, int]] = {}
@@ -107,7 +131,14 @@ PRIVATE_WG_PORTS = tuple(
     for item in PRIVATE_SERVICES if item["relay"]
 )
 PRIVATE_SERVICE_PORTS = tuple(item["wireguard_port"] for item in PRIVATE_SERVICES)
-DSH_URL_FILE = Path(os.environ.get("DSH_URL_FILE", "/run/huou07-dsh-link/url"))
+DSH_URL_CANDIDATES = (Path("/run/ts/dsh-link-url"), Path("/run/huou07-dsh-link/url"))
+
+
+def _first_existing(paths: tuple[Path, ...]) -> Path:
+    return next((item for item in paths if item.exists()), paths[0])
+
+
+DSH_URL_FILE = Path(os.environ.get("DSH_URL_FILE", str(_first_existing(DSH_URL_CANDIDATES))))
 _private_proxy_slots = threading.BoundedSemaphore(32)
 APP_ICON_PLACEHOLDER = base64.b64decode("R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=")
 
@@ -645,7 +676,9 @@ def wg_easy_needs_setup() -> bool:
 
 def wg_status_sample() -> dict | None:
     try:
-        sample = json.loads(Path(os.environ.get("WG_STATUS_FILE", str(WG_STATUS_FILE))).read_text())
+        sample = json.loads(
+            Path(os.environ.get("WG_STATUS_FILE", str(_first_existing(WG_STATUS_CANDIDATES)))).read_text()
+        )
         now = time.time()
         sampled_at = sample.get("sampled_at")
         peer_count = sample.get("peer_count")

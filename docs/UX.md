@@ -181,9 +181,12 @@ operations have specific recoverable states. Empty directories offer New folder.
 
 The dashboard installs to a phone home screen and reopens without a network. The
 manifest ships a standalone display, the four icons and Home/Files/Terminal
-shortcuts; Settings offers an Install row only when the browser reports the app is
-installable, and it never floats a prompt over the metrics. The service worker
-precaches the shell, so a second visit transfers no interface bytes, while a
+shortcuts. There is no Install card in Settings: it carried a paragraph and a
+button that only appeared when the browser fired `beforeinstallprompt`, which
+Chrome never does twice, so the everyday state was a card explaining why it could
+not help. Installation is the browser's own menu, and `pwa.js` no longer calls
+`preventDefault` on the prompt, so that menu path stays available. The service
+worker precaches the shell, so a second visit transfers no interface bytes, while a
 deploy is picked up automatically: the worker compares the served HTML with its
 cached copy in the background and reloads the open page once when the build
 changed. Owner data is never cached — every `/api/` request still reaches the

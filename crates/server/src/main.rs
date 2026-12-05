@@ -32,11 +32,94 @@ pub fn random_token() -> Result<String, String> {
         .map_err(|_| "Random source unavailable")?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
+/// The account this process serves: `TS_OWNER` when set, else the account the
+/// process already runs as.
+///
+/// The packaged install keeps `/var/lib` state for a dedicated service account,
+/// so it sets `TS_OWNER`; a single-user install runs as the owner and must not
+/// carry any other account's name. Falling back to the effective uid means the
+/// same binary is correct on both layouts and on a host whose login is not the
+/// one the package was first built for.
+pub fn owner_account() -> Result<String, String> {
+    if let Some(owner) = std::env::var_os("TS_OWNER") {
+        let owner = owner.to_string_lossy().into_owned();
+        if !owner.is_empty() {
+            return Ok(owner);
+        }
+    }
+    current_account()
+}
+
+/// Home directory of the account this process runs as, read from NSS.
+///
+/// Used only when `HOME` is absent, which happens for a system service that was
+/// started without a login environment. Asking the account database keeps the
+/// layout correct on a host whose home directory is not under `/home`.
+pub fn current_home() -> Option<PathBuf> {
+    // SAFETY: `geteuid` takes no arguments and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let mut buf = vec![0u8; 16384];
+    // SAFETY: an all-zero `passwd` is a valid value; every pointer in it is null.
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut result = std::ptr::null_mut();
+    // SAFETY: `entry` is zeroed and valid for `getpwuid_r` to fill, `buf` is
+    // writable for its full length, and both outlive the call.
+    let rc = unsafe {
+        libc::getpwuid_r(
+            uid,
+            &mut entry,
+            buf.as_mut_ptr() as *mut _,
+            buf.len(),
+            &mut result,
+        )
+    };
+    if rc == 0 && !result.is_null() && !entry.pw_dir.is_null() {
+        // SAFETY: `pw_dir` points inside `buf`, which is still alive.
+        let dir = unsafe { std::ffi::CStr::from_ptr(entry.pw_dir) }
+            .to_string_lossy()
+            .into_owned();
+        if !dir.is_empty() {
+            return Some(PathBuf::from(dir));
+        }
+    }
+    None
+}
+
+fn current_account() -> Result<String, String> {
+    // SAFETY: `geteuid` takes no arguments and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let mut buf = vec![0u8; 16384];
+    // SAFETY: an all-zero `passwd` is a valid value; every pointer in it is null.
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut result = std::ptr::null_mut();
+    // SAFETY: `entry` is zeroed and valid for `getpwuid_r` to fill, `buf` is
+    // writable for its full length, and both outlive the call. Failure is read
+    // from `rc`/`result` before `entry` is touched.
+    let rc = unsafe {
+        libc::getpwuid_r(
+            uid,
+            &mut entry,
+            buf.as_mut_ptr() as *mut _,
+            buf.len(),
+            &mut result,
+        )
+    };
+    if rc == 0 && !result.is_null() && !entry.pw_name.is_null() {
+        // SAFETY: `pw_name` points inside `buf`, which is still alive, and the
+        // lookup above proved it NUL-terminated.
+        Ok(unsafe { std::ffi::CStr::from_ptr(entry.pw_name) }
+            .to_string_lossy()
+            .into_owned())
+    } else {
+        Err("Owner account is not resolvable".into())
+    }
+}
 pub fn user_ids(name: &str) -> Result<(u32, u32), String> {
     let name = std::ffi::CString::new(name).map_err(|_| "Invalid account")?;
     let mut buf = vec![0u8; 16384];
     // SAFETY: zeroed `passwd` is a valid buffer for `getpwnam_r` to fill; the
     // call reports failure through `rc` and `result`, both checked below.
+    // SAFETY: an all-zero `passwd` is a valid value; every pointer in it is null.
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
     let mut result = std::ptr::null_mut();
     // SAFETY: `name` is NUL-terminated and `buf` is writable for `buf.len()`

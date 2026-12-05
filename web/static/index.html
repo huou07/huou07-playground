@@ -177,7 +177,6 @@
               <label><input type="checkbox" data-metric-setting="fans"> Fan speed</label>
               <label><input type="checkbox" data-metric-setting="network"> Network</label>
             </fieldset></section>
-            <section class="panel"><div class="panel-heading"><h2>Install</h2><span class="badge" id="pwa-state">Checking</span></div><p class="panel-note">Home-screen install. Owner data stays live.</p><button class="subtle-button" id="pwa-install" type="button" hidden>Add to home screen</button></section>
             <section class="panel app-registry-panel settings-integrations"><div class="panel-heading"><h2>Application registry</h2><span class="panel-caption" id="app-registry-status">Loading…</span></div>
               <button type="button" class="subtle-button" id="apps-discover">Detect web services</button>
               <button type="button" class="subtle-button" id="apps-vpn">Manage app VPN relays</button>
@@ -192,7 +191,7 @@
                   <label class="wide">Health URL (optional)<input name="health_url" type="url" maxlength="2048" placeholder="http://127.0.0.1:4096/health" autocomplete="url"></label>
                   <label class="wide" id="app-clear-health-wrap" hidden><span><input name="clear_health" type="checkbox"> Remove the current health check</span></label>
                   <label class="wide">Management URL (optional)<input name="management_url" type="url" maxlength="2048" autocomplete="url"></label>
-                  <label class="wide">Systemd unit (optional)<input name="service" maxlength="96" placeholder="huou07-litellm-proxy.service" autocomplete="off"></label>
+                  <label class="wide">Systemd unit (optional)<input name="service" maxlength="96" placeholder="my-app.service" autocomplete="off"></label>
                 </div>
                 <p class="panel-note">Health URLs are checked from the server: localhost or 127.0.0.1 only. A systemd unit adds start, stop and restart on the card.</p>
                 <div class="app-form-actions"><button class="app-open" type="submit" id="app-save">Add application</button><button class="app-manage" type="button" id="app-cancel" hidden>Cancel edit</button><span id="app-form-status" role="status" aria-live="polite"></span></div>

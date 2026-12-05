@@ -104,7 +104,7 @@ unsafe extern "C" fn converse(
     PAM_SUCCESS
 }
 fn authenticate(v: &Value) -> Result<Value> {
-    let expected = std::env::var("TS_OWNER").unwrap_or_else(|_| "huou07".into());
+    let expected = crate::owner_account()?;
     if v["username"].as_str() != Some(&expected) {
         return Err("Invalid owner credentials".into());
     }
@@ -174,7 +174,7 @@ pub(crate) fn actor(v: &Value) -> Result<std::process::Child> {
     let user = if area == "nas" && !single_user() {
         "turtle-shell"
     } else {
-        "huou07"
+        &crate::owner_account()?
     };
     let (uid, gid) = crate::user_ids(user)?;
     // Storage inherits the owner's actual Unix group rights; workers still drop
