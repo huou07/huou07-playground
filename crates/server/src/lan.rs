@@ -140,7 +140,9 @@ fn pause(span: Duration) {
         if !RUNNING.load(Ordering::SeqCst) {
             return;
         }
-        std::thread::sleep(STOP_SLICE.min(span - start.elapsed()));
+        // `saturating_sub` because the clock may pass the deadline between the
+        // loop test and the subtraction; a plain `-` would panic on underflow.
+        std::thread::sleep(STOP_SLICE.min(span.saturating_sub(start.elapsed())));
     }
 }
 
