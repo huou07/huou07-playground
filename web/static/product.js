@@ -410,7 +410,7 @@
           if (searching) tile.append(el('small', entry.path, 'file-tile-path'), button('Open folder', () => load(entry.path.slice(0, entry.path.lastIndexOf('/')) || '/'), 'file-open file-tile-folder'));
           gridBody.append(tile);
         }
-        const empty = el('p', searching ? 'No matching filenames in the searched scope.' : 'This folder is empty. Drop files here, create a folder, or upload.', 'panel-note file-empty');
+        const empty = el('p', searching ? 'No matching filenames.' : 'This folder is empty. Drop files or upload.', 'panel-note file-empty');
         empty.dataset.fileEmpty = '';
         if (entries.length) empty.hidden = true;
         gridBody.append(empty);
@@ -433,7 +433,7 @@
           tbody.append(row);
         }
         const row = el('tr', undefined, 'empty-row'); row.dataset.fileEmpty = '';
-        const cell = el('td', searching ? 'No matching filenames in the searched scope.' : 'This folder is empty. Create a folder or upload a file.'); cell.colSpan = 4; row.append(cell);
+        const cell = el('td', searching ? 'No matching filenames.' : 'This folder is empty. Create a folder or upload.'); cell.colSpan = 4; row.append(cell);
         if (entries.length) row.hidden = true;
         tbody.append(row);
       }
@@ -751,7 +751,7 @@
       for(const relay of data.relays||[]) {
         const row=el('div',undefined,'product-scan-row');row.append(el('strong',relay.name),el('p',relay.target+' → '+relay.host+':'+relay.port+' · '+(relay.listening?'Listening':'Unavailable — remove and detect again')));
         row.append(button('Remove relay',()=>{
-          const confirm=dialog('Remove VPN relay');confirm.add(el('p','Close '+relay.host+':'+relay.port+' and disconnect its active relay connections. The app and its saved shortcut remain.'));
+          const confirm=dialog('Remove VPN relay');confirm.add(el('p','Closes '+relay.host+':'+relay.port+' and disconnects its connections. The app and shortcut remain.'));
           const remove=button('Confirm removal',async()=>{remove.disabled=true;try{await api('/api/setup/vpn/apps/remove',{method:'POST',body:{port:relay.port}});confirm.close();await load();}catch(error){message(confirm.status,error.message,true);remove.disabled=false;}},'danger');confirm.actions.append(remove);
         }));list.append(row);
       }

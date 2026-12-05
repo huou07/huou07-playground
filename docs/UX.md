@@ -76,6 +76,15 @@ unreadable firewall is reported as unreadable, never as inactive. The owner boun
 PAM sign-in dialog, the session cookie and WireGuard for remote access, described
 in [SECURITY.md](SECURITY.md).
 
+Settings carries only controls: appearance, link behaviour, refresh interval,
+which Home cards are visible, home-screen install and the application registry.
+A card that only repeated a figure shown elsewhere (the old `Integrations` rows
+for dashboard data, WireGuard, Tailscale and applications) or that explained the
+install model with no control (the old `Single-user install` card) is gone; the
+same facts remain on the sidebar status line, the Network page and the registry
+counter. Each figure appears once, and a panel never restates its own heading —
+stated once here so later additions do not reintroduce a second copy.
+
 Application cards carry Start, Stop and Restart for the systemd unit behind an
 app. The controls exist only when the server resolved a unit for that entry, and
 the server never takes a unit name from the browser: it matches the app against
