@@ -113,9 +113,13 @@ private address (default port 8766, never the loopback port), adds one firewalle
 rule scoped to the LAN subnet, and prints the URL next to the badge while it is
 on. Sign-in is never bypassed: the LAN listener forwards the TCP stream to the
 same origin server, so cookie, CSRF and origin checks all still apply. Turning it
-off closes the socket and removes the rule. The badge changes from "Private ·
-owner only" to "Private · sign-in required on LAN", which is the promise the
-switch makes.
+off is immediate and total: the listener is joined (its socket is closed), every
+connection the forwarder was carrying is shut down, and every `ufw` rule that
+lets the port in is deleted and verified gone — a rule left over from an old
+subnet is swept too, and none of that waits on the host still having a LAN
+address. The badge changes from "Private · owner only" to "Private · sign-in
+required on LAN", which is the promise the switch makes; while it says "owner
+only" there is no socket to reach.
 - **Storage** is the complete host file manager and it also opens on icons, not
   text: the same tile grid is the default surface, and a segmented Icons/List
   switch in the view toolbar swaps in a sortable paginated table for column work.

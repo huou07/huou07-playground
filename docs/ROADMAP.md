@@ -5,6 +5,53 @@ ARCHITECTURE, source coverage in IMPLEMENTATION and dated evidence below.
 Vocabulary: planned, in progress, implemented, CI-verified, owner-accepted, blocked.
 A check or source artifact never implies owner acceptance.
 
+## Switching LAN sharing off really closes the port, 2026-12-05 — implemented
+
+Owner report: after turning `Share on LAN` off, `http://192.168.1.8:8766/` was
+still reported reachable on the LAN. Measured first, on the live host: no socket
+listened on 8766, no `ufw` rule for it remained, `lan.json` said
+`{"enabled":false}`, and the only trace was `[UFW BLOCK] … DPT=8766` from the
+phone at `192.168.1.2` — the attempts arrived and were dropped. Replaying the
+service journal showed the switch had been turned **on** at 11:50:20 and 11:51:31
+and off 17–26 s later, which is the window in which the port was genuinely open.
+
+Two defects made that window possible, both in `crates/server/src/lan.rs`:
+
+| Defect | Line before the fix | Effect |
+|---|---|---|
+| Address lookup gated the whole switch | `let address = lan_address().ok_or(…)?;` as the first statement of `set()` | turning off failed with `400` whenever the default route was momentarily unusable, and `stop()` was never reached — the port stayed open and `restore()` reopened it at the next boot |
+| `stop()` was a flag before a join | `write_preferences(false, &address)?;` then `stop(); RUNNING.store(false)` | if the preference write failed the listener thread kept accepting, and the UI was told sharing was off |
+
+Now, in the same file: `stop()` clears the flag, **joins** the accept thread (the
+listener binding is a local, so its drop is the close), waits for `BOUND` to go
+false, and shuts down every forwarded socket in the connection registry;
+`turn_off()` runs `stop()` first and needs no address; `close_firewall()` reads
+`ufw status numbered`, deletes every `8766/tcp … ALLOW` rule whatever subnet it
+names, and re-reads to confirm none survived; `restore()` reconciles an
+`enabled:false` preference by sweeping instead of trusting it, and with sharing
+on it opens the rule off the startup path only once the socket is bound;
+`turn_on()` waits up to 5 s for the bind and undoes the preference when it
+cannot bind.
+
+Verification: `make check` exit 0 (139 Python, 62 Rust, clippy and fmt clean),
+`npm run test:e2e` 34 passed. New Rust contracts:
+`lan::tests::stopping_sharing_releases_the_port_before_it_returns`,
+`lan::tests::closing_does_not_need_a_lan_address`,
+`lan::tests::stopping_sharing_ends_the_connections_it_was_forwarding`,
+`lan::tests::every_lan_rule_is_found_whatever_subnet_it_was_written_for`. They
+assert with a fresh `TcpListener::bind` rather than a refused connect (a connect
+can be refused while an old listening socket is still in the kernel), and they
+bind a free port through the test-only `TEST_PORT` override instead of `8766`,
+because the first version of the contract failed on CI where the address under
+test was not local to the runner. 25 consecutive full-suite runs on this host
+passed.
+Live probe against an isolated server on port 8898 with a real owner session:
+turning off returned 200 with no listener left, a stale `10.9.0.0/24` rule was
+removed along with the real one, an in-flight LAN download was dropped in
+0.5 s, two consecutive offs both returned 200, and with an **immutable**
+`lan.json` the switch still closed the port while reporting only the preference
+error. Deployed to `~/.local/lib/turtle-shell/releases/20261205053119`.
+
 ## Apps and Home answer on the first poll, 2026-12-05 — implemented
 
 The owner reported that Apps and Home took seconds to show data after sign-in,
