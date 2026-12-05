@@ -114,7 +114,8 @@ claims, CI and disposable systemd/DAC/namespace package acceptance remain separa
 evidence classes. Unsupported capabilities are an explicit incomplete
 gate, never a skip presented as a pass.
 Start with Linux amd64 .deb; other Linux architectures need their own evidence.
-Non-Linux platforms remain Coming soon.
+Non-Linux platforms remain unsupported: macOS and Windows get no build, and
+Settings shows no placeholder row for them.
 
 ## Framework checks and current executable entrypoints
 

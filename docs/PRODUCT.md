@@ -4,7 +4,8 @@
 
 Turtle Shell is an open source, compact Linux web control panel for one owner to manage
 their machine, isolate coding agents and privately manage files. Keep the current
-design language. Ship Linux .deb first; other platforms display "Coming soon".
+design language. Ship Linux .deb first; other platforms are documented as
+unsupported rather than shown as a placeholder row in Settings.
 Rust is the target implementation for backend and OS integration. Support customization through documented configuration,
 UI preferences and versioned policy templates. Extensibility starts with typed
 internal adapters and versioned APIs; add extension boundaries for demonstrated

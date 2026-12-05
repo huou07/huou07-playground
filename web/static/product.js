@@ -55,19 +55,19 @@
     const publicEndpoint = ['/api/owner/session', '/api/owner/login'].includes(path);
     if (!publicEndpoint && !session) {
       await window.tsSessionReady;
-      if (!session) { signIn(); throw new Error('Owner sign in required. Sign in, then retry.'); }
+      if (!session) { signIn(); throw new Error('Owner sign in required.'); }
     }
     const headers = new Headers(options.headers);
     if (csrf && path.startsWith('/api/')) headers.set('X-TS-CSRF', csrf);
     const requestSession = session;
     const response = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...options, headers });
-    if (!publicEndpoint && requestSession !== session) throw new Error('Owner session changed. Retry after signing in.');
+    if (!publicEndpoint && requestSession !== session) throw new Error('Owner session changed.');
     if (response.status === 401 && !publicEndpoint) {
       session = null; csrf = ''; account.textContent = 'Owner sign in'; forgetSession();
       for (const browser of browsers) browser.clear();
       for (const open of document.querySelectorAll('.product-dialog')) open.close();
       window.dispatchEvent(new CustomEvent('ts-owner-session', { detail: false }));
-      signIn(); throw new Error('Owner session expired. Sign in, then retry.');
+      signIn(); throw new Error('Owner session expired.');
     }
     return response;
   }
@@ -79,7 +79,7 @@
     if (!response.ok) {
       let detail;
       try { const body = await response.json(); detail = body.error || body.message; } catch {}
-      throw new Error(typeof detail === 'string' ? detail : 'Request failed (' + response.status + '). Retry after checking access and server status.');
+      throw new Error(typeof detail === 'string' ? detail : 'Request failed (' + response.status + ').');
     }
     return response.status === 204 ? {} : response.json();
   }
@@ -112,15 +112,15 @@
     username.autocomplete = 'username'; password.autocomplete = 'current-password'; username.required = password.required = true;
     const submit = el('button', 'Sign in', 'primary'); submit.type = 'submit';
     form.append(label('Username', username), label('Password', password), submit);
-    d.add(el('p', 'Use the owner account configured on this server. Workers cannot administer this dashboard.', 'panel-note'), form);
+    d.add(el('p', 'Owner account configured on this server.', 'panel-note'), form);
     form.addEventListener('submit', async (event) => {
       event.preventDefault(); submit.disabled = true; message(d.status, 'Signing in…');
       try {
         const login = await api('/api/owner/login', { method: 'POST', body: { username: username.value, password: password.value } });
         csrf = typeof login.csrf === 'string' ? login.csrf : '';
-        if (!csrf) throw new Error('Owner sign-in proof is unavailable. Retry signing in.');
+        if (!csrf) throw new Error('Owner sign-in proof unavailable.');
         password.value = ''; sessionReady = null;
-        if (!await loadSession()) throw new Error('Owner session could not be confirmed. Retry signing in.'); d.close(); loginDialog = null; await route();
+        if (!await loadSession()) throw new Error('Owner session unconfirmed.'); d.close(); loginDialog = null; await route();
       } catch (error) { password.value = ''; message(d.status, error.message, true); }
       finally { submit.disabled = false; }
     });
@@ -161,7 +161,7 @@
     d.node.addEventListener('close', () => controller.abort());
     const link = el('a', 'Download file'); link.download = ''; d.add(link);
     const extension = entry.name.split('.').at(-1).toLowerCase();
-    message(d.status, 'Preparing private file access…');
+    message(d.status, 'Preparing access…');
     try {
       link.href = await fileTicket('download', area, entry.path, controller.signal);
       if (!d.node.isConnected) return;
@@ -169,17 +169,17 @@
         const url = await fileTicket('preview', area, entry.path, controller.signal);
         if (!d.node.isConnected) return;
         const image = el('img'); image.alt = entry.name; image.loading = 'lazy'; image.src = url;
-        image.addEventListener('error', () => message(d.status, 'Image preview unavailable. Download the file to inspect it.', true)); d.add(image);
-        message(d.status, 'Image preview · the private access link expires after 15 minutes. Reopen to refresh.');
+        image.addEventListener('error', () => message(d.status, 'Image preview unavailable; download the file.', true)); d.add(image);
+        message(d.status, 'Image preview · link expires in 15 minutes.');
       } else if (['mp4', 'webm', 'ogg', 'mov', 'm4v'].includes(extension)) {
         const url = await fileTicket('preview', area, entry.path, controller.signal);
         if (!d.node.isConnected) return;
         const video = el('video'); video.controls = true; video.preload = 'metadata'; video.src = url;
-        video.addEventListener('error', () => message(d.status, 'This browser cannot play this video. Download the original file.', true));
+        video.addEventListener('error', () => message(d.status, 'Browser cannot play this video; download the file.', true));
         d.add(video); d.node.addEventListener('close', () => { video.pause(); video.removeAttribute('src'); video.load(); });
-        message(d.status, 'Video preview · reopen after 15 minutes to refresh private access.');
+        message(d.status, 'Video preview · link expires in 15 minutes.');
       } else if (['txt','md','json','csv','log','toml','yaml','yml','rs','py','js','css','sh','conf','ini'].includes(extension)) {
-        message(d.status, 'Loading bounded text preview…');
+        message(d.status, 'Loading text preview…');
         const response = await ownerFetch(fsUrl('preview', area, entry.path), { signal: controller.signal });
         if (!response.ok) throw new Error('Preview unavailable (' + response.status + ').');
         const reader = response.body.getReader(); const decoder = new TextDecoder(); let text = '', bytes = 0, truncated = false;
@@ -189,8 +189,8 @@
           if (bytes >= 262144) { truncated = true; await reader.cancel(); break; }
         }
         text += decoder.decode(); if (!d.node.isConnected) return; d.add(el('pre', text));
-        message(d.status, truncated ? 'Preview limited to 256 KiB. Download for the complete file.' : 'Text preview · content is displayed as text.');
-      } else message(d.status, 'Preview unavailable for this format. HTML, SVG, and active documents are download only.');
+        message(d.status, truncated ? 'Preview limited to 256 KiB; download for the rest.' : 'Text preview.');
+      } else message(d.status, 'No preview for this format; download only.');
     } catch (error) { if (error.name !== 'AbortError' && d.node.isConnected) message(d.status, error.message, true); }
   }
   // Shared file manager used by Files (icon grid) and Storage (full manager).
@@ -246,7 +246,7 @@
     const up = button('Up', () => load(parent || '/'));
     const copyPath = button('Copy path', async () => {
       try { await navigator.clipboard.writeText(path); message(status, 'Path copied.'); }
-      catch { pathInput.select(); message(status, 'Clipboard unavailable. Copy the selected path.'); }
+      catch { pathInput.select(); message(status, 'Clipboard blocked; copy the selected path.'); }
     });
     // The address form lives in `Tools`, which is the one place a typed path is
     // asked for; it is a normal input there, not a nested disclosure.
@@ -271,16 +271,16 @@
     searchInput.type = 'search'; searchInput.placeholder = 'Find a name…'; searchInput.maxLength = 512; searchInput.required = true;
     searchInput.setAttribute('aria-label', area === 'nas' ? 'Search NAS filenames' : 'Search Storage filenames'); recursiveSearch.checked = true;
     const searchSubmit = el('button', 'Search'); searchSubmit.type = 'submit';
-    const cancelSearch = button('Cancel search', () => { searchController?.abort(); requestEpoch++; busy = false; cancelSearch.hidden = true; searchSubmit.disabled = false; update(); message(status, 'Search canceled. No files changed.'); }); cancelSearch.hidden = true;
+    const cancelSearch = button('Cancel search', () => { searchController?.abort(); requestEpoch++; busy = false; cancelSearch.hidden = true; searchSubmit.disabled = false; update(); message(status, 'Search canceled.'); }); cancelSearch.hidden = true;
     searchForm.append(searchInput, label('Include subfolders', recursiveSearch), searchSubmit, cancelSearch, button('Clear search', () => { searchInput.value = ''; load(path); }));
     searchForm.addEventListener('submit', async event => {
       event.preventDefault(); searchController?.abort(); const controller = new AbortController(); searchController = controller;
-      const epoch = ++requestEpoch; busy = true; update(); cancelSearch.hidden = false; searchSubmit.disabled = true; message(status, 'Searching filenames in this folder…');
+      const epoch = ++requestEpoch; busy = true; update(); cancelSearch.hidden = false; searchSubmit.disabled = true; message(status, 'Searching filenames…');
       try {
         const data = await api('/api/fs/search', { method: 'POST', body: { area, path, query: searchInput.value, recursive: recursiveSearch.checked }, signal: controller.signal });
         if (epoch !== requestEpoch || !session) return;
         searching = true; entries = data.entries || []; total = data.total ?? entries.length; selected.clear(); offset = 0; render();
-        message(status, `${total} matches · ${data.visited} names checked. ` + (data.partial ? 'Partial results: some folders were skipped or a search limit was reached. Narrow the folder or filename. ' : '') + 'Filenames only; file contents were not read.');
+        message(status, `${total} matches · ${data.visited} names checked. ` + (data.partial ? 'Partial results: some folders were skipped or a limit was reached. ' : '') + 'Filenames only; file contents were not read.');
       } catch (error) { if (epoch === requestEpoch) message(status, error.name === 'AbortError' ? 'Search canceled.' : error.message, error.name !== 'AbortError'); }
       finally { if (epoch === requestEpoch) { busy = false; update(); cancelSearch.hidden = true; searchSubmit.disabled = false; } }
     });
@@ -320,7 +320,7 @@
         selectionInfo.replaceChildren();
         const heading = el('h3', picked.length > 1 ? picked.length + ' selected' : 'Selection');
         selectionInfo.append(heading);
-        if (!picked.length) selectionInfo.append(el('p', 'Select a file or folder to see its details here.', 'panel-note'));
+        if (!picked.length) selectionInfo.append(el('p', 'Select a file for details.', 'panel-note'));
         else if (picked.length === 1) {
           const entry = picked[0];
           selectionInfo.append(el('strong', entry.name, 'product-side-name'));
@@ -507,7 +507,7 @@
     async function load(nextPath = path, nextOffset = 0) {
       if (!session) { message(status, 'Owner sign in required.'); signIn(); return; }
       searchController?.abort(); const epoch = ++requestEpoch; searching = false; cancelSearch.hidden = true; searchSubmit.disabled = false;
-      busy = true; update(); message(status, 'Loading files…');
+      busy = true; update(); message(status, 'Loading…');
       // The first navigation has to know the readable places before it can pick
       // a start folder, so it waits; later ones refresh them in the background.
       if (!placesLoaded) await loadPlaces();
@@ -523,22 +523,22 @@
           // One compact line instead of four tall cells: the readout is context,
           // not the point of the page, and every saved row goes to the items.
           const c = data.capacity;
-          capacity.append(el('p', `Capacity ${units(c.total)} · ${units(c.used)} used · ${units(c.free)} free · ${units(c.available)} available to you. Free includes reserved blocks; 1 GiB = 1,073,741,824 bytes.`, 'product-capacity-line'));
+          capacity.append(el('p', `Capacity ${units(c.total)} · ${units(c.used)} used · ${units(c.free)} free · ${units(c.available)} available`, 'product-capacity-line'));
         }
         if (area === 'nas') privacy.textContent = data.private === true ? 'Private · server confirmed' : 'Isolation unconfirmed';
         renderPlaces();
         render();
         message(status, icons
           ? `${total} item${total === 1 ? '' : 's'} in ${path}`
-          : (area === 'nas' ? (data.private === true ? 'Private owner NAS confirmed by the service.' : 'The server has not confirmed NAS privacy. Refresh status before uploading private data.') : 'Listed with owner OS rights. Some host paths may be inaccessible.'));
-        if (entries.some(entry => entry.temporary)) status.textContent += ' Incomplete uploads were retained after interruption. Inspect or explicitly delete them; no automatic deletion occurs.';
+          : (area === 'nas' ? (data.private === true ? 'Private NAS confirmed.' : 'NAS privacy unconfirmed.') : 'Owner OS rights; some host paths may be inaccessible.'));
+        if (entries.some(entry => entry.temporary)) status.textContent += ' Incomplete uploads retained; delete them explicitly.';
       } catch (error) {
         if (epoch === requestEpoch) {
           // A root the account may not list is an expected state on a hardened
           // host, not a broken page: explain it and point at readable places.
           const denied = /permission denied/i.test(error.message || '');
           message(status, denied
-            ? `This folder cannot be listed by your account (${nextPath}). Choose a place below instead.`
+            ? `Cannot list ${nextPath}; choose a place below.`
             : error.message, true, denied ? 'notice' : 'error');
         }
       }
@@ -551,7 +551,7 @@
       form.append(label('Name (no overwrite)', field), submit); d.add(form);
       form.addEventListener('submit', async event => {
         event.preventDefault();
-        if (field.value === '.' || field.value === '..' || /[\\/]/.test(field.value)) { message(d.status,'Choose an ordinary file or folder name.',true); return; }
+        if (field.value === '.' || field.value === '..' || /[\\/]/.test(field.value)) { message(d.status,'Enter a plain file or folder name.',true); return; }
         submit.disabled = true;
         try { await callback(field.value); d.close(); await load(); }
         catch (error) { message(d.status, error.message, true); }
@@ -568,7 +568,7 @@
     uploadInput.addEventListener('change', async () => { const files = [...uploadInput.files]; uploadInput.value = ''; if (files.length) upload(files); });
     async function upload(files) {
       const d = dialog('Upload to ' + path), progress = el('progress'); progress.max = 100; progress.value = 0;
-      d.add(el('p','Existing files are never overwritten. A canceled transfer may already have completed; refresh to check.'), progress);
+      d.add(el('p','Never overwrites. A canceled transfer may have completed; refresh to check.'), progress);
       let canceled = false, xhr = null;
       d.node.addEventListener('cancel', () => { canceled = true; xhr?.abort(); });
       d.node.addEventListener('close', () => { canceled = true; xhr?.abort(); });
@@ -582,7 +582,7 @@
             xhr.setRequestHeader('X-TS-CSRF', csrf); xhr.withCredentials = true;
             xhr.upload.addEventListener('progress', event => { if (event.lengthComputable) progress.value = event.loaded / event.total * 100; });
             xhr.onload = () => { if (xhr.status >= 200 && xhr.status < 300) resolve(); else { if (xhr.status === 401) signIn(); let detail = 'HTTP ' + xhr.status; try { detail = JSON.parse(xhr.responseText).error || detail; } catch {} reject(new Error(String(detail))); } };
-            xhr.onerror = () => reject(new Error('Network error; retry after refreshing.')); xhr.onabort = () => reject(new Error('Canceled. Refresh to check whether finalization completed.'));
+            xhr.onerror = () => reject(new Error('Network error; refresh and retry.')); xhr.onabort = () => reject(new Error('Canceled; refresh to check the result.'));
             xhr.send(file);
           }); results.push(file.name + ': uploaded');
         } catch (error) { results.push(file.name + ': ' + error.message); }
@@ -591,14 +591,14 @@
       await load();
     }
     action('Open', () => { const entry = selectedEntries()[0]; if (!entry) return; if (entry.kind === 'directory') load(entry.path); else preview(area, entry); });
-    action('Download', async () => { for (const entry of selectedEntries()) { if (entry.kind === 'directory') { message(status,'Download individual files; folder archives are not supported.'); continue; } try { await download(area, entry.path); } catch (error) { message(status, error.message, true); break; } } });
+    action('Download', async () => { for (const entry of selectedEntries()) { if (entry.kind === 'directory') { message(status,'Folders cannot be downloaded as archives; select individual files.'); continue; } try { await download(area, entry.path); } catch (error) { message(status, error.message, true); break; } } });
     action('Preview', () => preview(area, selectedEntries()[0]));
     action('Rename', () => { const entry = selectedEntries()[0]; nameDialog('Rename', entry.name, name => mutate('rename', entry.path, join(path, name))); });
     for (const name of ['Cut','Copy']) action(name, () => { clipboard = { action: name === 'Cut' ? 'move' : 'copy', entries: selectedEntries() }; update(); });
     action('Paste', () => {
       const d = dialog('Confirm ' + clipboard.action), pending = clipboard, destination = input('destination', path);
       let stopped = false; d.node.addEventListener('close', () => { stopped = true; });
-      d.add(label('Destination folder', destination), el('p', pending.entries.map(entry => entry.name).join(', ')), el('p','Conflicts are skipped; existing files are never overwritten. Moves remove a source only after the server completes its durable destination. Stop remaining leaves any operation already in progress to finish.','product-warning'));
+      d.add(label('Destination folder', destination), el('p', pending.entries.map(entry => entry.name).join(', ')), el('p','Conflicts are skipped; nothing is overwritten. Stop remaining lets the current item finish.','product-warning'));
       const run = button('Paste here', async () => {
         run.disabled = true; d.actions.firstChild.textContent = 'Stop remaining'; const failures = [], results = [];
         for (const entry of pending.entries) {
@@ -614,7 +614,7 @@
     action('Delete', () => {
       const targets = selectedEntries(), d = dialog('Permanently delete ' + targets.length + ' item(s)?');
       let stopped = false; d.node.addEventListener('close', () => { stopped = true; });
-      d.add(el('p', targets.map(entry => entry.name).join(', ')), el('p','This cannot be undone. Folder contents are also permanently removed.','product-warning'));
+      d.add(el('p', targets.map(entry => entry.name).join(', ')), el('p','Permanent. Folder contents are removed too.','product-warning'));
       const remove = button('Permanently delete', async () => {
         remove.disabled = true; d.actions.firstChild.textContent = 'Stop remaining'; const results = [];
         for (const entry of targets) { if (stopped) break; try { await mutate('delete', entry.path); results.push(entry.name + ': deleted'); } catch (error) { results.push(entry.name + ': ' + error.message); } }
@@ -700,7 +700,7 @@
   const nas = fileBrowser($('nas-browser'), 'nas', 'icons'), storage = fileBrowser($('host-browser'), 'storage', 'manager');
   $('apps-discover').addEventListener('click', async () => {
     const d=dialog('Detect web services'), results=el('div'), controller=new AbortController();
-    d.add(el('p','Check web services listening on this server only. Detection reads no passwords and keeps each app’s authentication unchanged. Nothing is added automatically.','panel-note'),results);
+    d.add(el('p','Checks listeners on this server only. Reads no passwords, adds nothing automatically.','panel-note'),results);
     d.node.addEventListener('close',()=>controller.abort());
     message(d.status,'Checking host listeners…');
     try {
@@ -709,8 +709,8 @@
       if(!data.available)throw new Error(data.reason || 'Discovery unavailable. Enter an application URL manually.');
       for(const candidate of data.apps || []) {
         const row=el('div',undefined,'product-scan-row');
-        row.append(el('strong',candidate.url),el('p',candidate.scope+' · HTTP '+candidate.http_status+' · Login unchanged','panel-note'));
-        if(candidate.localhost_url??candidate.loopback_only)row.append(el('p','This localhost link opens on the device using the browser. Configure its VPN relay before using it remotely.','product-warning'));
+        row.append(el('strong',candidate.url),el('p',candidate.scope+' · HTTP '+candidate.http_status,'panel-note'));
+        if(candidate.localhost_url??candidate.loopback_only)row.append(el('p','Loopback only; set up its VPN relay before remote use.','product-warning'));
         row.append(button('Use this service',()=>{
           // Reuse the registry's existing validation/review form; never auto-save discovery.
           $('app-cancel').click();
@@ -718,7 +718,7 @@
           form.elements.name.value=candidate.name;
           form.elements.url.value=candidate.url;
           form.elements.description.value='Detected web service on this server';
-          $('app-form-status').textContent='Review the name and reachable URL, then choose Add application. Login remains unchanged.';
+          $('app-form-status').textContent='Review the name and URL, then Add application.';
           d.close();form.elements.name.focus();form.scrollIntoView({block:'center'});
         }),button('Set up VPN access',()=>setupAppVpn(candidate)));results.append(row);
       }
@@ -728,9 +728,9 @@
   function setupAppVpn(candidate) {
     const d=dialog('Set up app VPN access'), name=input('vpn-name',candidate.name), port=input('vpn-port',candidate.port,'number');
     port.min='1024';port.max='65535';name.maxLength=60;
-    d.add(label('App name',name),label('VPN port',port),el('p','Forward '+candidate.url+' through WireGuard at 10.8.0.1. Only devices authorized by your VPN can reach this relay. Each app keeps its existing login behavior; apps without passwords stay without passwords.','panel-note'),el('p','Choose a different VPN port if this port is already in use. This does not configure your router or create a WireGuard tunnel.','product-warning'));
+    d.add(label('App name',name),label('VPN port',port),el('p','Forwards '+candidate.url+' through WireGuard at 10.8.0.1. App login is unchanged.','panel-note'),el('p','Pick another port if this one is in use. Does not configure the router or the tunnel.','product-warning'));
     const apply=button('Create VPN relay',async()=>{
-      if(!name.value.trim()||!port.checkValidity()) {message(d.status,'Enter an app name and a valid VPN port.',true);return;}
+      if(!name.value.trim()||!port.checkValidity()) {message(d.status,'Enter a name and a valid port.',true);return;}
       apply.disabled=true;message(d.status,'Creating the selected relay…');
       try {
         const target=new URL(candidate.url), backend=target.hostname.includes(':')?target.hostname.replace(/^\[|\]$/g,''):target.hostname;
@@ -738,8 +738,8 @@
         await api('/api/setup/vpn/apps/add',{method:'POST',body:{config:{name:name.value.trim(),target:address,port:Number(port.value)}}});
         target.hostname='10.8.0.1';target.port=port.value;
         $('app-cancel').click();const form=$('app-form');form.elements.name.value=name.value.trim();form.elements.url.value=target.href;
-        $('app-form-status').textContent='VPN relay created. Choose Add application to save this shortcut. App login is unchanged.';
-        message(d.status,'Relay configured at '+target.href+'. Add its shortcut in the application form.');apply.remove();d.actions.firstChild.textContent='Close';
+        $('app-form-status').textContent='Relay created. Choose Add application to save the shortcut.';
+        message(d.status,'Relay configured at '+target.href);apply.remove();d.actions.firstChild.textContent='Close';
       }catch(error){message(d.status,error.message,true);apply.disabled=false;}
     },'primary');d.actions.append(apply);
   }
@@ -747,7 +747,7 @@
     const d=dialog('App VPN relays'),list=el('div');d.add(list);message(d.status,'Loading VPN configuration…');
     const load=async()=>{
       const data=await api('/api/setup/vpn/apps');if(!d.node.isConnected)return;
-      list.replaceChildren(el('p',data.wireguard_present?'WireGuard interface wg0 is present.':'WireGuard wg0 is unavailable. Open your existing WireGuard administration app to finish tunnel setup.','panel-note'));
+      list.replaceChildren(el('p',data.wireguard_present?'wg0 present.':'wg0 unavailable; finish tunnel setup in your WireGuard app.','panel-note'));
       for(const relay of data.relays||[]) {
         const row=el('div',undefined,'product-scan-row');row.append(el('strong',relay.name),el('p',relay.target+' → '+relay.host+':'+relay.port+' · '+(relay.listening?'Listening':'Unavailable — remove and detect again')));
         row.append(button('Remove relay',()=>{
@@ -755,13 +755,13 @@
           const remove=button('Confirm removal',async()=>{remove.disabled=true;try{await api('/api/setup/vpn/apps/remove',{method:'POST',body:{port:relay.port}});confirm.close();await load();}catch(error){message(confirm.status,error.message,true);remove.disabled=false;}},'danger');confirm.actions.append(remove);
         }));list.append(row);
       }
-      message(d.status,(data.relays||[]).length+' additional app relays. Built-in relays are managed by the installed package. App authentication is unchanged.');
+      message(d.status,(data.relays||[]).length+' app relays. Built-in relays are managed by the package.');
     };
     try{await load();}catch(error){if(d.node.isConnected)message(d.status,error.message,true);}
   });
   $('apps-logins').addEventListener('click',async()=>{
     const d=dialog('Selected app login passwords'),content=el('div'),controller=new AbortController(),manual=[];
-    d.add(el('p','Save selected existing app logins to apps-login-password.md in private NAS. Apps without passwords need no entry. This does not add or change app authentication.','panel-note'),content);
+    d.add(el('p','Saves selected logins to apps-login-password.md in private NAS. Does not change app authentication.','panel-note'),content);
     d.node.addEventListener('close',()=>{controller.abort();for(const row of manual)row.password.value='';});
     message(d.status,'Checking supported login sources and file status…');
     try {
@@ -773,12 +773,12 @@
         if(source.can_change)content.append(button('Change existing '+source.name+' password',()=>{
           const change=dialog('Change existing app password'),password=input('new-app-password','','password'),confirm=input('confirm-app-password','','password');
           password.autocomplete=confirm.autocomplete='new-password';password.maxLength=confirm.maxLength=256;
-          change.add(el('p','Change the existing public OpenCode web and DSH LAN bridge login. Active bridge connections will close. Native harness and provider credentials stay unchanged. A saved NAS login file must be exported again explicitly.','product-warning'),label('New password',password),label('Confirm new password',confirm));
+          change.add(el('p','Changes the OpenCode web and DSH LAN bridge login; active bridge connections close. Provider credentials are unchanged. Re-export any saved NAS login file.','product-warning'),label('New password',password),label('Confirm new password',confirm));
           change.node.addEventListener('close',()=>{password.value=confirm.value='';});
           const apply=button('Change password',async()=>{
-            if(password.value!==confirm.value||new TextEncoder().encode(password.value).length<12){message(change.status,'Use at least 12 bytes and enter the same password twice.',true);return;}
+            if(password.value!==confirm.value||new TextEncoder().encode(password.value).length<12){message(change.status,'At least 12 bytes, entered twice.',true);return;}
             apply.disabled=true;
-            try {await api('/api/setup/logins/change',{method:'POST',body:{source:source.id,password:password.value}});password.value=confirm.value='';if(change.node.isConnected){message(change.status,'Existing web password changed. Sign in to the app again and refresh any saved login export.');apply.remove();change.actions.firstChild.textContent='Close';}}
+            try {await api('/api/setup/logins/change',{method:'POST',body:{source:source.id,password:password.value}});password.value=confirm.value='';if(change.node.isConnected){message(change.status,'Password changed. Sign in to the app again.');apply.remove();change.actions.firstChild.textContent='Close';}}
             catch(error){password.value=confirm.value='';if(change.node.isConnected){message(change.status,error.message,true);apply.disabled=false;}}
           },'primary');change.actions.append(apply);
         }));
@@ -794,19 +794,19 @@
       }));
       const replace=input('replace-login-file','','checkbox');
       const canMerge=data.file.exists&&data.file.merge_supported===true;
-      if(data.file.exists)content.append(label('Replace the entire existing file. Entries not selected here will be removed from that file.',replace));
+      if(data.file.exists)content.append(label('Replace the whole file; unselected entries are removed.',replace));
       content.append(button('Open private NAS',()=>{d.close();location.hash='/files';}));
       const save=button('Save selected logins to NAS',async()=>{
-        if(data.file.exists&&!canMerge&&!replace.checked){message(d.status,'Confirm replacement of the existing file, or keep it unchanged.',true);return;}
-        if(!manual.length&&!selected.some(item=>item.check.checked)){message(d.status,'Choose an existing supported login or add an existing login manually.',true);return;}
+        if(data.file.exists&&!canMerge&&!replace.checked){message(d.status,'Confirm replacement of the existing file.',true);return;}
+        if(!manual.length&&!selected.some(item=>item.check.checked)){message(d.status,'Select a login or add one manually.',true);return;}
         save.disabled=true;d.actions.firstChild.textContent='Close (save may continue)';
         try {
           await api('/api/setup/logins',{method:'POST',body:{selected:selected.filter(item=>item.check.checked).map(item=>item.source.id),entries:manual.map(row=>({name:row.name.value,username:row.username.value,password:row.password.value})),expected_version:data.file.version,replace:replace.checked,mode:canMerge&&!replace.checked?'merge':'replace'},signal:controller.signal});
           for(const row of manual)row.password.value='';
-          if(d.node.isConnected){message(d.status,'Saved privately as apps-login-password.md. You can view, download or delete it in NAS. App authentication is unchanged.');save.remove();d.actions.firstChild.textContent='Close';}
+          if(d.node.isConnected){message(d.status,'Saved to apps-login-password.md in private NAS.');save.remove();d.actions.firstChild.textContent='Close';}
         }catch(error){if(d.node.isConnected){message(d.status,error.message,true);save.disabled=false;}}
       },'primary');d.actions.append(save);
-      message(d.status,canMerge?'Selected entries will be updated; other saved app logins will be kept.':data.file.exists?'The file already exists. Replacement needs explicit confirmation.':'Nothing has been read into or saved to the login file yet. Select only the sources you want.');
+      message(d.status,canMerge?'Selected entries updated; other saved logins kept.':data.file.exists?'File exists; replacement needs confirmation.':'Nothing read or saved yet; select sources.');
     }catch(error){if(error.name!=='AbortError'&&d.node.isConnected)message(d.status,error.message,true);}
   });
   async function route() {
