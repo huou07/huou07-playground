@@ -12,7 +12,11 @@ fn env_path(key: &str) -> Option<PathBuf> {
 }
 
 fn home() -> PathBuf {
-    env_path("HOME").unwrap_or_else(|| "/home/huou07".into())
+    // A system service normally starts without `HOME`; ask the account database
+    // rather than guessing one user's home directory in the source.
+    env_path("HOME")
+        .or_else(crate::current_home)
+        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 pub(crate) fn data() -> PathBuf {

@@ -1480,8 +1480,17 @@ fn http_client(milliseconds: u64) -> Option<reqwest::blocking::Client> {
         .ok()
 }
 fn wg_sample() -> Option<Value> {
+    // The collector publishes under a neutral state directory; an install that
+    // predates the rename still writes the namespaced one, so both are read.
     let s = read_json(env_path_or("WG_STATUS_FILE", || {
-        crate::paths::app_cache().join("wg-status.json")
+        [
+            PathBuf::from("/var/lib/ts-wg-easy-status/status.json"),
+            PathBuf::from("/var/lib/huou07-wg-easy-status/status.json"),
+            crate::paths::app_cache().join("wg-status.json"),
+        ]
+        .into_iter()
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| crate::paths::app_cache().join("wg-status.json"))
     }));
     if s["available"] != true
         || !fresh(&s, 90.)
@@ -1511,19 +1520,35 @@ fn wg_sample() -> Option<Value> {
 // 2026-11-24 container migration. Both names are probed so an install that has
 // not been migrated still reports correctly, and the order puts the live unit
 // first so a leftover unit file cannot mask a running one.
-const WG_UNITS: [&str; 2] = ["kiri-wg-easy.service", "huou07-wg-easy.service"];
+/// The container prefix is fixed; an owner-name prefix comes from `TS_OWNER`, so
+/// a host whose unit is namespaced by its login name is found without that name
+/// being written here.
+const WG_PREFIXES: [&str; 1] = ["kiri"];
 
-fn wg_unit() -> Option<&'static str> {
-    WG_UNITS
+fn wg_units() -> Vec<String> {
+    let owner = std::env::var("TS_OWNER").unwrap_or_default().to_lowercase();
+    let mut units = Vec::new();
+    for prefix in WG_PREFIXES {
+        units.push(format!("{prefix}-wg-easy.service"));
+    }
+    if !owner.is_empty() {
+        units.push(format!("{owner}-wg-easy.service"));
+    }
+    units.push("wg-easy.service".into());
+    units
+}
+
+fn wg_unit() -> Option<String> {
+    wg_units()
         .into_iter()
         .find(|unit| Path::new(&format!("/etc/systemd/system/{unit}")).is_file())
 }
 
 fn wg_running() -> bool {
-    WG_UNITS
+    wg_units()
         .into_iter()
         .filter(|unit| Path::new(&format!("/etc/systemd/system/{unit}")).is_file())
-        .any(|unit| command("systemctl", &["is-active", "--quiet", unit], 2).is_some())
+        .any(|unit| command("systemctl", &["is-active", "--quiet", &unit], 2).is_some())
 }
 
 fn setup_required() -> bool {
@@ -1832,14 +1857,18 @@ fn service_units(name: &str) -> Vec<String> {
     let slug = slug.trim_matches('-').to_string();
     let compact = slug.replace('-', "");
     let mut units = Vec::new();
-    for candidate in [
-        format!("{slug}.service"),
-        format!("{compact}.service"),
-        format!("huou07-{slug}.service"),
-        format!("huou07-{compact}.service"),
-        format!("kiri-{slug}.service"),
-        format!("kiri-{compact}.service"),
-    ] {
+    // A unit may be namespaced by the owner's login name, the container runtime,
+    // or nothing at all. Only `TS_OWNER` names a specific host, so the prefix is
+    // read from the environment rather than written into the source.
+    let owner = std::env::var("TS_OWNER").unwrap_or_default().to_lowercase();
+    let mut candidates = vec![format!("{slug}.service"), format!("{compact}.service")];
+    for prefix in [owner.as_str(), "kiri"] {
+        if !prefix.is_empty() {
+            candidates.push(format!("{prefix}-{slug}.service"));
+            candidates.push(format!("{prefix}-{compact}.service"));
+        }
+    }
+    for candidate in candidates {
         if candidate.len() <= 96
             && candidate
                 .chars()
@@ -2997,8 +3026,15 @@ mod tests {
     fn wireguard_probe_knows_the_kiri_unit_and_still_accepts_the_podman_one() {
         // The 2026-11-24 migration renamed the unit; a stale probe made the
         // dashboard report "Stopped" while wg0 was up.
-        assert_eq!(WG_UNITS[0], "kiri-wg-easy.service");
-        assert!(WG_UNITS.contains(&"huou07-wg-easy.service"));
+        let units = wg_units();
+        assert_eq!(units[0], "kiri-wg-easy.service");
+        // A namespaced unit is only probed when `TS_OWNER` names the account, so
+        // no login name is baked into the source.
+        assert!(units.contains(&"wg-easy.service".to_string()));
+        let owner = std::env::var("TS_OWNER").unwrap_or_default().to_lowercase();
+        if !owner.is_empty() {
+            assert!(units.contains(&format!("{owner}-wg-easy.service")));
+        }
     }
     #[test]
     fn discovery_uses_only_valid_bounded_host_listeners() {
@@ -3400,7 +3436,16 @@ mod tests {
         let units = service_units("LiteLLM Gateway");
         assert!(units.contains(&"litellm-gateway.service".to_string()));
         assert!(units.contains(&"litellmgateway.service".to_string()));
-        assert!(units.contains(&"huou07-litellm-gateway.service".to_string()));
+        // The container runtime prefix is always offered; an owner-name prefix
+        // is only offered when `TS_OWNER` says what that name is.
+        assert!(units.contains(&"kiri-litellm-gateway.service".to_string()));
+        // Nothing host-specific leaks in: every shape is either the bare unit or
+        // one of the two configured prefixes.
+        assert!(units.iter().all(|u| u.starts_with("litellm")
+            || u.starts_with("kiri-")
+            || std::env::var("TS_OWNER")
+                .map(|o| u.starts_with(&format!("{}-", o.to_lowercase())))
+                .unwrap_or(false)));
         assert!(service_units("!!").iter().all(|u| !u.starts_with('-')));
         // An app named after a hostile argument cannot smuggle a flag through.
         let hostile = service_units("--now; reboot");

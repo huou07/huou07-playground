@@ -62,7 +62,11 @@ def main():
             p.mkdir(mode=0o700)
             os.chown(p, service.pw_uid, service.pw_gid)
         (root / "control").mkdir(mode=0o700)
-        env = dict(os.environ, TS_OWNER=account, TS_RELAYS="false",
+        # Sign-in and file ownership are separate inputs: this fixture signs in as
+        # a throwaway account while Storage belongs to the group-bearing owner, a
+        # case a single TS_OWNER cannot express.
+        env = dict(os.environ, TS_OWNER=account, TS_FILER_OWNER=owner.pw_name,
+                   TS_RELAYS="false",
                    TS_CONTROL_DIR=str(root / "control"),
                    TS_NAS_DIR=str(root / "nas"), TS_STATE_DIR=str(root / "state"),
                    APPS_FILE=str(root / "state/apps.json"),

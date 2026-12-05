@@ -104,7 +104,7 @@ unsafe extern "C" fn converse(
     PAM_SUCCESS
 }
 fn authenticate(v: &Value) -> Result<Value> {
-    let expected = std::env::var("TS_OWNER").unwrap_or_else(|_| "huou07".into());
+    let expected = crate::owner_account()?;
     if v["username"].as_str() != Some(&expected) {
         return Err("Invalid owner credentials".into());
     }
@@ -172,14 +172,14 @@ fn authenticate(v: &Value) -> Result<Value> {
 pub(crate) fn actor(v: &Value) -> Result<std::process::Child> {
     let area = v["area"].as_str().unwrap_or("storage");
     let user = if area == "nas" && !single_user() {
-        "turtle-shell"
+        "turtle-shell".to_string()
     } else {
-        "huou07"
+        crate::filer_account()?
     };
-    let (uid, gid) = crate::user_ids(user)?;
+    let (uid, gid) = crate::user_ids(&user)?;
     // Storage inherits the owner's actual Unix group rights; workers still drop
     // all supplementary groups in sandbox.rs. Resolve NSS before fork.
-    let account = std::ffi::CString::new(user).map_err(err)?;
+    let account = std::ffi::CString::new(user.clone()).map_err(err)?;
     let mut groups = vec![gid; 32];
     let mut count = groups.len() as libc::c_int;
     // SAFETY: `account` is NUL-terminated, `groups` is writable for `count`

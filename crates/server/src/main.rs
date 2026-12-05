@@ -32,11 +32,127 @@ pub fn random_token() -> Result<String, String> {
         .map_err(|_| "Random source unavailable")?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
+/// The account that signs in: `TS_OWNER` when set, else the account the process
+/// already runs as.
+///
+/// The packaged install keeps `/var/lib` state for a dedicated service account,
+/// so it sets `TS_OWNER`; a single-user install runs as the owner and must not
+/// carry any other account's name. Falling back to the effective uid means the
+/// same binary is correct on both layouts and on a host whose login is not the
+/// one the package was first built for.
+pub fn owner_account() -> Result<String, String> {
+    if let Some(owner) = std::env::var_os("TS_OWNER") {
+        let owner = owner.to_string_lossy().into_owned();
+        if !owner.is_empty() {
+            return Ok(owner);
+        }
+    }
+    current_account()
+}
+
+/// Home directory of the account this process runs as, read from NSS.
+///
+/// Used only when `HOME` is absent, which happens for a system service that was
+/// started without a login environment. Asking the account database keeps the
+/// layout correct on a host whose home directory is not under `/home`.
+pub fn current_home() -> Option<PathBuf> {
+    // SAFETY: `geteuid` takes no arguments and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let mut buf = vec![0u8; 16384];
+    // SAFETY: an all-zero `passwd` is a valid value; every pointer in it is null.
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut result = std::ptr::null_mut();
+    // SAFETY: `entry` is zeroed and valid for `getpwuid_r` to fill, `buf` is
+    // writable for its full length, and both outlive the call.
+    let rc = unsafe {
+        libc::getpwuid_r(
+            uid,
+            &mut entry,
+            buf.as_mut_ptr() as *mut _,
+            buf.len(),
+            &mut result,
+        )
+    };
+    if rc == 0 && !result.is_null() && !entry.pw_dir.is_null() {
+        // SAFETY: `pw_dir` points inside `buf`, which is still alive.
+        let dir = unsafe { std::ffi::CStr::from_ptr(entry.pw_dir) }
+            .to_string_lossy()
+            .into_owned();
+        if !dir.is_empty() {
+            return Some(PathBuf::from(dir));
+        }
+    }
+    None
+}
+
+/// The account whose files the filer reads: `TS_FILER_OWNER` when set, else the
+/// account the process runs as.
+///
+/// This is deliberately separate from [`owner_account`]. The sign-in identity and
+/// the account that owns Storage are the same person on a normal install, but not
+/// in every deployment: a fixture signs in as a throwaway account while the files
+/// belong to a group-bearing owner, and a packaged install serves one owner's home
+/// from a service account. Collapsing the two made the filer run as the sign-in
+/// account and lose every supplementary group the owner had.
+pub fn filer_account() -> Result<String, String> {
+    // A deployment that splits sign-in from file ownership states the second
+    // account; otherwise the owner who signs in is the account that owns the
+    // files, which is the single-user and the packaged case alike.
+    let configured = std::env::var("TS_FILER_OWNER")
+        .ok()
+        .or_else(|| std::env::var("TS_OWNER").ok());
+    resolve_filer(configured, current_account()?)
+}
+
+/// Choose the Storage account from an optional `TS_FILER_OWNER` and the account
+/// the process runs as.
+///
+/// Split out so the two decisions that matter are testable without spawning a
+/// process under another uid: a configured name wins, and an unconfigured root
+/// process is an error rather than a silent read of everything as root.
+fn resolve_filer(configured: Option<String>, running_as: String) -> Result<String, String> {
+    match configured {
+        Some(owner) if !owner.is_empty() => Ok(owner),
+        _ if running_as == "root" => Err("Storage owner account is not configured".into()),
+        _ => Ok(running_as),
+    }
+}
+
+fn current_account() -> Result<String, String> {
+    // SAFETY: `geteuid` takes no arguments and cannot fail.
+    let uid = unsafe { libc::geteuid() };
+    let mut buf = vec![0u8; 16384];
+    // SAFETY: an all-zero `passwd` is a valid value; every pointer in it is null.
+    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut result = std::ptr::null_mut();
+    // SAFETY: `entry` is zeroed and valid for `getpwuid_r` to fill, `buf` is
+    // writable for its full length, and both outlive the call. Failure is read
+    // from `rc`/`result` before `entry` is touched.
+    let rc = unsafe {
+        libc::getpwuid_r(
+            uid,
+            &mut entry,
+            buf.as_mut_ptr() as *mut _,
+            buf.len(),
+            &mut result,
+        )
+    };
+    if rc == 0 && !result.is_null() && !entry.pw_name.is_null() {
+        // SAFETY: `pw_name` points inside `buf`, which is still alive, and the
+        // lookup above proved it NUL-terminated.
+        Ok(unsafe { std::ffi::CStr::from_ptr(entry.pw_name) }
+            .to_string_lossy()
+            .into_owned())
+    } else {
+        Err("Owner account is not resolvable".into())
+    }
+}
 pub fn user_ids(name: &str) -> Result<(u32, u32), String> {
     let name = std::ffi::CString::new(name).map_err(|_| "Invalid account")?;
     let mut buf = vec![0u8; 16384];
     // SAFETY: zeroed `passwd` is a valid buffer for `getpwnam_r` to fill; the
     // call reports failure through `rc` and `result`, both checked below.
+    // SAFETY: an all-zero `passwd` is a valid value; every pointer in it is null.
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
     let mut result = std::ptr::null_mut();
     // SAFETY: `name` is NUL-terminated and `buf` is writable for `buf.len()`
@@ -152,4 +268,23 @@ pub fn bounded_spawn(task: impl FnOnce() + Send + 'static) {
         let _lease = lease;
         task();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_filer;
+
+    #[test]
+    fn storage_reads_as_its_configured_owner_not_whatever_the_process_is() {
+        // The packaged helper starts as root and drops per request; without a
+        // configured owner it would hand Storage to root or to nobody.
+        assert_eq!(
+            resolve_filer(Some("alice".into()), "root".into()),
+            Ok("alice".to_string())
+        );
+        assert!(resolve_filer(None, "root".into()).is_err());
+        assert!(resolve_filer(Some(String::new()), "root".into()).is_err());
+        // A single-user install runs as its owner and needs no configuration.
+        assert_eq!(resolve_filer(None, "alice".into()), Ok("alice".to_string()));
+    }
 }

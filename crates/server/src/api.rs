@@ -279,7 +279,7 @@ async fn login(State(app): State<App>, headers: HeaderMap, Json(value): Json<Val
                 "INSERT INTO sessions VALUES(?1,?2,?3,?4)",
                 params![
                     hash(&token),
-                    user["username"].as_str().unwrap_or("huou07"),
+                    user["username"].as_str().unwrap_or_default(),
                     csrf,
                     now + 8 * 3600
                 ],
