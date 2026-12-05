@@ -5,6 +5,38 @@ ARCHITECTURE, source coverage in IMPLEMENTATION and dated evidence below.
 Vocabulary: planned, in progress, implemented, CI-verified, owner-accepted, blocked.
 A check or source artifact never implies owner acceptance.
 
+## Install card removal, owner-agnostic code and publication of 0.3.17, 2026-12-05 — implemented, released
+
+Two owner follow-ups after 0.3.16. First, the Settings `Install` card was slop:
+it carried a paragraph and a button that only appeared after
+`beforeinstallprompt`, which Chromium fires once per install, so the everyday
+state was a card explaining why it could not help. The row, its handler and the
+`preventDefault` that suppressed the browser's own prompt are gone, leaving the
+browser menu as the install route.
+
+Second, shipped code no longer names one installation's login. `owner_account()`
+resolves `TS_OWNER` or the effective uid through NSS and `current_home()` does the
+same for `HOME`, replacing four literal fallbacks in `helper.rs`, `paths.rs` and
+`api.rs`. Unit-name derivation, the WireGuard probe and `web/app.py` take their
+owner prefix from `TS_OWNER`; the systemd placeholder is `my-app.service`.
+`deploy/` was left alone on the owner's instruction: `huou07-dsh-link` and
+`huou07-wg-endpoint.service` stay as they are.
+
+CI then caught a real regression in that cleanup. `TS_OWNER` names the sign-in
+account, but the filer that reads Storage needs the account that owns the files;
+one literal had satisfied both until it was replaced, and the native fixture —
+which signs in as a throwaway account while Storage belongs to a group-bearing
+owner — failed `Storage preserves actual owner supplementary-group rights`.
+`filer_account()` now resolves `TS_FILER_OWNER`, then `TS_OWNER`, then the process
+account, refuses a root fallback (the packaged helper starts as root and would
+otherwise read every file as root), and `resolve_filer()` is unit-tested for all
+three cases. The packaged `dashboard.env` states both identities.
+
+Published as v0.3.17 and deployed to the host's user-level install at
+`~/.local/lib/turtle-shell/releases/20261205195159`; the shipped binary hash is
+unchanged from 0.3.16 apart from these Rust edits, and the shell moved to
+`sw.js` `ts-shell-v6`.
+
 ## UI slop removal and publication of 0.3.16, 2026-12-05 — implemented, released
 
 The owner asked for a sweep of `web/static` that removes redundant text,
