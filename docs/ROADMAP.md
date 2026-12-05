@@ -5,6 +5,31 @@ ARCHITECTURE, source coverage in IMPLEMENTATION and dated evidence below.
 Vocabulary: planned, in progress, implemented, CI-verified, owner-accepted, blocked.
 A check or source artifact never implies owner acceptance.
 
+## Apps and Home answer on the first poll, 2026-12-05 — implemented
+
+The owner reported that Apps and Home took seconds to show data after sign-in,
+and asked for one immediate update on entering a page with the existing 5 s
+cadence afterwards, plus less CPU, RAM and SSD work on the host and less mobile
+data on the client.
+
+Measured before the change, against an isolated server and a real session:
+
+| Symptom | Cause | Now |
+|---|---|---|
+| `/api/apps` 3.7–4.9 s cold, once a minute | one `systemctl cat` spawn per unit over 279 units | 50–70 ms; unit files and ports are read directly |
+| `/api/apps` 10–20 `systemctl` spawns per 15 s poll | `unit_state` spawned twice per app | two batched `systemctl show` calls, one per scope |
+| CPU% and network rate `—` for ~5.3 s after sign-in | `cpu_usage` returned `None` with no prior sample | a first request measures a 120 ms window |
+| every app icon re-downloaded every 15 s | icons fetched per render, response forced to `no-store` | one blob per app name, reused for 5 minutes |
+
+Deployed to `~/.local/lib/turtle-shell/releases/20261205034852` (`current`
+repointed, `turtle-shell.service` restarted, `/api/health` `{"ok":true}`, the
+served `app.js` carries the icon cache and `sw.js` reports `ts-shell-v3` so a
+phone that cached the previous script refetches the shell). The immediate
+refresh the owner asked for already existed — a route change calls `refresh()`,
+`refreshOperations()` and `refreshVpn()` before starting the interval — so the
+work was making that first answer complete rather than adding a trigger.
+
+
 ## Phone keyboard docks the terminal, 2026-12-04 — implemented and deployed
 
 The owner reported twice that the on-screen keyboard still covered the terminal's

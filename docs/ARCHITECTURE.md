@@ -93,6 +93,14 @@ backs off on failures. Preserve configurable refresh intervals. Route changes,
 sign-ins and visibility events fire in the same turn, so their scheduling work is
 coalesced per turn rather than starting one identical request per event.
 
+CPU and network rates come from two counter readings, not from one. A request
+that finds no recent sample must not answer `null` for a rate the owner can see
+on screen, so the collector measures a short (~120 ms) window and returns a real
+number on the first paint; after that the cached sample is subtracted and no
+sleep is paid. Icons follow the same rule at the other end: the app registry is
+rebuilt on every poll, so the browser keeps one blob per app name and reuses it
+instead of refetching every logo every 15 seconds.
+
 Static shell responses serve the owner's own 4G bill, so: precache the app shell
 in a service worker and never cache owner data; answer every navigation from the
 cache; revalidate the rest with `Cache-Control: no-cache` plus an ETag so a

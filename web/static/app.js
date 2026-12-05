@@ -35,28 +35,59 @@ function renderVpn(data){const wireguard=data.wireguard||data;const tailscale=da
 let vpnBusy=false;async function refreshVpn(){if(document.hidden||!telemetryAuthenticated||!vpnView()||vpnBusy)return;vpnBusy=true;try{const r=await window.tsFetch('/api/vpn',{cache:'no-store'});if(!r.ok)throw Error();renderVpn(await r.json())}catch{renderVpn({available:false,connected:false})}finally{vpnBusy=false}}
 let editableApps=[],editingAppName=null;
 function renderAppManager(data){const list=$('app-registry-list');list.replaceChildren();$('app-registry-status').textContent=data.available?`${data.total} application${data.total===1?'':'s'}`:'Unavailable';if(!data.available){const note=document.createElement('p');note.className='panel-note';note.textContent=data.reason||'Registry unavailable';list.append(note);return}editableApps=(data.apps||[]).map(app=>({...app}));if(!editableApps.length){const note=document.createElement('p');note.className='panel-note';note.textContent='No applications added yet.';list.append(note);return}for(const [index,app]of editableApps.entries()){const row=document.createElement('div');row.className='app-registry-row';const detail=document.createElement('div');detail.className='app-registry-detail';const name=document.createElement('strong');name.textContent=app.name;const url=document.createElement('span');url.textContent=privateServiceUrl(app.url);detail.append(name,url);const actions=document.createElement('div');actions.className='app-registry-actions';const edit=document.createElement('button');edit.type='button';edit.className='app-manage';edit.dataset.editApp=String(index);edit.textContent='Edit';const remove=document.createElement('button');remove.type='button';remove.className='app-manage';remove.dataset.removeApp=String(index);remove.textContent='Remove';actions.append(edit,remove);row.append(detail,actions);list.append(row)}}
-const appIconUrls = new Set();
+// Icons are the only images the shell fetches from the host, and every Apps
+// refresh used to download every one of them again: the card list is rebuilt on
+// each 15 s poll, so five apps meant five images per poll, or about three
+// megabytes an hour on a phone. A blob URL is kept per app name instead and
+// reused for the next card, and the fetch itself is remembered for as long as
+// the icon route caches it so a rebuild never hits the network at all.
+const appIconUrls = new Map();
+const appIconLoads = new Map();
 let appIconGeneration = 0, appIconController = new AbortController();
+const APP_ICON_TTL = 300000;
 function clearAppIcons() {
   appIconGeneration++; appIconController.abort(); appIconController = new AbortController();
-  for (const url of appIconUrls) URL.revokeObjectURL(url);
+  for (const url of appIconUrls.values()) URL.revokeObjectURL(url);
   appIconUrls.clear();
+  appIconLoads.clear();
 }
 async function loadAppIcon(icon, name) {
+  const known = appIconUrls.get(name);
+  if (known) { icon.src = known; return; }
   const generation = appIconGeneration;
   try {
-    const response = await window.tsFetch('/api/apps/icon?name=' + encodeURIComponent(name), { signal: appIconController.signal });
-    if (!response.ok || !response.body) return;
-    const reader = response.body.getReader(), parts = []; let size = 0;
-    while (true) {
-      const part = await reader.read(); if (part.done) break;
-      size += part.value.length;
-      if (size > 131072) { await reader.cancel(); return; }
-      parts.push(part.value);
+    let loading = appIconLoads.get(name);
+    if (!loading) {
+      loading = (async () => {
+        const response = await window.tsFetch('/api/apps/icon?name=' + encodeURIComponent(name), { signal: appIconController.signal });
+        if (!response.ok || !response.body) return null;
+        const reader = response.body.getReader(), parts = []; let size = 0;
+        while (true) {
+          const part = await reader.read(); if (part.done) break;
+          size += part.value.length;
+          if (size > 131072) { await reader.cancel(); return null; }
+          parts.push(part.value);
+        }
+        return new Blob(parts, { type: response.headers.get('Content-Type') || 'image/gif' });
+      })();
+      appIconLoads.set(name, loading);
     }
-    if (generation !== appIconGeneration || !icon.isConnected) return;
-    const url = URL.createObjectURL(new Blob(parts, { type: response.headers.get('Content-Type') || 'image/gif' }));
-    appIconUrls.add(url); icon.src = url;
+    const blob = await loading;
+    if (appIconLoads.get(name) === loading) appIconLoads.delete(name);
+    if (blob && generation === appIconGeneration) {
+      const remembered = appIconUrls.get(name);
+      if (remembered) { icon.src = remembered; return; }
+      const url = URL.createObjectURL(blob);
+      appIconUrls.set(name, url);
+      // An icon is only kept while the server would still answer the same
+      // bytes; after that the next card asks again instead of showing a stale
+      // logo forever. A revoke is skipped when a newer render already replaced
+      // the entry, so an in-flight image never loses its blob.
+      setTimeout(() => {
+        if (appIconUrls.get(name) === url) { URL.revokeObjectURL(url); appIconUrls.delete(name); }
+      }, APP_ICON_TTL);
+      if (generation === appIconGeneration && icon.isConnected) icon.src = url;
+    }
   } catch { icon.remove(); }
 }
 async function launchHarness(link) {
@@ -76,7 +107,7 @@ async function launchHarness(link) {
     link.parentElement?.querySelector('[role="status"]')?.remove(); link.parentElement?.append(status);
   }
 }
-function renderApps(data){clearAppIcons();const grid=$('apps-list'),empty=$('apps-empty');grid.replaceChildren();$('settings-apps-state').textContent=data.available?`${data.total} configured`:'Unavailable';renderAppManager(data);if(!data.available){empty.hidden=false;empty.querySelector('strong').textContent='Applications unavailable';empty.querySelector('p').textContent=data.reason||'Application configuration could not be loaded.';grid.hidden=true;return}if(!data.apps.length){empty.hidden=false;empty.querySelector('strong').textContent='No applications configured';empty.querySelector('p').textContent='Add launch links in Settings to show them here.';grid.hidden=true;return}empty.hidden=true;grid.hidden=false;for(const app of data.apps){const card=document.createElement('article');card.className='app-card';card.dataset.metric='application';const head=document.createElement('div');head.className='app-card-head';const mark=document.createElement('span');mark.className='app-mark';mark.setAttribute('aria-hidden','true');mark.textContent=app.name.trim().charAt(0).toUpperCase();const icon=document.createElement('img');icon.className='app-icon';icon.alt='';icon.loading='lazy';loadAppIcon(icon,app.name);mark.append(icon);const title=document.createElement('div');title.className='app-card-title';const name=document.createElement('strong');name.textContent=app.name;const category=document.createElement('span');category.textContent=app.category;title.append(name,category);head.append(mark,title);const description=document.createElement('p');description.className='app-description';description.textContent=app.description||'Open application';const foot=document.createElement('div');foot.className='app-card-foot';const state=document.createElement('span');state.className=`app-state ${app.status}`;const dot=document.createElement('i');dot.setAttribute('aria-hidden','true');state.append(dot,document.createTextNode(app.status==='available'?'Available':app.status==='unavailable'?'Unavailable':app.status==='authentication_required'?'Authentication required':app.status==='setup_required'?'Owner setup required':'Not monitored'));const actions=document.createElement('div');actions.className='app-actions';if(app.management_url){const manage=document.createElement('a');manage.className='app-manage';manage.href=privateServiceUrl(app.management_url);manage.dataset.appShortcut='true';manage.target='_blank';manage.rel='noopener noreferrer';manage.textContent='Manage';manage.setAttribute('aria-label',`Manage ${app.name}`);actions.append(manage)}const link=document.createElement('a');link.className='app-open';link.dataset.appShortcut='true';link.href=privateServiceUrl(app.url);if(app.name==='DeepSeek Harness')link.addEventListener('click',event=>{event.preventDefault();launchHarness(link);});link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open';link.setAttribute('aria-label',`Open ${app.name}`);actions.append(link);if(app.unit){const unit=document.createElement('span');unit.className='app-unit';unit.textContent=app.service_state||'unknown';unit.title=app.unit;foot.prepend(unit);
+function renderApps(data){const grid=$('apps-list'),empty=$('apps-empty');grid.replaceChildren();$('settings-apps-state').textContent=data.available?`${data.total} configured`:'Unavailable';renderAppManager(data);if(!data.available){clearAppIcons();empty.hidden=false;empty.querySelector('strong').textContent='Applications unavailable';empty.querySelector('p').textContent=data.reason||'Application configuration could not be loaded.';grid.hidden=true;return}if(!data.apps.length){empty.hidden=false;empty.querySelector('strong').textContent='No applications configured';empty.querySelector('p').textContent='Add launch links in Settings to show them here.';grid.hidden=true;return}empty.hidden=true;grid.hidden=false;for(const app of data.apps){const card=document.createElement('article');card.className='app-card';card.dataset.metric='application';const head=document.createElement('div');head.className='app-card-head';const mark=document.createElement('span');mark.className='app-mark';mark.setAttribute('aria-hidden','true');mark.textContent=app.name.trim().charAt(0).toUpperCase();const icon=document.createElement('img');icon.className='app-icon';icon.alt='';icon.loading='lazy';loadAppIcon(icon,app.name);mark.append(icon);const title=document.createElement('div');title.className='app-card-title';const name=document.createElement('strong');name.textContent=app.name;const category=document.createElement('span');category.textContent=app.category;title.append(name,category);head.append(mark,title);const description=document.createElement('p');description.className='app-description';description.textContent=app.description||'Open application';const foot=document.createElement('div');foot.className='app-card-foot';const state=document.createElement('span');state.className=`app-state ${app.status}`;const dot=document.createElement('i');dot.setAttribute('aria-hidden','true');state.append(dot,document.createTextNode(app.status==='available'?'Available':app.status==='unavailable'?'Unavailable':app.status==='authentication_required'?'Authentication required':app.status==='setup_required'?'Owner setup required':'Not monitored'));const actions=document.createElement('div');actions.className='app-actions';if(app.management_url){const manage=document.createElement('a');manage.className='app-manage';manage.href=privateServiceUrl(app.management_url);manage.dataset.appShortcut='true';manage.target='_blank';manage.rel='noopener noreferrer';manage.textContent='Manage';manage.setAttribute('aria-label',`Manage ${app.name}`);actions.append(manage)}const link=document.createElement('a');link.className='app-open';link.dataset.appShortcut='true';link.href=privateServiceUrl(app.url);if(app.name==='DeepSeek Harness')link.addEventListener('click',event=>{event.preventDefault();launchHarness(link);});link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open';link.setAttribute('aria-label',`Open ${app.name}`);actions.append(link);if(app.unit){const unit=document.createElement('span');unit.className='app-unit';unit.textContent=app.service_state||'unknown';unit.title=app.unit;foot.prepend(unit);
     const run=document.createElement('div');run.className='app-service-controls';
     for(const action of ['start','stop','restart']){
       const control=document.createElement('button');control.type='button';control.className='quiet-button app-service-button';

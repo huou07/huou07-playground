@@ -417,6 +417,26 @@ test('ticket rejection keeps browser media requests from starting and shows a re
   expect(errors).toEqual([]);
 });
 
+test('apps refresh keeps the icon it already downloaded', async ({ page }) => {
+  // The apps view rebuilds every 15 s. Each rebuild used to fetch every icon
+  // again, which on a phone is megabytes an hour for logos that never change.
+  const { calls } = await fixture(page, { apps: [
+    { name: 'OpenCode Web', url: 'http://127.0.0.1:4096/', category: 'Tools', status: 'available' },
+    { name: 'WireGuard Easy', url: 'http://127.0.0.1:51821/', category: 'Tools', status: 'available' },
+  ] });
+  await gotoOwner(page, '/#/apps');
+  await expect(page.locator('.app-icon').first()).toHaveAttribute('src', /^blob:/);
+  await expect.poll(() => calls.filter(call => call.path === '/api/apps/icon').length).toBe(2);
+  // Force the same render the poll performs, twice, and count again.
+  await page.evaluate(() => window.dispatchEvent(new Event('metrics-refresh-change')));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(600);
+  expect(calls.filter(call => call.path === '/api/apps/icon')).toHaveLength(2);
+  await expect(page.locator('.app-icon').first()).toHaveAttribute('src', /^blob:/);
+  await page.getByRole('button', { name: 'fixture-owner · Sign out' }).click();
+  await expect(page.locator('.app-icon')).toHaveCount(0);
+});
+
 test('app icons use authenticated blobs and harness launch fetches its private URL before navigating', async ({ page }) => {
   await page.context().route('**/fixture-harness/**', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Synthetic harness fixture</title><p>Fixture destination</p>' }));
   await page.addInitScript(() => {
