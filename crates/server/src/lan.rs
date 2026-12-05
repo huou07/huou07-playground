@@ -420,10 +420,18 @@ pub(crate) fn restore() {
         return;
     }
     if let Some(address) = lan_address() {
-        if ensure_started(address.clone()) && wait_bound(BIND_TIMEOUT) {
-            let _ = open_firewall(&address);
+        if ensure_started(address.clone()) {
+            // The accept loop retries the bind on its own when the interface is
+            // not up yet, so startup must not wait for it. The rule is opened
+            // once the socket actually exists: a boot without a usable address
+            // leaves the firewall closed, which is the safe half of the pair.
+            crate::bounded_spawn(move || {
+                if wait_bound(BIND_TIMEOUT) {
+                    let _ = open_firewall(&address);
+                    invalidate_firewall_cache();
+                }
+            });
         }
-        invalidate_firewall_cache();
     }
 }
 

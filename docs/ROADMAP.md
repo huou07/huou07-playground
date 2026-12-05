@@ -28,8 +28,10 @@ false, and shuts down every forwarded socket in the connection registry;
 `turn_off()` runs `stop()` first and needs no address; `close_firewall()` reads
 `ufw status numbered`, deletes every `8766/tcp … ALLOW` rule whatever subnet it
 names, and re-reads to confirm none survived; `restore()` reconciles an
-`enabled:false` preference by sweeping instead of trusting it; `turn_on()` waits
-up to 5 s for the bind and undoes the preference when it cannot bind.
+`enabled:false` preference by sweeping instead of trusting it, and with sharing
+on it opens the rule off the startup path only once the socket is bound;
+`turn_on()` waits up to 5 s for the bind and undoes the preference when it
+cannot bind.
 
 Verification: `make check` exit 0 (139 Python, 62 Rust, clippy and fmt clean),
 `npm run test:e2e` 34 passed. New Rust contracts:
